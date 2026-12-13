@@ -8,7 +8,6 @@ The milestones follow the planned development order. Version numbers are tentati
 
 ## 1.1.0 · Sound and effects
 
-- [ ] Let listeners adjust speed and pitch independently. Keep them linked by default.
 - [ ] Add adjustable reverb, an equalizer and Bass Boost.
 - [ ] Include Slowed, Speed Up, Slowed + Reverb and Nightcore presets.
 - [ ] Let listeners save their own combinations of effects.
