@@ -34,6 +34,36 @@ internal sealed partial class MainForm
         Controls.Add(web);
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // The native frame and monitor DPI are known now. Persist logical
+        // units so that portable settings can move between different screens.
+        if (settings.WindowWidth <= 0 || settings.WindowHeight <= 0) return;
+        var area = Screen.FromControl(this).WorkingArea;
+        int Restore(int value, int minimum, int maximum) =>
+            Math.Clamp(LogicalToDeviceUnits(Math.Min(value, maximum)), Math.Min(minimum, maximum), maximum);
+        Size = new Size(Restore(settings.WindowWidth, MinimumSize.Width, area.Width),
+            Restore(settings.WindowHeight, MinimumSize.Height, area.Height));
+        if (StartPosition == FormStartPosition.CenterScreen)
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        if (settings.Maximized) WindowState = FormWindowState.Maximized;
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel) return;
+        var normal = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
+        if (normal.Width <= 0 || normal.Height <= 0) return;
+        SaveSettings(settings with
+        {
+            WindowWidth = (int)Math.Round(normal.Width * 96d / DeviceDpi),
+            WindowHeight = (int)Math.Round(normal.Height * 96d / DeviceDpi),
+            Maximized = maximized
+        });
+    }
+
     protected override CreateParams CreateParams
     {
         get

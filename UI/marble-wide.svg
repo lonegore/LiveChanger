@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="205" viewBox="0 0 2400 128">
+  <defs>
+    <linearGradient id="stone" x2="1" y2=".6">
+      <stop stop-color="#1b1b1d"/><stop offset=".2" stop-color="#353538"/>
+      <stop offset=".38" stop-color="#202023"/><stop offset=".55" stop-color="#303033"/>
+      <stop offset=".72" stop-color="#1e1e20"/><stop offset=".87" stop-color="#343436"/>
+      <stop offset="1" stop-color="#19191c"/>
+    </linearGradient>
+    <filter id="bend" filterUnits="userSpaceOnUse" x="-20" y="-25" width="2440" height="178">
+      <feTurbulence type="fractalNoise" baseFrequency=".011 .022" numOctaves="2" seed="41" result="currents"/>
+      <feDisplacementMap in="SourceGraphic" in2="currents" scale="34" xChannelSelector="R" yChannelSelector="G"/>
+      <feGaussianBlur stdDeviation=".95"/>
+    </filter>
+    <filter id="mist"><feGaussianBlur stdDeviation="3"/></filter>
+    <path id="veins" d="
+      M-90 150 C80 52 136 120 237 42 S383 -7 468 -25
+      M-30 181 C74 109 155 150 272 63 S434 21 569 -40
+      M185 168 C314 86 452 133 550 40 S684 22 768 -40
+      M390 178 C505 98 600 164 730 58 S894 29 1000 -32
+      M638 164 C730 96 783 137 888 64 S1056 34 1136 -28
+      M800 176 C938 126 962 146 1062 67 S1228 35 1334 -50
+      M875 176 C984 100 1012 162 1114 70 S1290 43 1398 -45
+      M1080 170 C1192 112 1274 143 1374 49 S1582 26 1652 -39
+      M1230 170 C1390 75 1433 138 1552 59 S1704 21 1814 -38
+      M1444 163 C1540 130 1647 126 1712 56 S1841 40 1950 -34
+      M1520 186 C1620 112 1691 148 1760 68 S1955 20 2016 -38
+      M1742 178 C1848 86 1911 145 2006 53 S2153 14 2262 -44
+      M1894 158 C2011 109 2106 115 2208 42 S2320 36 2462 -42
+      M2072 180 C2190 104 2273 145 2375 53 S2480 12 2540 -24"/>
+  </defs>
+  <rect width="2400" height="128" fill="url(#stone)"/>
+  <g fill="none" filter="url(#bend)">
+    <use href="#veins" stroke="#b1b1b4" stroke-width="16" opacity=".17" filter="url(#mist)"/>
+    <use href="#veins" stroke="#c9c9cc" stroke-width="1.4" opacity=".38"/>
+    <path d="
+      M-55 122 C77 66 164 82 238 15 S407 -47 463 -57
+      M62 164 C173 87 238 143 336 71 S571 -8 610 -50
+      M346 172 C480 85 573 114 672 30 S794 21 870 -38
+      M544 163 C633 107 766 107 828 58 S1028 -10 1070 -44
+      M702 194 C787 116 904 120 966 70 S1126 2 1190 -33
+      M967 173 C1080 80 1147 129 1230 46 S1386 -5 1448 -41
+      M1134 186 C1234 113 1350 143 1445 55 S1616 39 1705 -46
+      M1342 171 C1425 128 1551 100 1622 60 S1786 21 1840 -30
+      M1636 174 C1746 95 1831 139 1907 49 S2065 28 2120 -35
+      M1792 179 C1927 119 1997 116 2090 42 S2226 17 2312 -31
+      M1982 168 C2095 102 2223 137 2291 54 S2395 28 2478 -50"
+      stroke="#98989a" stroke-width="1.5" opacity=".48"/>
+  </g>
+</svg>

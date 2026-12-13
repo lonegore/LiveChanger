@@ -16,6 +16,9 @@ internal sealed record AppSettings
     public bool KeepQueueOnSkip { get; init; }
     public bool PreserveFullBuffer { get; init; }
     public bool OnlineArtwork { get; init; } = true;
+    public int WindowWidth { get; init; }
+    public int WindowHeight { get; init; }
+    public bool Maximized { get; init; }
 
     public static AppSettings Load()
     {

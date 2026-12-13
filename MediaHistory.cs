@@ -4,16 +4,47 @@ namespace LiveChanger;
 // axis so that changes follow the same queue and resets as the processed audio.
 internal sealed class MediaHistory
 {
+    public const int GraceMilliseconds = 1500;
+    private const int GraceFrames = VarispeedQueue.SampleRate * GraceMilliseconds / 1000;
     private readonly List<Observation> observations = [];
+    private long? missingFrom;
 
-    public void Clear() => observations.Clear();
+    public void Clear()
+    {
+        observations.Clear();
+        missingFrom = null;
+    }
+
+    // A player can briefly remove its Windows session between tracks. Only
+    // expire metadata once the listener reaches that gap, not at capture time.
+    public void MarkMissing(long frame) => missingFrom ??= frame;
 
     public void Add(long frame, TrackInfo track, double position, double duration, double rate)
     {
+        if (missingFrom is { } gap)
+        {
+            missingFrom = null;
+            if (frame > gap + GraceFrames)
+                observations.Add(new Observation(gap + GraceFrames, null, 0, 0, 0));
+            else if (rate > 0 && position is > 0 and < 2)
+            {
+                // Backdate a late title only as far as the observed gap.
+                long start = Math.Max(gap, frame - (long)(position / rate * VarispeedQueue.SampleRate));
+                position -= (frame - start) * rate / VarispeedQueue.SampleRate;
+                frame = start;
+            }
+        }
         if (observations.Count > 0)
         {
             var last = observations[^1];
             frame = Math.Max(frame, last.Frame);
+            if (last.Track == track && last.Duration == 0 && duration > 0)
+            {
+                // The timeline can arrive after the title. Fill in the queued
+                // interval without moving the boundary between the two songs.
+                observations[^1] = last = new Observation(last.Frame, track,
+                    Math.Max(0, position - (frame - last.Frame) * rate / VarispeedQueue.SampleRate), duration, rate);
+            }
             if (last.Track == track && last.Duration == duration && last.Rate == rate &&
                 Math.Abs(last.PositionAt(frame) - position) < 0.3)
                 return;
@@ -30,16 +61,17 @@ internal sealed class MediaHistory
 
     public MediaDisplay? At(double frame)
     {
+        if (missingFrom is { } gap && frame >= gap + GraceFrames) return null;
         for (int i = observations.Count - 1; i >= 0; i--)
         {
             var item = observations[i];
             if (item.Frame <= frame)
-                return new MediaDisplay(item.Track, item.PositionAt(frame), item.Duration, item.Rate);
+                return item.Track == null ? null : new MediaDisplay(item.Track, item.PositionAt(frame), item.Duration, item.Rate);
         }
         return null;
     }
 
-    private sealed record Observation(long Frame, TrackInfo Track, double Position, double Duration, double Rate)
+    private sealed record Observation(long Frame, TrackInfo? Track, double Position, double Duration, double Rate)
     {
         public double PositionAt(double frame) => Math.Clamp(
             Position + (frame - Frame) / VarispeedQueue.SampleRate * Rate, 0,

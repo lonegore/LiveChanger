@@ -32,7 +32,9 @@ function artworkTone(image) {
   return rgb.map((value) => Math.round(147 + span * ((value - low) / (high - low) - 0.5)));
 }
 
-function startMarble(nav) {
+function startMarble(panel) {
+  const layer = panel.querySelector('.glass-layer');
+  const wide = panel.classList.contains('audio');
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
   if (!gl) return null;
@@ -40,17 +42,18 @@ function startMarble(nav) {
     attribute vec2 point;
     uniform vec2 crop;
     uniform vec2 orbit;
+    uniform vec2 travel;
     varying vec2 front, back;
     varying float across;
     void main() {
       gl_Position = vec4(point, 0.0, 1.0);
       vec2 local = vec2(point.x, -point.y) * crop;
-      front = 0.5 + local * (0.445 + orbit.y * 0.012) + orbit * 0.038;
-      back = 0.5 - local * 0.37 + vec2(orbit.y, -orbit.x) * 0.11;
+      front = 0.5 + local * (0.445 + orbit.y * 0.012) + orbit * travel * 0.038;
+      back = 0.5 - local * 0.37 + vec2(orbit.y, -orbit.x) * travel * 0.11;
       across = 0.56 + 0.5 * point.x - 0.06 * point.y;
     }`;
   const fragmentSource = `
-    precision mediump float;
+    precision highp float;
     varying vec2 front, back;
     varying float across;
     uniform sampler2D pattern;
@@ -98,21 +101,21 @@ function startMarble(nav) {
   gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 0, 0);
 
   const u = Object.fromEntries(
-    ['crop', 'tint', 'orbit', 'sweep'].map((name) => [name, gl.getUniformLocation(program, name)]),
+    ['crop', 'tint', 'orbit', 'travel', 'sweep'].map((name) => [name, gl.getUniformLocation(program, name)]),
   );
+  // The wide drawing spans four times as much stone at the same vein spacing.
+  gl.uniform2f(u.travel, wide ? 0.25 : 1, 1);
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const grainWidth = 640,
-    grainHeight = 137;
+  const grainWidth = wide ? Math.min(3840, gl.getParameter(gl.MAX_TEXTURE_SIZE)) : 640,
+    grainHeight = wide ? Math.round(grainWidth * 128 / 2400) : 137;
   const grain = new Image();
-  grain.src = 'marble.svg';
+  grain.src = wide ? 'marble-wide.svg' : 'marble.svg';
 
-  canvas.className = 'nav-marble';
-  canvas.setAttribute('aria-hidden', 'true');
   const tone = [0.57, 0.57, 0.59];
   let from = [...tone],
     target = [...tone],
@@ -127,33 +130,40 @@ function startMarble(nav) {
   });
   let sweepStart = -1000,
     towardSettings = false;
-  nav.addEventListener('click', (event) => {
-    const tab = event.target.closest('[role=tab]');
-    if (!tab || reduceMotion.matches) return;
-    sweepStart = performance.now();
-    towardSettings = tab.dataset.view === 'config';
-  });
+  if (!wide) {
+    panel.addEventListener('click', (event) => {
+      const tab = event.target.closest('[role=tab]');
+      if (!tab || reduceMotion.matches) return;
+      sweepStart = performance.now();
+      towardSettings = tab.dataset.view === 'config';
+    });
+  }
   function paint(time) {
     if (!ready || (reduceMotion.matches && !dirty)) return;
+    if (wide && !player.classList.contains('active')) return;
     dirty = false;
     const delta = Math.min(100, time - (last || time));
     last = time;
     if (!reduceMotion.matches) tick += delta;
-    // Keep the backing store stable while CSS scales the pill during a window drag.
-    const width = Math.round(370 * devicePixelRatio),
-      height = Math.round(56 * devicePixelRatio);
+    // Grow the speed panel in blocks so a window drag doesn't reallocate on every pixel.
+    const width = wide
+      ? Math.min(4096, Math.ceil(canvas.clientWidth * devicePixelRatio / 128) * 128)
+      : Math.round(370 * devicePixelRatio);
+    const height = wide
+      ? Math.min(384, Math.ceil(canvas.clientHeight * devicePixelRatio / 16) * 16)
+      : Math.round(56 * devicePixelRatio);
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
-    const ratio = nav.clientWidth / nav.clientHeight / (grainWidth / grainHeight);
+    const ratio = canvas.clientWidth / canvas.clientHeight / (grainWidth / grainHeight);
     gl.uniform2f(u.crop, Math.min(1, ratio), Math.min(1, 1 / ratio));
     const blend = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (time - tintStart) / 1250));
     const weight = blend * blend * (3 - 2 * blend);
     for (let i = 0; i < tone.length; i++) tone[i] = from[i] + (target[i] - from[i]) * weight;
     gl.uniform3fv(u.tint, tone);
-    const angle = (tick * 2 * Math.PI) / 9600;
+    const angle = (tick * 2 * Math.PI) / (wide ? 18800 : 9600);
     gl.uniform2f(u.orbit, Math.cos(angle), Math.sin(angle));
     const progress = Math.max(0, Math.min(1, (time - sweepStart) / 570));
     gl.uniform2f(
@@ -169,16 +179,14 @@ function startMarble(nav) {
     surface.height = grainHeight;
     surface.getContext('2d').drawImage(grain, 0, 0, grainWidth, grainHeight);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, surface);
-    nav.prepend(canvas);
-    nav.dataset.marble = '';
+    layer.append(canvas);
     ready = true;
-    resize.observe(nav);
+    resize.observe(layer);
     wakeFrame();
   };
   canvas.addEventListener('webglcontextlost', () => {
     ready = false;
     resize.disconnect();
-    delete nav.dataset.marble;
     canvas.remove();
   });
 

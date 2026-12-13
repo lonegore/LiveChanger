@@ -239,6 +239,9 @@ internal sealed class VarispeedQueue : IWaveProvider
         if (state == QueueState.LiveSpeed && available < BoostFrames)
             return FollowClock(available, liveAnchor, 0.006);
 
+        // Returning to 1x after a boost should hold the remaining delay,
+        // rather than slowly rebuilding the old pre-boost backlog.
+        liveAnchor = available;
         state = QueueState.Playing;
         return requested;
     }

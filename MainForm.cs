@@ -158,7 +158,11 @@ internal sealed partial class MainForm : Form
                     (++nextSessionKey).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 session, session.SourceAppUserModelId)).ToArray();
             if (!sessions.Any(item => item.Key == selectedSession))
-                selectedSession = MatchMediaSession();
+            {
+                // A new Windows session object can still belong to the same player.
+                var replacements = sessions.Where(item => item.Name == boundPlayer).Take(2).ToArray();
+                selectedSession = replacements.Length == 1 ? replacements[0].Key : MatchMediaSession();
+            }
             if (byProcess && Idle && !manualSource && process == null &&
                 sessions.FirstOrDefault(item => item.Key == selectedSession) is { } choice)
             {
@@ -174,7 +178,7 @@ internal sealed partial class MainForm : Form
         {
             loadingSessions = false;
             if (!IsDisposed)
-                BindMedia();
+                BindMedia(refresh: true);
             SendState();
         }
     }
@@ -213,7 +217,7 @@ internal sealed partial class MainForm : Form
             }
             audio = opened;
             history.Clear();
-            ObserveMedia();
+            ObserveMedia(0);
             ConfigureRate();
         }
         catch (Exception ex)
@@ -434,7 +438,7 @@ internal sealed partial class MainForm : Form
             },
             media = new
             {
-                linked = mediaSession != null,
+                linked = mediaSession != null || display != null,
                 waiting = current != null && display == null,
                 title = display?.Track.Title,
                 artist = display?.Track.Artist,

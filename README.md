@@ -42,6 +42,7 @@ To isolate one app on a system without process capture, route only that app to t
 
 The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. Delay estimates the queued audio plus the output buffer. Queue shows how much of the 120-second buffer is in use.
 
+- **×1** restores normal speed and keeps the queued audio.
 - **Reset** discards the backlog and jumps to live audio without changing your speed setting.
 - **Above 1×**, LiveChanger uses queued audio. As it runs out, playback eases back to 1×. It can't play audio that hasn't arrived yet.
 - **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
@@ -49,7 +50,9 @@ The original player keeps sending one second of audio every second. At 0.85× yo
 
 ![Compact player with the artwork beside the controls](docs/compact-en.png)
 
-Click the artwork to switch layouts. Right-click it to pick a player. Track information and playback controls depend on what the player shares with Windows. The displayed track position is an estimate based on the queued audio. In-app volume control requires the player to expose a compatible Windows accessibility slider.
+Right-click the artwork to pick a player. Once selected, left-click the artwork to switch layouts. LiveChanger remembers the window size and whether it was maximized.
+
+Track information and playback controls depend on what the player shares with Windows. The displayed track position is an estimate based on the queued audio. If the player briefly disappears from Windows between tracks, LiveChanger keeps the track information for queued audio. In-app volume control requires the player to expose a compatible Windows accessibility slider.
 
 ## HD artwork
 

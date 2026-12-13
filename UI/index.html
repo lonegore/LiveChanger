@@ -51,6 +51,7 @@
         <header>
           <div class="wordmark"><img class="brand-icon" src="LiveChanger.svg" alt="" draggable="false" />LiveChanger</div>
           <nav aria-label="Разделы" data-en-label="Sections" role="tablist">
+            <span class="glass-layer" aria-hidden="true"></span>
             <button role="tab" data-view="player" aria-selected="true">
               <svg class="icon"><use href="#music" /></svg>
               <span data-en="Player">Плеер</span>
@@ -179,6 +180,7 @@
             </div>
           </div>
           <div class="audio">
+            <span class="glass-layer" aria-hidden="true"></span>
             <div class="painted-slider">
               <input id="speed" type="range" min="75" max="125" value="100" />
             </div>
@@ -194,14 +196,20 @@
                 </span>
                 <button id="reset" class="action" data-en="Reset">Сброс</button>
               </span>
+              <button
+                id="normal-speed"
+                class="action"
+                aria-label="Вернуть скорость ×1"
+                data-en-label="Reset speed to ×1"
+              >×1</button>
               <span class="speed-meter">
                 <label for="speed">
                   <span class="speed-long" data-en="Playback speed">Скорость воспроизведения</span>
                   <span class="speed-short" aria-hidden="true" data-en="Speed">Скорость</span>
                 </label>
                 <output id="rate" for="speed">x1.00</output>
+                <button id="start" class="action primary" disabled>Старт</button>
               </span>
-              <button id="start" class="action primary" disabled>Старт</button>
             </div>
           </div>
         </section>
@@ -331,7 +339,7 @@
                 rel="noopener noreferrer"
                 title="github.com/lonegore"
               >
-                <span data-en="Created by">Автор</span>
+                <span>Created by</span>
                 <strong>Ayore</strong>
                 <svg class="github" viewBox="0 0 16 16" aria-hidden="true">
                   <path

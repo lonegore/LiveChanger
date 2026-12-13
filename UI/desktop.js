@@ -5,9 +5,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const alarm = $('#app-error');
   const picker = $('#player-picker'),
     pickerList = $('.picker-list');
-  let pickerPinned = false,
-    closePickerTimer,
-    quickSelection,
+  let quickSelection,
     maximized = false;
   const playlist = { position: 0, duration: 0, pace: 0, at: 0, identity: '' };
   const optionSignatures = new WeakMap();
@@ -126,19 +124,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (select.value !== (selected ?? '')) select.value = selected ?? '';
   }
 
-  function showPicker(pin = false, context = false) {
-    if (!context && !artwork.hasAttribute('data-choose')) return;
+  function showPicker() {
     setVolumePopup(false);
     clearTimeout(volumeTimer);
-    clearTimeout(closePickerTimer);
-    pickerPinned ||= pin;
     picker.hidden = false;
     artwork.dataset.picking = '';
     if (artwork.hasAttribute('data-choose')) cover.setAttribute('aria-expanded', 'true');
   }
   function closePicker() {
-    clearTimeout(closePickerTimer);
-    pickerPinned = false;
     picker.hidden = true;
     delete artwork.dataset.picking;
     if (artwork.hasAttribute('data-choose')) cover.setAttribute('aria-expanded', 'false');
@@ -147,7 +140,6 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     artwork.toggleAttribute('data-choose', choose);
     volumeToggle.disabled = choose;
     if (!choose) {
-      if (!picker.hidden && !pickerPinned) closePicker();
       cover.removeAttribute('aria-controls');
       cover.setAttribute('aria-expanded', !player.classList.contains('compact'));
     } else {
@@ -169,8 +161,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     pickerList.replaceChildren(
       ...items.map((item) => {
         const button = document.createElement('button');
-        button.title = item.name;
         button.textContent = item.id === 'manual' ? bilingual('Другое…', 'Other app…') : item.name;
+        button.onpointerenter = () => {
+          if (button.scrollWidth > button.clientWidth) button.title = button.textContent;
+          else button.removeAttribute('title');
+        };
         button.dataset.key = item.id;
         if (item.id === state.devices.session || (item.id === 'manual' && state.devices.manualSource))
           button.setAttribute('aria-current', 'true');
@@ -200,24 +195,20 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const field = row.getBoundingClientRect();
     list.scrollTop += field.top - list.getBoundingClientRect().top + (field.height - list.clientHeight) / 2;
   }
-  artwork.addEventListener('pointerenter', () => showPicker());
   cover.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    showPicker(true, true);
+    showPicker();
     if (event.button !== 2) pickerList.firstElementChild?.focus({ preventScroll: true });
   });
   cover.addEventListener(
     'click',
     (event) => {
-      if (picker.hidden || artwork.hasAttribute('data-choose')) return;
+      if (picker.hidden) return;
       closePicker();
       event.stopImmediatePropagation();
     },
     true,
   );
-  artwork.addEventListener('pointerleave', () => {
-    if (!pickerPinned) closePickerTimer = setTimeout(closePicker, 180);
-  });
   document.addEventListener('pointerdown', (event) => {
     if (!picker.hidden && !artwork.contains(event.target)) closePicker();
   });
@@ -298,7 +289,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         : bilingual('Без медиасессии', 'No media session'),
     );
     $('#session').disabled = !devices.canSetSession;
-    const noPlayer = !devices.session && !(audio.byProcess && audio.source);
+    const noPlayer = !media.linked && !devices.session && !(audio.byProcess && audio.source);
     updatePicker(players, noPlayer && devices.canSetSession);
     if (
       quickSelection &&
@@ -344,7 +335,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         (!media.linked
           ? audio.source && audio.byProcess
             ? bilingual('Нет данных от плеера', 'No player metadata')
-            : bilingual('Нажмите на обложку', 'Click the cover')
+            : bilingual('Нажмите ПКМ по обложке', 'Right-click the cover')
           : media.waiting
             ? bilingual('Ожидание метаданных очереди', 'Waiting for queued track information')
             : bilingual('Исполнитель не указан', 'Unknown artist')),
@@ -421,7 +412,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   showRate();
   seek.disabled = volume.disabled = true;
   artImage.src = 'cover-empty.svg';
-  marble = startMarble($('nav'));
+  for (const panel of $$('nav, .audio')) {
+    const surface = startMarble(panel);
+    if (surface) marbles.push(surface);
+  }
   const glow = document.createElement('div');
   glow.className = 'app-glow';
   glow.setAttribute('aria-hidden', 'true');
@@ -457,7 +451,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#accent-row').hidden = !custom;
     text($('#accent-hex'), accent.value.toUpperCase());
     app.style.setProperty('--tone', `rgb(${tint.join(' ')})`);
-    marble?.tint(tint);
+    marbles.forEach((surface) => surface.tint(tint));
   }
   theme.onchange = () => {
     applyTheme();
@@ -554,7 +548,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       artworkResolution = '';
       showArtworkStatus(state?.media.artworkStatus);
       if (data.artwork) artImage.src = data.artwork;
-      else if (state?.media.linked) emptyTimer = setTimeout(() => (artImage.src = 'cover-empty.svg'), 400);
+      else if (state?.media.title) emptyTimer = setTimeout(() => (artImage.src = 'cover-empty.svg'), 1500);
       else artImage.src = 'cover-empty.svg';
     } else if (data.type === 'state') {
       state = data;
@@ -628,8 +622,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   });
   cover.addEventListener('click', (event) => {
     if (artwork.hasAttribute('data-choose')) {
-      showPicker(true);
-      if (!event.detail) pickerList.firstElementChild?.focus({ preventScroll: true });
+      if (!event.detail) {
+        showPicker();
+        pickerList.firstElementChild?.focus({ preventScroll: true });
+      }
       return;
     }
     const compact = player.classList.contains('compact');

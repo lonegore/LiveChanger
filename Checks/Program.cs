@@ -54,6 +54,7 @@ switch (args.FirstOrDefault())
         CheckLimit();
         CheckAutoReset();
         CheckReset();
+        CheckNormalSpeed();
         CheckBoost();
         CheckMediaHistory();
         await CheckLateArtworkAsync();
@@ -166,6 +167,25 @@ static void CheckMediaHistory()
     Require(history.At(17 * Rate)?.Position == 41, "Paused source progress should not advance.");
     history.Clear();
     Require(history.At(16 * Rate) == null, "A new capture must not inherit the previous capture's track history.");
+    history.Add(0, old, 100, 120, 1);
+    history.MarkMissing(20 * Rate);
+    Require(history.At(3 * Rate)?.Position == 103 && history.At(20 * Rate)?.Track == old,
+        "Losing a session 17 seconds ahead must not erase the playing track.");
+    history.Add(21 * Rate, next, 1, 60, 1);
+    Require(history.At(20 * Rate - 1)?.Track == old && history.At(20 * Rate)?.Track == next &&
+        history.At(22 * Rate)?.Position == 2, "A replacement session must follow the captured transition.");
+    var third = new TrackInfo("Third", "Artist", "Album");
+    history.Add(80 * Rate, third, 0, 0, 0);
+    history.Add(81 * Rate, third, 1, 150, 1);
+    Require(history.At(79 * Rate)?.Track == next && history.At(80 * Rate)?.Duration == 150 &&
+        history.At(80.5 * Rate)?.Position == 0.5, "A late timeline must fill the correct queued track.");
+    history.MarkMissing(83 * Rate);
+    history.MarkMissing(84 * Rate);
+    Require(history.At(84 * Rate)?.Track == third && history.At(85 * Rate) == null,
+        "Repeated blank metadata must not extend a missing track indefinitely.");
+    history.Add(90 * Rate, next, 5, 60, 1);
+    Require(history.At(85 * Rate) == null && history.At(90 * Rate)?.Position == 5,
+        "A late reconnect must not fill a long unknown interval with the wrong song.");
     Console.WriteLine("Media history: track changes, seeks, pause and live reset follow captured frames.");
 }
 
@@ -302,6 +322,34 @@ static void CheckReset()
     }
     Require(Math.Abs(queue.Status.Rate - 0.85) < 0.001, "Reset changed the selected speed.");
     Console.WriteLine("New input preserved FIFO order; manual reset removed old sound and retained 0.85x");
+}
+
+static void CheckNormalSpeed()
+{
+    var queue = new VarispeedQueue();
+    var input = Enumerable.Repeat((short)9000, BlockFrames * 2).ToArray();
+    var output = new float[input.Length];
+    foreach (double speed in new[] { 0.75, 1.25 })
+    {
+        queue.Configure(speed);
+        for (int i = 0; i < (speed < 1 ? 500 : 200); i++)
+        {
+            queue.Append(input);
+            queue.Render(output);
+        }
+        var before = queue.Status;
+        Require(Math.Abs(before.Rate - speed) < 0.001 && before.Seconds > 0.5, "Expected queued playback.");
+        queue.Configure(1);
+        for (int i = 0; i < 200; i++)
+        {
+            queue.Append(input);
+            queue.Render(output);
+            Require(output.All(sample => sample > 0), "Returning to normal speed interrupted playback.");
+        }
+        Require(Math.Abs(queue.Status.Rate - 1) < 0.002 && Math.Abs(queue.Status.Seconds - before.Seconds) < 0.02,
+            "Returning to normal speed must stabilize at the current delay.");
+    }
+    Console.WriteLine("Normal speed: preserved the queue after slowdown and acceleration.");
 }
 
 static void CheckBoost()

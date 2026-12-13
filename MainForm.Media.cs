@@ -7,6 +7,8 @@ namespace LiveChanger;
 internal sealed partial class MainForm
 {
     private readonly MediaHistory history = new();
+    private string? boundPlayer;
+    private long missingUntil;
     private GlobalSystemMediaTransportControlsSession? mediaSession;
     private GlobalSystemMediaTransportControlsSessionPlaybackInfo? playback;
     private TrackInfo? track;
@@ -15,7 +17,7 @@ internal sealed partial class MainForm
     private DateTimeOffset timelineBeforeTrack;
     private DateTimeOffset frozenAt;
     private double frozenPosition;
-    private bool metadataPending, metadataReading;
+    private bool metadataPending, metadataReading, readingTitle;
     private static readonly int[] MetadataRetryDelays = [400, 1000, 2500, 5000];
     private int metadataRetries;
     private long metadataRetryAt = long.MaxValue;
@@ -111,23 +113,45 @@ internal sealed partial class MainForm
         catch (InvalidOperationException) { /* The window is closing. */ }
     }
 
-    private void BindMedia()
+    private void MarkMetadataGap(long frame)
+    {
+        if (missingUntil == 0)
+        {
+            missingUntil = Environment.TickCount64 + MediaHistory.GraceMilliseconds;
+            // Thumbnail retries for the previous song may already be exhausted.
+            metadataRetries = 0;
+        }
+        if (audio != null) history.MarkMissing(frame);
+        track = null;
+        liveDisplay = null;
+    }
+
+    private void BindMedia(bool refresh = false)
     {
         if (loadingSessions)
             return;
-        var selected = sessions.FirstOrDefault(item => item.Key == selectedSession)?.Session;
-        if (!Equals(mediaSession, selected))
+        var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
+        var selected = choice?.Session;
+        if (!Equals(mediaSession, selected) || (!refresh && choice == null))
         {
+            bool reconnect = refresh && boundPlayer != null && (choice == null || choice.Name == boundPlayer);
             DetachMedia();
-            if (audio is { IsPaused: true } current)
-                current.SetPaused(false);
+            if (reconnect)
+                MarkMetadataGap(audio?.Queue.Status.Written ?? 0);
+            else
+            {
+                if (audio is { IsPaused: true } current)
+                    current.SetPaused(false);
+                boundPlayer = choice?.Name;
+                track = null;
+                liveDisplay = null;
+                missingUntil = 0;
+                history.Clear();
+                pauseObserved = false;
+            }
             mediaSession = selected;
             playback = null;
-            track = null;
-            liveDisplay = null;
-            history.Clear();
             lastTimelineUpdate = timelineBeforeTrack = frozenAt = default;
-            pauseObserved = false;
             if (selected != null)
             {
                 selected.MediaPropertiesChanged += MediaPropertiesChanged;
@@ -173,7 +197,7 @@ internal sealed partial class MainForm
     {
         bool notified = metadataPending;
         metadataPending = false;
-        metadataReading = true;
+        metadataReading = readingTitle = true;
         metadataRetryAt = long.MaxValue;
         var observedRun = audio;
         long observedFrame = observedRun?.Queue.Status.Written ?? 0;
@@ -182,8 +206,16 @@ internal sealed partial class MainForm
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             var info = await session.TryGetMediaPropertiesAsync().AsTask(timeout.Token);
-            if (IsDisposed || !Equals(session, mediaSession) || info == null)
+            readingTitle = false;
+            if (IsDisposed || !Equals(session, mediaSession))
                 return;
+            long? frame = ReferenceEquals(audio, observedRun) ? observedFrame : null;
+            if (info == null || string.IsNullOrWhiteSpace(info.Title))
+            {
+                MarkMetadataGap(frame ?? audio?.Queue.Status.Written ?? 0);
+                return;
+            }
+            missingUntil = 0;
             var current = TrackInfo.Resolve(track, info.Title, info.Artist, info.AlbumTitle);
             if (track != current)
             {
@@ -192,7 +224,7 @@ internal sealed partial class MainForm
                 track = current;
                 metadataRetries = 0;
                 frozenAt = default;
-                ObserveMedia(ReferenceEquals(audio, observedRun) ? observedFrame : null);
+                ObserveMedia(frame);
                 PaintMedia();
             }
             if (current.Artwork == null || notified || current.HasSmallArtwork)
@@ -209,7 +241,7 @@ internal sealed partial class MainForm
         }
         finally
         {
-            metadataReading = false;
+            metadataReading = readingTitle = false;
             // Some players publish the image later without a second notification.
             if (retry && !IsDisposed && Equals(session, mediaSession) && metadataRetries < MetadataRetryDelays.Length)
                 metadataRetryAt = Environment.TickCount64 + MetadataRetryDelays[metadataRetries++];
@@ -237,12 +269,15 @@ internal sealed partial class MainForm
                 }
             }
 
-            if (track is { } currentTrack)
+            // Windows can already report the next timeline while the title
+            // notification is being resolved. Don't tag it with the old song.
+            if (!readingTitle && !metadataPending && track is { } currentTrack)
             {
                 var timeline = session.GetTimelineProperties();
                 double rate = playing ? playback?.PlaybackRate ?? 1 : 0;
                 double duration = 0, position = 0;
-                if (timeline != null && timeline.LastUpdatedTime > timelineBeforeTrack)
+                if (timeline != null && timeline.LastUpdatedTime > timelineBeforeTrack &&
+                    timeline.EndTime > timeline.StartTime)
                 {
                     if (timeline.LastUpdatedTime != lastTimelineUpdate)
                         frozenAt = default;
@@ -258,6 +293,8 @@ internal sealed partial class MainForm
                         (timeline.Position - timeline.StartTime).TotalSeconds + Math.Max(0, age) * rate;
                     position = Math.Clamp(sourcePosition, 0, duration > 0 ? duration : double.MaxValue);
                 }
+                else if (liveDisplay is { Duration: > 0 } previous && previous.Track == currentTrack)
+                    return; // A transient empty timeline must not overwrite a known duration.
                 else
                     rate = 0;
                 liveDisplay = new MediaDisplay(currentTrack, position, duration, rate);
@@ -275,7 +312,8 @@ internal sealed partial class MainForm
     {
         if (audio is not { } run)
         {
-            heardDisplay = liveDisplay;
+            if (liveDisplay != null || Environment.TickCount64 >= missingUntil)
+                heardDisplay = liveDisplay;
             return;
         }
         var meter = run.Queue.Status;

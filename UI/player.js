@@ -20,7 +20,8 @@ let playing = false,
   lastFrame = 0;
 const transitionItems = ['.art', '.track', '.transport', '.progress'].map($);
 let coverAnimations = [];
-let desktopLabels, desktopFrame, desktopCommand, marble;
+let desktopLabels, desktopFrame, desktopCommand;
+const marbles = [];
 
 function makeSlider(input, onValue, onCommit) {
   const rail = $('#slider-art').content.firstElementChild.cloneNode(true);
@@ -164,6 +165,24 @@ const speedSlider = makeSlider(speed, () => {
   showRate();
   desktopCommand?.('speed', Number(speed.value));
 });
+$('#normal-speed').onclick = () => {
+  speed.value = 100;
+  speed.dispatchEvent(new Event('input'));
+};
+for (const panel of $$('nav, .audio')) {
+  panel.addEventListener('pointermove', (event) => {
+    if (reduceMotion.matches || event.pointerType === 'touch') return;
+    const rect = panel.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+    panel.style.setProperty('--glint-x', `${x}px`);
+    panel.style.setProperty('--glint-y', `${y}px`);
+    panel.style.setProperty('--vein-x', `${(x / rect.width - 0.5) * 16}px`);
+    panel.style.setProperty('--vein-y', `${(y / rect.height - 0.5) * 8}px`);
+    panel.toggleAttribute('data-glint', true);
+  });
+  panel.addEventListener('pointerleave', () => panel.removeAttribute('data-glint'));
+}
 const seekSlider = makeSlider(
   seek,
   (value) => {
@@ -321,14 +340,14 @@ function frame(time) {
     return;
   }
   const delta = lastFrame ? time - lastFrame : framePeriod;
-  marble?.paint(time);
+  marbles.forEach((surface) => surface.paint(time));
   const advancing = player.classList.contains('active') && desktopFrame?.(time);
   sliders.forEach((slider) => slider.animate(delta));
   lastFrame = time;
   if (time < interactiveUntil || sliders.some((s) => s.dragging)) {
     due = 0;
     wakeFrame();
-  } else if (advancing || (marble?.ready && !reduceMotion.matches) || sliders.some((s) => s.moving)) {
+  } else if (advancing || (!reduceMotion.matches && marbles.some((s) => s.ready)) || sliders.some((s) => s.moving)) {
     due = (due && time - due < framePeriod ? due : time) + framePeriod;
     wakeTimer = setTimeout(
       () => {
