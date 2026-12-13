@@ -4,12 +4,7 @@
 
 The goal is to let listeners choose between adjusting audio from another app in **Live** mode and playing tracks directly in LiveChanger in **Player** mode.
 
-**Up next: 1.0.4.** The milestones follow the planned development order. Version numbers are tentative. A check mark means the feature has shipped in a stable release.
-
-## 1.0.4 · Interface stability
-
-- [ ] Fix the 1–2 pixel jumps in track title lettering and menu controls when the window width changes slightly. Check both layouts, especially compact mode.
-- [ ] Fix other minor interface issues.
+The milestones follow the planned development order. Version numbers are tentative. A check mark means the feature has shipped in a stable release.
 
 ## 1.1.0 · Sound and effects
 
