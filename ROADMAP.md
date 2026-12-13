@@ -40,7 +40,3 @@ Each service’s API, terms and subscription requirements determine which featur
 - [ ] Keep both compact and expanded layouts, marble panels, artwork-based colors and optional background animation.
 - [ ] Add synced lyrics, animated artwork and an audio visualizer.
 - [ ] Add Discord Rich Presence to show the current track on the listener’s profile.
-
-## After the main milestones · Under consideration
-
-An **always-on-top mini player** is the last idea on the list. We’ll review a mockup before deciding whether to build it.
