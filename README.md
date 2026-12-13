@@ -4,7 +4,7 @@
 
 Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
 
-![LiveChanger playing a track at 0.85× with a 15.2 second delay](docs/player-en.png)
+![LiveChanger playing a track at 0.85× with a 15.2 second delay](docs/screenshots/1.0.3/player-en.png)
 
 ## Download
 
@@ -52,7 +52,7 @@ The original player keeps sending one second of audio every second. At 0.85× yo
 - **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
 - **Skip and seek** applies to commands issued in LiveChanger. By default they jump to live audio. Choose **Keep playing the queue** to finish the backlog. Automatic track changes and skips in another app do not trigger a reset.
 
-![Compact player with the artwork beside the controls](docs/compact-en.png)
+![Compact player with the artwork beside the controls](docs/screenshots/1.0.3/compact-en.png)
 
 Right-click the artwork to pick a player. Once selected, left-click the artwork to switch layouts. LiveChanger remembers the window size and whether it was maximized.
 
