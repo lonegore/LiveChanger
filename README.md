@@ -21,7 +21,11 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 
 1. Start playing music in your usual player. Leave it unmuted in the Windows mixer.
 2. In **Settings → Audio**, select **Single app** and choose the player. If it's missing, click **Refresh list** or choose **Other app…** and select an audio process.
-3. Set **Output device** to your headphones or speakers. Return to **Player**, press **Start** and adjust the bottom slider.
+3. Set **Output device** to your headphones or speakers. Return to **Player**, press **Start** and choose a speed with the slider or the **×0.9**, **×1** and **×1.1** buttons. To change the source or output device later, press **Stop** first.
+
+If you select a player before playback starts, play music on this computer. LiveChanger will detect its audio automatically. If several processes match, choose one in **Settings → Audio → Audio process**.
+
+Use **−** and **+** beside the speed value to adjust it in **0.01×** steps. Right-click any of the three presets below the slider to set its value from **0.75 to 1.25**. Click **Save**, then click the button to use that speed. LiveChanger remembers the presets and starts at normal speed.
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
@@ -43,7 +47,7 @@ To isolate one app on a system without process capture, route only that app to t
 The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. Delay estimates the queued audio plus the output buffer. Queue shows how much of the 120-second buffer is in use.
 
 - **×1** restores normal speed and keeps the queued audio.
-- **Reset** discards the backlog and jumps to live audio without changing your speed setting.
+- **Clear delay** skips the queued audio and jumps to what’s playing now without changing your speed setting.
 - **Above 1×**, LiveChanger uses queued audio. As it runs out, playback eases back to 1×. It can't play audio that hasn't arrived yet.
 - **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
 - **Skip and seek** applies to commands issued in LiveChanger. By default they jump to live audio. Choose **Keep playing the queue** to finish the backlog. Automatic track changes and skips in another app do not trigger a reset.
@@ -60,6 +64,14 @@ Some players send Windows a 150×150 thumbnail. By default, LiveChanger displays
 
 Automatic search sends the artist and track title to Yandex Music and, if needed, Deezer. Audio is never uploaded. To disable online lookup, select **Settings → Appearance → HD artwork → Windows only**.
 
+## Updates and portable data
+
+Starting with 1.0.3, opening **Settings** checks GitHub for a newer stable release. Click the version notice at the top or scroll to **Updates**. Click **Check** to check again or **Download manually** to open the release page in your browser.
+
+To install in place, stop audio processing and click **Update and restart**. LiveChanger downloads the same edition, verifies the ZIP against GitHub's SHA-256 digest, replaces `LiveChanger.exe` and restarts. Your settings stay in place. To upgrade manually from an earlier version, close LiveChanger and copy `LiveChanger.settings.json` to the new folder before running it.
+
+Both editions keep `LiveChanger.settings.json` beside the EXE. The WebView2 profile is in `Data/WebView2`. The temporary mixer recovery journal is `Data/volume.json`. The old WebView2 cache in `%LOCALAPPDATA%\LiveChanger` is no longer needed. Windows and .NET can still use system temporary files.
+
 ## Build and test
 
 On Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and WebView2:
@@ -71,8 +83,6 @@ dotnet run --project LiveChanger.csproj -c Release --no-build
 ```
 
 With no arguments, `Checks` tests pitch, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
-
-Settings are stored next to the executable in `LiveChanger.settings.json`. WebView2 stores its data in `%LOCALAPPDATA%\LiveChanger\WebView2`. LiveChanger keeps a temporary `volume.json` in `%LOCALAPPDATA%\LiveChanger` until it restores the mixer levels.
 
 ## License
 

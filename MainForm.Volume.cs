@@ -36,7 +36,8 @@ internal sealed partial class MainForm
         inspectingVolume = true;
         lastVolumeLookup = DateTime.UtcNow;
         int request = ++volumeRequest;
-        if (volumeControl == null)
+        // Keep the last result visible when rechecking the same player.
+        if (volumePhase == "idle")
             volumePhase = "loading";
         SendState();
         try

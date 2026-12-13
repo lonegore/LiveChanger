@@ -18,14 +18,15 @@ const language = $('#language');
 let playing = false,
   current = 0,
   lastFrame = 0;
-const transitionItems = ['.art', '.track', '.transport', '.progress'].map($);
+const transitionItems = ['.art', '.track h1', '.track p', '.transport', '#elapsed', '.progress .painted-slider', '#duration'].map($);
 let coverAnimations = [];
-let desktopLabels, desktopFrame, desktopCommand;
+let desktopLabels, desktopFrame, desktopCommand, saveAppearance;
+const appearance = window.savedAppearance ?? {};
 const marbles = [];
 
 function makeSlider(input, onValue, onCommit) {
   const rail = $('#slider-art').content.firstElementChild.cloneNode(true);
-  const [track, fill, thumb] = rail.children;
+  const [track, fill, glow, thumb] = rail.children;
   input.before(rail);
   const min = Number(input.min),
     range = Number(input.max) - min;
@@ -44,6 +45,9 @@ function makeSlider(input, onValue, onCommit) {
     fill.dataset.empty = painted === 0;
     thumb.setAttribute('cx', x);
     thumb.setAttribute('cy', y);
+    glow.setAttribute('cx', x);
+    glow.setAttribute('cy', y);
+    if (input === speed) speedTip.style.setProperty('--position', x);
   }
 
   function orient(turnVertical) {
@@ -74,6 +78,7 @@ function makeSlider(input, onValue, onCommit) {
     input.focus({ preventScroll: true });
     input.setPointerCapture(event.pointerId);
     pointer = event.pointerId;
+    input.parentElement.setAttribute('data-dragging', '');
     move(event);
   });
   input.addEventListener('pointermove', (event) => {
@@ -88,6 +93,7 @@ function makeSlider(input, onValue, onCommit) {
   input.addEventListener('lostpointercapture', (event) => {
     if (event.pointerId !== pointer) return;
     pointer = null;
+    input.parentElement.removeAttribute('data-dragging');
     if (input !== seek) target = fraction();
     interactiveFrames(180);
   });
@@ -122,6 +128,7 @@ function makeSlider(input, onValue, onCommit) {
             input.value = Number(input.value) - Math.sign(remainder) * step;
             remainder = 0;
             updateValue();
+            if (input === speed) flashSpeedTip();
           },
           { passive: false },
         );
@@ -141,7 +148,7 @@ function makeSlider(input, onValue, onCommit) {
       if (painted === target) return;
       const gap = target - painted;
       painted =
-        reduceMotion.matches || Math.abs(gap) < 0.00015
+        reduceMotion.matches || (input === speed && pointer !== null) || Math.abs(gap) < 0.00015
           ? target
           : painted + gap * (1 - Math.exp(-delta / 26));
       draw();
@@ -156,21 +163,141 @@ const volumeSlider = makeSlider(
   },
   (value) => desktopCommand?.('volume', value),
 );
+const presets = $$('.presets button');
+const slower = $('#slower'), faster = $('#faster');
+const speedTrack = speed.parentElement,
+  speedTip = $('#speed-tip'),
+  speedTipText = speedTip.querySelector('b');
+const editor = $('#preset-editor'),
+  presetValue = $('#preset-value');
+let editing;
+// Keep short taps and wheel crossings visible without delaying the actual speed.
+const pulseTimers = new WeakMap();
+function pulse(button) {
+  clearTimeout(pulseTimers.get(button));
+  button.setAttribute('data-pulse', '');
+  pulseTimers.set(button, setTimeout(() => button.removeAttribute('data-pulse'), 150));
+}
 function showRate() {
-  const rate = `x${(speed.value / 100).toFixed(2)}`;
+  const rate = `×${(speed.value / 100).toFixed(2)}`;
+  slower.disabled = speed.value === speed.min;
+  faster.disabled = speed.value === speed.max;
   $('#rate').textContent = rate;
+  speedTipText.textContent = rate;
+  speedTrack.toggleAttribute('data-unity', speed.value === '100');
   speed.setAttribute('aria-valuetext', rate);
+  const atPreset = presets.some((button) => button.value === speed.value);
+  for (const button of presets) {
+    const selected = button.value === speed.value;
+    if (selected && button.getAttribute('aria-pressed') === 'false') pulse(button);
+    if (!selected && atPreset) button.removeAttribute('data-pulse');
+    button.setAttribute('aria-pressed', selected);
+  }
 }
 const speedSlider = makeSlider(speed, () => {
   showRate();
   desktopCommand?.('speed', Number(speed.value));
 });
-$('#normal-speed').onclick = () => {
-  speed.value = 100;
-  speed.dispatchEvent(new Event('input'));
+for (const button of [slower, faster]) {
+  button.onclick = () => {
+    pulse(button);
+    speed.stepUp(button === faster ? 1 : -1);
+    speed.dispatchEvent(new Event('input'));
+  };
+}
+const speedThumb = speedTrack.querySelector('.slider-thumb');
+let tipTimer;
+function showSpeedTip() {
+  clearTimeout(tipTimer);
+  hideHint();
+  speedTrack.toggleAttribute('data-show-tip', true);
+}
+function flashSpeedTip() {
+  speedTrack.removeAttribute('data-over-thumb');
+  showSpeedTip();
+  tipTimer = setTimeout(() => speedTrack.removeAttribute('data-show-tip'), 180);
+}
+function hoverSpeedThumb(over) {
+  if (speedTrack.hasAttribute('data-over-thumb') === over) return;
+  if (!over) return flashSpeedTip();
+  speedTrack.toggleAttribute('data-over-thumb', true);
+  showSpeedTip();
+}
+speed.addEventListener('pointermove', (event) => {
+  if (event.pointerType === 'touch' || speedSlider.dragging) return;
+  const thumb = speedThumb.getBoundingClientRect();
+  hoverSpeedThumb(Math.abs(event.clientX - (thumb.left + thumb.width / 2)) <= 12);
+});
+speed.addEventListener('pointerleave', () => hoverSpeedThumb(false));
+speed.addEventListener('pointerdown', () => {
+  if (!speedSlider.dragging) return;
+  speedTrack.removeAttribute('data-over-thumb');
+  showSpeedTip();
+});
+speed.addEventListener('lostpointercapture', flashSpeedTip);
+speed.addEventListener('input', (event) => {
+  if (event.isTrusted) flashSpeedTip();
+});
+function setPreset(button, value) {
+  button.removeAttribute('data-pulse');
+  button.value = value;
+  button.textContent = `×${value / 100}`;
+}
+function closeEditor(restoreFocus = false) {
+  editor.hidden = true;
+  if (restoreFocus) editing.focus({ preventScroll: true });
+}
+function validatePreset() {
+  const input = presetValue.value.trim().replace(',', '.');
+  const value = Math.round(Number(input) * 100);
+  const valid = /^(?:1|[01]?\.\d{1,2})$/.test(input) && value >= 75 && value <= 125;
+  presetValue.setAttribute('aria-invalid', !valid);
+  editor.querySelector('.primary').disabled = !valid;
+  return valid ? value : null;
+}
+presets.forEach((button, index) => {
+  const saved = appearance.speedPresets?.[index];
+  setPreset(button, Number.isInteger(saved) && saved >= 75 && saved <= 125 ? saved : button.dataset.default);
+  button.onclick = () => {
+    speed.value = button.value;
+    speed.dispatchEvent(new Event('input'));
+  };
+  button.oncontextmenu = (event) => {
+    event.preventDefault();
+    editing = button;
+    $('#preset-name').textContent = button.textContent;
+    presetValue.value = button.value / 100;
+    validatePreset();
+    editor.hidden = false;
+    presetValue.select();
+  };
+});
+presetValue.oninput = validatePreset;
+$('#preset-close').onclick = () => closeEditor(true);
+$('#preset-default').onclick = () => {
+  presetValue.value = editing.dataset.default / 100;
+  validatePreset();
+  presetValue.select();
+};
+editor.onsubmit = (event) => {
+  event.preventDefault();
+  const value = validatePreset();
+  if (value === null) return;
+  setPreset(editing, value);
+  showRate();
+  saveAppearance?.();
+  closeEditor(true);
+};
+for (const type of ['pointerdown', 'focusin'])
+  document.addEventListener(type, (event) => {
+    if (!editor.hidden && !editor.contains(event.target)) closeEditor();
+  });
+editor.onkeydown = (event) => {
+  if (event.key === 'Escape') closeEditor(true);
 };
 for (const panel of $$('nav, .audio')) {
-  panel.addEventListener('pointermove', (event) => {
+  const glass = panel.querySelector('.glass-layer');
+  function moveGlint(event) {
     if (reduceMotion.matches || event.pointerType === 'touch') return;
     const rect = panel.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
@@ -179,8 +306,15 @@ for (const panel of $$('nav, .audio')) {
     panel.style.setProperty('--glint-y', `${y}px`);
     panel.style.setProperty('--vein-x', `${(x / rect.width - 0.5) * 16}px`);
     panel.style.setProperty('--vein-y', `${(y / rect.height - 0.5) * 8}px`);
-    panel.toggleAttribute('data-glint', true);
-  });
+    if (!panel.hasAttribute('data-glint')) {
+      // Commit the new position while invisible, even during a previous fade-out.
+      panel.dataset.glint = 'enter';
+      void getComputedStyle(glass, '::after').translate;
+      panel.dataset.glint = '';
+    }
+  }
+  panel.addEventListener('pointerenter', moveGlint);
+  panel.addEventListener('pointermove', moveGlint);
   panel.addEventListener('pointerleave', () => panel.removeAttribute('data-glint'));
 }
 const seekSlider = makeSlider(
@@ -192,22 +326,20 @@ const seekSlider = makeSlider(
 );
 volumeSlider.orient(true);
 volumeSlider.enableWheel(volumeControl);
-speedSlider.enableWheel(speed.parentElement, $('.speed-long'), $('.speed-short'), $('#rate'));
+speedSlider.enableWheel($('.speed-meter'));
 
-// Measure untransformed text, including language and font changes. The value
-// and the buttons retain their positions throughout the caption transition.
-const caption = $('.speed-meter label'),
-  fullCaption = $('.speed-long');
-const captionFit = new ResizeObserver(() => {
-  const width = caption.clientWidth,
-    full = fullCaption.offsetWidth;
-  const short = width - full < (caption.hasAttribute('data-short') ? 4 : 1);
-  // Keep the outgoing text clear of Reset even when dragged several sizes in one frame.
-  if (short && full) caption.style.setProperty('--fit', Math.min(1, width / full));
-  caption.toggleAttribute('data-short', short);
+const titleLine = $('.track h1'),
+  titleText = titleLine.firstElementChild;
+// Measure the untransformed line, even when a font or player layout changes.
+const titleFit = new ResizeObserver(() => {
+  const distance = titleText.offsetWidth - titleLine.clientWidth;
+  titleLine.toggleAttribute('data-scroll', distance > 0);
+  if (distance <= 0) return;
+  titleText.style.setProperty('--shift', `${-distance}px`);
+  titleText.style.setProperty('--duration', `${Math.max(3, distance / 32 + 2)}s`);
 });
-captionFit.observe(caption);
-captionFit.observe(fullCaption);
+titleFit.observe(titleLine);
+titleFit.observe(titleText);
 
 function setVolumePopup(open) {
   volumeToggle.setAttribute('aria-expanded', open);
@@ -246,10 +378,123 @@ function setLanguage() {
     node.setAttribute('aria-label', bilingual(ru, node.dataset.enLabel));
   updateLabels();
 }
-const appearance = window.savedAppearance ?? {};
 if (appearance.language === 'en') language.value = 'en';
 language.onchange = setLanguage;
 setLanguage();
+
+const tooltip = $('#tooltip');
+let hintTimer, hintTarget;
+function hideHint() {
+  clearTimeout(hintTimer);
+  hintTarget = null;
+  tooltip.removeAttribute('data-visible');
+}
+function hintText(node) {
+  if (node.matches('#online-artwork') && node.value !== 'auto') return '';
+  if (node.matches('#refresh-devices'))
+    return bilingual('Найти доступные плееры и устройства звука.', 'Find available players and audio devices.');
+  if (node.matches('#open-player')) return bilingual('Показать окно выбранного плеера.', 'Show the selected player window.');
+  if (node.matches('#preset-default')) return bilingual('Вернуть исходную скорость кнопки.', 'Restore the original preset speed.');
+  if (node.matches('#preset-editor .primary')) return bilingual('Сохранить скорость кнопки.', 'Save this preset speed.');
+  if (node.matches('.picker-list button, .track p, .track h1'))
+    return node.scrollWidth > node.clientWidth ? node.textContent : '';
+  if (node === cover) {
+    if (artwork.hasAttribute('data-picking') || artwork.hasAttribute('data-moving')) return '';
+    return artwork.hasAttribute('data-choose')
+      ? bilingual('Нажмите ПКМ, чтобы выбрать плеер.', 'Right-click to choose a player.')
+      : bilingual('Нажмите, чтобы сменить вид.\nПКМ — выбрать плеер.', 'Click to switch layouts.\nRight-click to choose a player.');
+  }
+  const description = node.getAttribute('aria-describedby');
+  if (description) return document.getElementById(description).textContent.trim();
+  return node.dataset.hint || node.getAttribute('aria-label');
+}
+function scheduleHint(event) {
+  const node = event.target.closest('button, [data-hint], #online-artwork, .track h1, .track p');
+  if (node === hintTarget || event.pointerType === 'touch') return;
+  hideHint();
+  if (!node || node.closest('header') || (event.type === 'focusin' && !node.matches(':focus-visible'))) return;
+  hintTarget = node;
+  hintTimer = setTimeout(() => {
+    if (!node.isConnected || !node.matches(':hover, :focus-visible') || !node.offsetWidth) return;
+    if (speedTrack.hasAttribute('data-show-tip') || node.matches('select:open')) return;
+    const message = hintText(node);
+    if (!message) return;
+    tooltip.textContent = message;
+    const bounds = tooltip.parentElement.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const anchor = (node.closest('.audio') ?? node).getBoundingClientRect();
+    const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+    const above = anchor.top - bounds.top - height - 8;
+    let x = box.left - bounds.left + (box.width - width) / 2;
+    let y = above >= 10 ? above : anchor.bottom - bounds.top + 8;
+    if (node === cover && above < $('header').getBoundingClientRect().bottom - bounds.top) {
+      if (node.closest('.compact')) {
+        y = box.bottom - bounds.top + 8;
+      } else if (box.right + width + 16 <= bounds.right) {
+        x = box.right - bounds.left + 8;
+        y = box.top - bounds.top + (box.height - height) / 2;
+      } else {
+        y = box.bottom - bounds.top - height - 10;
+      }
+    }
+    tooltip.style.left = `${Math.max(8, Math.min(x, bounds.width - width - 8))}px`;
+    tooltip.style.top = `${Math.min(y, bounds.height - height - 10)}px`;
+    tooltip.dataset.visible = '';
+  }, node === cover ? 950 : 500);
+}
+document.addEventListener('pointerover', scheduleHint);
+document.addEventListener('focusin', scheduleHint);
+for (const type of ['pointerout', 'focusout'])
+  document.addEventListener(type, (event) => {
+    if (hintTarget && !hintTarget.contains(event.relatedTarget)) hideHint();
+  });
+for (const type of ['pointerdown', 'keydown', 'scroll', 'change'])
+  document.addEventListener(type, hideHint, true);
+window.addEventListener('blur', hideHint);
+window.addEventListener('resize', hideHint);
+
+// Keep native keyboard, wheel and touch scrolling; only draw and drag the thumb.
+const settingsList = $('.config-scroll'),
+  scrollBar = $('.scrollbar'),
+  scrollThumb = $('.scroll-thumb');
+let scrollRange = 0, thumbRange = 0, grabOffset = 0;
+function positionThumb() {
+  if (scrollRange > 0) scrollThumb.style.translate = `0 ${(settingsList.scrollTop / scrollRange) * thumbRange}px`;
+}
+const settingsSize = new ResizeObserver(() => {
+  const height = settingsList.clientHeight;
+  scrollRange = settingsList.scrollHeight - height;
+  scrollBar.hidden = scrollRange <= 0;
+  if (scrollBar.hidden) return;
+  const size = Math.max(32, height * height / settingsList.scrollHeight);
+  scrollThumb.style.height = `${size}px`;
+  thumbRange = height - size;
+  positionThumb();
+});
+settingsSize.observe(settingsList);
+for (const item of settingsList.children) settingsSize.observe(item);
+settingsList.addEventListener('scroll', positionThumb);
+function dragScrollbar(event) {
+  if (!scrollBar.hasPointerCapture(event.pointerId) || thumbRange <= 0) return;
+  const top = event.clientY - scrollBar.getBoundingClientRect().top - grabOffset;
+  settingsList.scrollTop = (top / thumbRange) * scrollRange;
+}
+scrollBar.onpointerdown = (event) => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  event.preventDefault();
+  const box = scrollThumb.getBoundingClientRect();
+  grabOffset = event.clientY >= box.top && event.clientY <= box.bottom ? event.clientY - box.top : box.height / 2;
+  scrollBar.setPointerCapture(event.pointerId);
+  scrollBar.dataset.dragging = '';
+  dragScrollbar(event);
+};
+scrollBar.onpointermove = dragScrollbar;
+scrollBar.onlostpointercapture = () => delete scrollBar.dataset.dragging;
+scrollBar.onwheel = (event) => {
+  if (event.ctrlKey) return;
+  event.preventDefault();
+  settingsList.scrollTop += event.deltaY * [1, 16, settingsList.clientHeight][event.deltaMode];
+};
 
 $$('[role=tab]').forEach(
   (tab) =>
@@ -275,33 +520,69 @@ function setCompact(compact) {
 }
 volume.addEventListener('gotpointercapture', () => (artwork.dataset.volumeDrag = ''));
 volume.addEventListener('lostpointercapture', () => delete artwork.dataset.volumeDrag);
+
+// Follow the visible lines rather than the full-width track container. Move
+// across the bottom of the cover before rounding its corner (reverse on expand).
+function layoutBounds(item) {
+  const bounds = item.getBoundingClientRect();
+  if (item.matches('.track > *')) {
+    // Line spacing differs between layouts. Use the actual glyph scale, including
+    // an interrupted transition, and leave the last letter of fitting titles intact.
+    const style = getComputedStyle(item);
+    const scale = style.transform === 'none' ? 1 : new DOMMatrixReadOnly(style.transform).a;
+    bounds.fontSize = parseFloat(style.fontSize) * scale;
+    bounds.clipped = item.scrollWidth > item.clientWidth;
+  }
+  return bounds;
+}
+function layoutFrames(item, first, last, compact) {
+  const art = item === artwork;
+  const line = item.matches('.track > *');
+  const rail = item.matches('.painted-slider');
+  const scale = art ? first.width / last.width : line ? first.fontSize / last.fontSize : 1;
+  return Array.from({ length: 33 }, (_, index) => {
+    const step = index / 32;
+    const across = compact ? (1 - step) ** 3 : 1 - step ** 3;
+    const vertical = compact ? 1 - step ** 4 : (1 - step) ** 4;
+    // Pace the whole group by distance travelled on both axes, including the bend.
+    const offset = (1 - across) * 0.58 + (1 - vertical) * 0.42;
+    const arc = (art ? -22 : 28) * Math.sin(Math.PI * step) ** 2;
+    const x = (first.left - last.left) * across + arc;
+    const leading = line ? (first.height - last.height * scale) / 2 : 0;
+    const y = (first.top - last.top + leading) * vertical;
+    const size = 1 + (scale - 1) * (art ? across : vertical);
+    const width = rail ? 1 + (first.width / last.width - 1) * across : size;
+    const frame = { offset, transform: `translate(${x}px, ${y}px) scale(${width}, ${size})`, transformOrigin: 'top left' };
+    if (line && first.clipped && first.width < last.width * scale - 2) {
+      const visible = last.width + (first.width - last.width) * across;
+      frame.clipPath = `inset(0 ${Math.max(0, last.width - visible / size)}px 0 0)`;
+    }
+    // Keep the corner radius and shadow in screen pixels while the artwork scales.
+    if (art) frame['--cover-unit'] = `${1 / size}px`;
+    return frame;
+  });
+}
 cover.onclick = () => {
   if (artwork.hasAttribute('data-choose')) return;
-  const firstBounds = transitionItems.map((item) => item.getBoundingClientRect());
-  const firstRadius =
-    (parseFloat(getComputedStyle(artwork).borderTopLeftRadius) * firstBounds[0].width) / artwork.offsetWidth;
+  const firstBounds = transitionItems.map(layoutBounds);
   coverAnimations.forEach((animation) => animation.cancel());
-  setCompact(!player.classList.contains('compact'));
+  const compact = !player.classList.contains('compact');
+  setCompact(compact);
   if (reduceMotion.matches) {
     artwork.removeAttribute('data-moving');
     return;
   }
   artwork.setAttribute('data-moving', '');
-  interactiveFrames(450);
-  coverAnimations = transitionItems.map((item, index) => {
-    const first = firstBounds[index],
-      last = item.getBoundingClientRect();
-    const translation = `translate(${first.left - last.left}px, ${first.top - last.top}px)`;
-    const from = { transform: translation, transformOrigin: 'top left' };
-    const to = { transform: 'none', transformOrigin: 'top left' };
-    if (item === artwork) {
-      const scaleX = first.width / last.width;
-      from.transform += ` scale(${scaleX}, ${first.height / last.height})`;
-      from.borderRadius = `${firstRadius / scaleX}px`;
-      to.borderRadius = getComputedStyle(artwork).borderTopLeftRadius;
-    }
-    return item.animate([from, to], { duration: 440, easing: 'cubic-bezier(.22,.74,.24,1)' });
-  });
+  const duration = 440;
+  interactiveFrames(duration + 20);
+  const lastBounds = transitionItems.map(layoutBounds);
+  coverAnimations = transitionItems.map((item, index) =>
+    item.animate(layoutFrames(item, firstBounds[index], lastBounds[index], compact), {
+      duration, easing: 'cubic-bezier(.3,0,.7,1)',
+    }),
+  );
+  if (compact)
+    coverAnimations.push(volumeToggle.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 150, duration: 230, fill: 'backwards' }));
   coverAnimations[0].onfinish = () => artwork.removeAttribute('data-moving');
 };
 const sliders = [speedSlider, volumeSlider, seekSlider];

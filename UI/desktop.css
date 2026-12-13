@@ -47,14 +47,24 @@ html.desktop,
 .desktop [hidden] {
   display: none !important;
 }
-.desktop .app[data-native-drag] header::before {
+.desktop header::before {
   content: '';
   position: absolute;
   inset: 7px 7px 0;
+}
+.desktop .app[data-maximized] header::before {
+  inset: 0;
+}
+.desktop .app:has(.player.active.compact):not(:has(.art[data-moving], #app-error:not([hidden]))) header::before {
+  bottom: -24px;
+}
+.desktop .app[data-native-drag] header::before {
   -webkit-app-region: drag;
   app-region: drag;
 }
-.desktop .app[data-native-drag] .chrome {
+.desktop .chrome {
+  /* Keep the empty part of the grid column available for window dragging. */
+  justify-self: end;
   position: relative;
 }
 .desktop .app[data-native-drag] :is(nav, .chrome) {
@@ -187,6 +197,11 @@ html.desktop,
   padding: 6px 10px;
   border-radius: 9px;
   cursor: pointer;
+  transition: background-color var(--choice-out);
+}
+.desktop .accent-chip:hover {
+  background-color: var(--choice-highlight);
+  transition: background-color var(--choice-in);
 }
 .desktop #accent-color {
   appearance: none;
@@ -437,7 +452,7 @@ html.desktop,
 .desktop .app {
   --room: clamp(0px, min(var(--view-w, 100vw) - 750px, var(--view-h, 100dvh) * 1.6 - 1024px), 900px);
   --header-height: calc(65px + var(--room) * 0.028);
-  --gutter: calc(clamp(13px, 3cqw, 16px) + var(--room) * 0.012);
+  --gutter: calc(16px + var(--room) * 0.012);
 }
 .desktop .wordmark {
   font-size: calc(14px + var(--room) * 0.006);
@@ -503,7 +518,8 @@ html.desktop,
   grid-template-columns: var(--compact-size) minmax(0, calc(505px + var(--room) * 0.21));
   grid-template-rows: auto calc(clamp(36px, 8cqw, 43px) + var(--room) * 0.033) 29px;
   justify-content: center;
-  column-gap: calc(clamp(12px, 4cqw - 6px, 28px) + var(--room) * 0.024);
+  padding-inline: clamp(12px, 9cqw - 14px, 47px);
+  column-gap: calc(clamp(12px, 7cqw - 20px, 28px) + var(--room) * 0.024);
 }
 .desktop .player.compact .art {
   margin: 0;
@@ -535,7 +551,7 @@ html.desktop,
   grid-template-rows: calc(25px + var(--room) * 0.013) 36px;
   padding-block: calc(9px + var(--room) * 0.007);
 }
-.desktop .audio :is(.action, .meters) {
+.desktop .audio :is(.action, .meters, .speed-meter) {
   font-size: calc(12px + var(--room) * 0.006);
 }
 .desktop .audio .action {

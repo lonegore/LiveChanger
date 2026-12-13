@@ -45,6 +45,14 @@
       <symbol id="speaker" viewBox="0 0 24 24">
         <path d="M3 9h4l5-4v14l-5-4H3Zm13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
       </symbol>
+      <symbol id="gauge" viewBox="0 0 24 24">
+        <path d="M3.3 18a10 10 0 1 1 17.4 0H3.3ZM12 14l4-6M5 13h1m1-5 .7.7M12 6v1m6 6h1" />
+        <circle cx="12" cy="14" r="1" />
+      </symbol>
+      <symbol id="lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="3" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+      </symbol>
     </svg>
     <main class="board">
       <div class="app">
@@ -112,7 +120,7 @@
               </div>
             </div>
             <div class="track">
-              <h1></h1>
+              <h1><span></span></h1>
               <p></p>
             </div>
             <div class="transport">
@@ -181,8 +189,40 @@
           </div>
           <div class="audio">
             <span class="glass-layer" aria-hidden="true"></span>
-            <div class="painted-slider">
-              <input id="speed" type="range" min="75" max="125" value="100" />
+            <div class="speed-meter">
+              <label for="speed">
+                <svg class="icon" aria-hidden="true"><use href="#gauge" /></svg>
+                <span data-en="Speed">Скорость</span>
+              </label>
+              <div class="painted-slider">
+                <input id="speed" type="range" min="75" max="125" value="100" />
+                <span class="speed-hint" aria-hidden="true">
+                  <span id="speed-tip">
+                    <svg viewBox="0 0 64 34">
+                      <defs>
+                        <linearGradient id="tip-glass" x2="0" y2="1">
+                          <stop stop-color="var(--tip-top)" />
+                          <stop offset="1" stop-color="var(--tip-bottom)" />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        fill="url(#tip-glass)"
+                        d="M12 .5 H52 Q63.5 .5 63.5 12 V16 Q63.5 27.5 52 27.5 H40 C36 27.5 35 33 32 33 S28 27.5 24 27.5 H12 Q.5 27.5 .5 16 V12 Q.5 .5 12 .5Z"
+                      />
+                    </svg>
+                    <b></b>
+                  </span>
+                </span>
+              </div>
+              <span class="speed-readout">
+                <button id="slower" aria-label="Замедлить на 0,01×" data-en-label="Decrease speed by 0.01×">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 10h6" /></svg>
+                </button>
+                <output id="rate" for="speed">×1.00</output>
+                <button id="faster" aria-label="Ускорить на 0,01×" data-en-label="Increase speed by 0.01×">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 10h6M10 7v6" /></svg>
+                </button>
+              </span>
             </div>
             <div class="meters">
               <span class="queue-meters">
@@ -194,28 +234,45 @@
                   <span data-en="Queue:">Очередь:</span>
                   <b id="queue">0%</b>
                 </span>
-                <button id="reset" class="action" data-en="Reset">Сброс</button>
               </span>
-              <button
-                id="normal-speed"
-                class="action"
-                aria-label="Вернуть скорость ×1"
-                data-en-label="Reset speed to ×1"
-              >×1</button>
-              <span class="speed-meter">
-                <label for="speed">
-                  <span class="speed-long" data-en="Playback speed">Скорость воспроизведения</span>
-                  <span class="speed-short" aria-hidden="true" data-en="Speed">Скорость</span>
-                </label>
-                <output id="rate" for="speed">x1.00</output>
-                <button id="start" class="action primary" disabled>Старт</button>
+              <span class="presets" role="group" aria-label="Быстрый выбор скорости" data-en-label="Speed presets">
+                <button class="action" data-default="90" aria-describedby="preset-help"></button>
+                <button class="action" data-default="100" aria-describedby="preset-help"></button>
+                <button class="action" data-default="110" aria-describedby="preset-help"></button>
+                <span id="preset-help" hidden data-en="Right-click to edit this speed.">ПКМ — изменить скорость кнопки.</span>
+              </span>
+              <span class="audio-actions">
+                <button id="reset" class="action" aria-describedby="reset-help" aria-label="Сбросить задержку" data-en-label="Clear delay">
+                  <span data-en="Clear">Сбросить</span><span class="reset-detail" data-en=" delay"> задержку</span>
+                </button>
+                <span id="reset-help" hidden data-en="Skip the queued audio and jump to what’s playing now. Your speed stays the same.">
+                  Пропустить звук в очереди и перейти к тому, что играет сейчас. Скорость не изменится.
+                </span>
+                <button id="start" class="action primary" aria-describedby="start-help" disabled>Старт</button>
+                <span id="start-help" hidden></span>
               </span>
             </div>
           </div>
+          <form id="preset-editor" hidden aria-labelledby="preset-label">
+            <label id="preset-label" for="preset-value">
+              <span data-en="Button speed">Скорость кнопки</span>
+              <b id="preset-name"></b>
+            </label>
+            <button type="button" class="round" id="preset-close" aria-label="Закрыть" data-en-label="Close">
+              <svg class="icon"><use href="#close" /></svg>
+            </button>
+            <input id="preset-value" inputmode="decimal" autocomplete="off" aria-describedby="preset-range" />
+            <span id="preset-range" class="muted">0.75 – 1.25</span>
+            <button type="button" class="action" id="preset-default" data-en="Default">По умолчанию</button>
+            <button class="action primary" data-en="Save">Сохранить</button>
+          </form>
         </section>
         <section class="view config" id="config" aria-hidden="true" role="tabpanel">
-          <h1 data-en="Settings">Настройки</h1>
-          <div class="config-scroll">
+          <div class="config-heading">
+            <h1 data-en="Settings">Настройки</h1>
+            <button type="button" class="action" id="update-link" hidden></button>
+          </div>
+          <div class="config-scroll" tabindex="0">
             <section class="group">
               <h2 data-en="Appearance">Интерфейс</h2>
               <div class="fields">
@@ -255,11 +312,15 @@
                     <option value="windows" data-en="Windows only">Только Windows</option>
                   </select>
                 </label>
-                <p id="artwork-note" class="muted" data-en="Auto search sends the artist and track title to Yandex Music and, if needed, Deezer.">Автопоиск отправляет исполнителя и название трека в Яндекс Музыку, а если обложка не найдена — в Deezer.</p>
+                <p id="artwork-note" hidden data-en="Auto search sends the artist and track title to Yandex Music and, if needed, Deezer.">Автопоиск отправляет исполнителя и название трека в Яндекс Музыку, а если обложка не найдена — в Deezer.</p>
               </div>
             </section>
             <section class="group" id="capture-settings">
               <h2 data-en="Audio">Звук</h2>
+              <p id="capture-lock" role="status" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#lock" /></svg>
+                <span data-en="Audio capture is active. Click Stop on the Player tab to change the source or output device.">Идёт захват звука. Чтобы сменить источник или устройство вывода, нажмите «Стоп» на вкладке «Плеер».</span>
+              </p>
               <div class="fields">
                 <label class="field">
                   <span data-en="Source">Источник</span>
@@ -330,14 +391,28 @@
                 </div>
               </div>
             </section>
+            <section class="group" id="updates">
+              <h2 data-en="Updates">Обновления</h2>
+              <div class="field">
+                <div class="update-info">
+                  <span id="app-version"></span>
+                  <span id="update-status" class="muted" role="status"></span>
+                </div>
+                <div class="update-actions">
+                  <button class="action" id="check-update" aria-label="Проверить обновления" data-en-label="Check for updates" data-en="Check">Проверить</button>
+                  <button class="action" id="open-release" data-en="Download manually">Скачать вручную</button>
+                  <button class="action primary" id="install-update" hidden data-en="Update and restart">Обновить и перезапустить</button>
+                </div>
+                <p class="muted" id="update-note" hidden></p>
+              </div>
+            </section>
             <footer class="credits">
-              <span class="muted" id="app-version"></span>
               <a
                 class="author"
                 href="https://github.com/lonegore"
                 target="_blank"
                 rel="noopener noreferrer"
-                title="github.com/lonegore"
+                data-hint="github.com/lonegore"
               >
                 <span>Created by</span>
                 <strong>Ayore</strong>
@@ -353,7 +428,9 @@
               </a>
             </footer>
           </div>
+          <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
         </section>
+        <div id="tooltip" role="tooltip"></div>
         <div id="app-error" hidden>
           <span role="alert"></span>
           <button
@@ -371,6 +448,7 @@
       <svg class="slider-rail" aria-hidden="true">
         <line class="slider-track" />
         <line class="slider-fill" />
+        <circle class="slider-glow" r="6" />
         <circle class="slider-thumb" r="5" />
       </svg>
     </template>

@@ -17,6 +17,8 @@ internal sealed partial class MainForm : Form
     private Endpoint? cable, output;
     private AppSettings settings = new();
     private AudioProcess? process;
+    private long nextSourceCheck;
+    private bool checkingSource;
     private string? selectedSession;
     private bool manualSource;
     private bool byProcess;
@@ -54,6 +56,9 @@ internal sealed partial class MainForm : Form
             else if (audio?.SourceExited == true)
                 Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
             PollMedia();
+            if (!minimized && !checkingSource && Environment.TickCount64 >= nextSourceCheck &&
+                PendingPlayer is { } pending)
+                _ = FindPlayerAudioAsync(pending);
             SendState();
         };
         FormClosing += (_, e) =>
@@ -65,6 +70,7 @@ internal sealed partial class MainForm : Form
         };
         FormClosed += (_, _) =>
         {
+            updateRequest?.Cancel();
             timer.Dispose();
             UnbindMedia();
             Stop();
@@ -119,6 +125,41 @@ internal sealed partial class MainForm : Form
         return matches.Length == 1 ? matches[0] : null;
     }
 
+    private MediaChoice? PendingPlayer
+    {
+        get
+        {
+            if (!byProcess || !Idle || manualSource || process != null || selectedSession == null)
+                return null;
+            var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
+            return choice != null && !processes.Any(p => p.MatchesMediaSession(choice.Name)) ? choice : null;
+        }
+    }
+
+    // Windows can expose playback controls before the player opens a local audio stream.
+    // Opening that stream doesn't necessarily raise a media session change event.
+    private async Task FindPlayerAudioAsync(MediaChoice pending)
+    {
+        checkingSource = true;
+        try
+        {
+            var available = await Task.Run(AudioDevices.GetAudioProcesses);
+            if (IsDisposed || Disposing || PendingPlayer?.Key != pending.Key)
+                return;
+            processes = available;
+            process = MatchProcess(pending);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception)
+        {
+            // Endpoints may disappear during enumeration. Retry on the next check.
+        }
+        finally
+        {
+            nextSourceCheck = Environment.TickCount64 + (IsPlaying ? 800 : 2000);
+            checkingSource = false;
+        }
+    }
+
     private void SelectPlayer(string? key)
     {
         var choice = sessions.FirstOrDefault(item => item.Key == key);
@@ -126,8 +167,11 @@ internal sealed partial class MainForm : Form
         manualSource = byProcess && key == "manual";
         if (byProcess)
         {
-            if (choice != null)
+            if (choice != null || manualSource)
+            {
                 RefreshDevices();
+                nextSourceCheck = Environment.TickCount64 + 800;
+            }
             process = choice == null ? null : MatchProcess(choice);
         }
         BindMedia();
@@ -185,7 +229,7 @@ internal sealed partial class MainForm : Form
 
     private bool Idle => audio == null && !starting;
     private bool SameEndpoint => !byProcess && cable != null && cable.Id == output?.Id;
-    private bool CanStart => Idle && output != null && !SameEndpoint &&
+    private bool CanStart => Idle && updatePhase != "downloading" && output != null && !SameEndpoint &&
         (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null);
 
     private async Task ToggleAsync()
@@ -255,6 +299,15 @@ internal sealed partial class MainForm : Form
         int number = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int parsed) ? parsed : -1;
         switch (action)
         {
+            case "checkUpdate":
+                await CheckUpdateAsync(automatic: text == "auto");
+                break;
+            case "installUpdate":
+                await InstallUpdateAsync();
+                break;
+            case "openRelease":
+                OpenRelease();
+                break;
             case "appearance" when value.ValueKind == JsonValueKind.Object:
                 SaveSettings(settings with { Appearance = value.Deserialize<Appearance>(WebJson) });
                 break;
@@ -393,9 +446,9 @@ internal sealed partial class MainForm : Form
         else if (SameEndpoint)
             diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
-        bool needsProcess = byProcess && (manualSource || (choice == null
-            ? sessions.Length == 0 || process != null
-            : process == null || MatchProcess(choice) != process));
+        bool waitingForAudio = PendingPlayer != null;
+        bool needsProcess = byProcess && (manualSource || (choice != null && !waitingForAudio &&
+            (process == null || MatchProcess(choice) != process)));
         var display = heardDisplay;
         SyncCoverLookup(display);
         var controls = playback?.Controls;
@@ -403,6 +456,14 @@ internal sealed partial class MainForm : Form
         {
             type = "state",
             version = AppVersion,
+            update = new
+            {
+                phase = updatePhase,
+                edition = ReleaseCatalog.Edition,
+                version = availableRelease?.Version,
+                installable = availableRelease?.Package != null && UpdateInstaller.Supported,
+                progress = updateProgress
+            },
             onlineArtwork = settings.OnlineArtwork,
             audio = new
             {
@@ -433,6 +494,7 @@ internal sealed partial class MainForm : Form
                 sessions = sessions.Select(s => new Option(s.Key, s.Name)),
                 session = selectedSession,
                 manualSource,
+                waitingForAudio,
                 needsProcess,
                 canSetSession = !loadingSessions && !mediaBusy && (!byProcess || Idle)
             },

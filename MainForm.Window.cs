@@ -104,6 +104,7 @@ internal sealed partial class MainForm
         if (web.Parent != this || WindowState == FormWindowState.Minimized || sizing)
             return;
         web.Bounds = ClientRectangle;
+        if (pageReady) SendViewport(ClientSize);
         var minimum = new Size(LogicalToDeviceUnits(480), LogicalToDeviceUnits(470));
         if (MinimumSize != minimum)
             MinimumSize = minimum;
@@ -304,14 +305,22 @@ internal sealed partial class MainForm
         sizing = true;
         if (web.Size != buffer)
             web.Size = buffer;
-        Send(new { type = "viewport", next.Width, next.Height, frame });
+        SendViewport(next, frame);
     }
 
     private void EndDrag()
     {
         sizing = false;
         web.Bounds = ClientRectangle;
-        Send(new { type = "viewport" });
+        SendViewport(ClientSize);
+    }
+
+    // Keep layout pinned to the client even between drag messages. WebView2 can
+    // present the larger backing surface before or after processing a message.
+    private void SendViewport(Size size, int frame = 0)
+    {
+        if (size.Width <= 0 || size.Height <= 0) return;
+        Send(new { type = "viewport", size.Width, size.Height, sizing, frame });
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -327,8 +336,7 @@ internal sealed partial class MainForm
     {
         try
         {
-            string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                AppName, "WebView2");
+            string data = Path.Combine(AppSettings.DataDirectory, "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: data);
             if (IsDisposed || Disposing)
                 return;
@@ -458,6 +466,7 @@ internal sealed partial class MainForm
                 if (command == "ready" && !pageReady)
                 {
                     pageReady = true;
+                    SendViewport(ClientSize);
                     SendWindowState();
                     RefreshDevices();
                     timer.Start();

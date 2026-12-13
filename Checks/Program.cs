@@ -59,9 +59,46 @@ switch (args.FirstOrDefault())
         CheckMediaHistory();
         await CheckLateArtworkAsync();
         CheckCoverSearch();
+        CheckUpdates();
         break;
     default:
         throw new ArgumentException("Expected devices, media, volume <output>, wasapi <input> <output> [monitors...], long <input> <output>, or no arguments.");
+}
+
+static void CheckUpdates()
+{
+    byte[] data = JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        tag_name = "v1.10.0",
+        draft = false,
+        prerelease = false,
+        assets = new[]
+        {
+            new { name = "LiveChanger-1.10.0-win-x64-Portable.zip", size = 10, digest = "sha256:" + new string('a', 64) },
+            new { name = "LiveChanger-1.10.0-win-x64-Lite.zip", size = 5, digest = "sha256:" + new string('b', 64) }
+        }
+    });
+    Require(ReleaseCatalog.FindUpdate(data, "1.10.0", "Lite") == null &&
+        ReleaseCatalog.FindUpdate(data, "1.11.0-preview.1", "Lite") == null, "Never downgrade or reinstall a release.");
+    var portable = ReleaseCatalog.FindUpdate(data, "1.9.9", "Portable");
+    var lite = ReleaseCatalog.FindUpdate(data, "1.10.0-preview.1", "Lite");
+    Require(portable?.Package?.Size == 10 && lite?.Package?.Size == 5 &&
+        lite.Package.Url.AbsoluteUri == "https://github.com/lonegore/LiveChanger/releases/download/v1.10.0/LiveChanger-1.10.0-win-x64-Lite.zip",
+        "Compare version numbers, allow upgrading preview to stable and preserve the edition.");
+    byte[] unverified = """
+        {"tag_name":"v1.10.0","draft":false,"prerelease":false,
+         "assets":[{"name":"LiveChanger-1.10.0-win-x64-Lite.zip","size":50,"digest":null}]}
+        """u8.ToArray();
+    Require(ReleaseCatalog.FindUpdate(unverified, "1.0.0", "Lite") is { Package: null },
+        "Without SHA-256, offer manual download only.");
+    try
+    {
+        using var corrupted = new MemoryStream(new byte[5]);
+        ReleaseCatalog.VerifyAndExtract(corrupted, lite!, AppContext.BaseDirectory);
+        throw new InvalidOperationException("Accepted a corrupt package.");
+    }
+    catch (InvalidDataException) { }
+    Console.WriteLine("Updates: stable versions, edition selection and package integrity checked offline.");
 }
 
 static void CheckCoverSearch()

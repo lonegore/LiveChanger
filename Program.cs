@@ -5,6 +5,7 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (UpdateInstaller.HandleStartup(args)) return;
         using var mutex = VolumeRecovery.CreateMutex();
         if (args is [VolumeRecovery.GuardArgument])
         {
@@ -23,6 +24,7 @@ internal static class Program
 
         try
         {
+            VolumeRecovery.ImportLegacyJournal();
             VolumeRecovery.TryRestore();
             Application.Run(new MainForm());
         }

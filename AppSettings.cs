@@ -2,10 +2,12 @@ using System.Text.Json;
 
 namespace LiveChanger;
 
-internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded);
+internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
+    int[]? SpeedPresets = null);
 
 internal sealed record AppSettings
 {
+    public static string DataDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "Data");
     private static readonly string FileName = Path.Combine(AppContext.BaseDirectory, "LiveChanger.settings.json");
     private static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 

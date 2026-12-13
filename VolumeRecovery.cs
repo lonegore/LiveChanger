@@ -14,10 +14,26 @@ internal sealed record VolumeChange(string Device, string Session, string Instan
 internal static class VolumeRecovery
 {
     public const string GuardArgument = "--restore-volume";
-    // Both editions share one mixer recovery journal per user.
+    // Only one copy may change the user's mixer, even across portable folders.
     private const string MutexName = @"Local\LiveChanger.Volume";
-    private static readonly string Journal = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveChanger", "volume.json");
+    private static readonly string Journal = Path.Combine(AppSettings.DataDirectory, "volume.json");
+
+    public static void ImportLegacyJournal()
+    {
+        string old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LiveChanger", "volume.json");
+        if (!File.Exists(old) || File.Exists(Journal)) return;
+        try
+        {
+            Directory.CreateDirectory(AppSettings.DataDirectory);
+            File.Move(old, Journal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Preserve the original journal for a later attempt.
+            Debug.WriteLine(ex);
+        }
+    }
 
     public static bool SameVolume(float first, float second) =>
         Math.Abs(first - second) <= Math.Max(1e-10f, Math.Abs(second) * 0.00001f);

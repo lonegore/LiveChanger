@@ -162,10 +162,6 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       ...items.map((item) => {
         const button = document.createElement('button');
         button.textContent = item.id === 'manual' ? bilingual('Другое…', 'Other app…') : item.name;
-        button.onpointerenter = () => {
-          if (button.scrollWidth > button.clientWidth) button.title = button.textContent;
-          else button.removeAttribute('title');
-        };
         button.dataset.key = item.id;
         if (item.id === state.devices.session || (item.id === 'manual' && state.devices.manualSource))
           button.setAttribute('aria-current', 'true');
@@ -225,10 +221,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
 
   function windowButton() {
     const button = $('#window-maximize');
-    button.title = maximized
+    const label = maximized
       ? bilingual('Восстановить размер', 'Restore down')
       : bilingual('Развернуть окно', 'Maximize window');
-    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-label', label);
     button.querySelector('use').setAttribute('href', maximized ? '#restore' : '#maximize');
   }
 
@@ -236,23 +232,21 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!state) return;
     const { phase, percent, canOpen } = state.volume;
     const ready = phase === 'ready';
+    const pending = canOpen && (phase === 'idle' || phase === 'loading');
+    volumeControl.toggleAttribute('data-pending', pending);
     volumeControl.dataset.phase = phase;
     volume.disabled = !ready;
     $('#volume-help').hidden = ready;
-    $('#open-player').hidden = !canOpen || phase === 'loading' || phase === 'idle';
+    $('#open-player').hidden = !canOpen;
     if (!ready) {
-      const description = !canOpen
-        ? bilingual('Выберите плеер в настройках.', 'Choose a player in Settings.')
-        : phase === 'loading'
-          ? bilingual('Проверяем громкость…', 'Looking for the volume control…')
-          : phase === 'timeout'
-            ? bilingual('Плеер не ответил на запрос громкости.', 'The player did not respond.')
-            : bilingual(
-                'Плеер не предоставляет свой ползунок громкости.',
-                'The player does not expose its volume slider.',
-              );
+      const description = state.devices.waitingForAudio
+        ? playerAudioHint()
+        : !canOpen && !state.devices.session
+          ? bilingual('Нажмите ПКМ по обложке и выберите плеер.', 'Right-click the cover and choose a player.')
+        : phase === 'timeout'
+          ? bilingual('Плеер не ответил на запрос громкости.', 'The player did not respond.')
+          : bilingual('Громкость здесь недоступна.', 'Volume control is unavailable here.');
       text($('#volume-message'), description);
-      $('#open-player').title = description;
       text($('#volume-value'), '—');
     } else {
       if (
@@ -265,6 +259,61 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     }
   }
 
+  function playerAudioHint() {
+    return bilingual(
+      'Включите музыку в выбранном плеере на этом компьютере. LiveChanger найдёт звук автоматически.',
+      'Play music in the selected player on this computer. LiveChanger will detect the audio automatically.',
+    );
+  }
+
+  function startHint(audio, devices) {
+    if (audio.capturing) return bilingual('Остановить обработку звука.', 'Stop audio processing.');
+    if (audio.starting) return bilingual('Запускается обработка звука…', 'Starting audio processing…');
+    if (audio.canStart) return bilingual('Начать обработку звука.', 'Start audio processing.');
+    if (audio.byProcess && !audio.source) {
+      if (devices.waitingForAudio) return playerAudioHint();
+      if (devices.manualSource || devices.session)
+        return bilingual('Выберите аудиопроцесс в настройках звука.', 'Choose an audio process in Audio settings.');
+      return bilingual('Нажмите ПКМ по обложке и выберите плеер.', 'Right-click the cover and choose a player.');
+    }
+    if (!audio.byProcess && !audio.cable)
+      return bilingual('Выберите виртуальный кабель в настройках звука.', 'Choose a virtual cable in Audio settings.');
+    if (!audio.output)
+      return bilingual('Выберите устройство вывода в настройках звука.', 'Choose an output device in Audio settings.');
+    return localized(audio.diagnostic);
+  }
+
+  function renderUpdate() {
+    const { phase, version, edition, installable, progress } = state.update ?? {};
+    const busy = phase === 'checking' || phase === 'downloading';
+    const available = bilingual(`Доступна версия ${version}`, `Version ${version} available`);
+    const status = {
+      checking: bilingual('Проверяем обновления…', 'Checking for updates…'),
+      current: bilingual('Новых версий нет', 'No updates available'),
+      available,
+      offline: bilingual('Не удалось связаться с GitHub', 'Could not reach GitHub'),
+      downloading: progress === 100
+        ? bilingual('Проверяем и устанавливаем…', 'Verifying and installing…')
+        : bilingual(`Скачивание: ${progress}%`, `Downloading: ${progress}%`),
+      invalid: bilingual('Файл не прошёл проверку', 'Package verification failed'),
+      failed: bilingual('Не удалось обновить приложение', 'Update failed'),
+    };
+    text($('#app-version'), `LiveChanger ${state.version}${edition ? ' · ' + edition : ''}`);
+    text($('#update-status'), status[phase] ?? bilingual('Обновления с GitHub', 'Updates from GitHub'));
+    $('#updates').toggleAttribute('data-available', !!version);
+    $('#update-link').hidden = !version;
+    if (version) text($('#update-link'), `${available} ↓`);
+    $('#check-update').disabled = busy;
+    $('#install-update').hidden = !installable;
+    $('#install-update').disabled = busy || !state.audio.idle;
+    $('#open-release').disabled = phase === 'downloading';
+    const note = $('#update-note');
+    note.hidden = !version || busy || (installable && state.audio.idle);
+    if (!note.hidden) text(note, !installable
+      ? bilingual('Эту версию можно скачать на GitHub.', 'This version is available on GitHub.')
+      : bilingual('Для установки нажмите «Стоп» на вкладке «Плеер».', 'Click Stop on the Player tab before installing.'));
+  }
+
   function render() {
     if (!state) return;
     const { audio, devices, media, error } = state;
@@ -273,6 +322,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#mode').value = audio.byProcess ? 'app' : 'system';
     $('#process-row').hidden = !devices.needsProcess;
     $('#cable-row').hidden = audio.byProcess;
+    $('#capture-lock').hidden = audio.idle;
     for (const selector of ['#mode', '#process', '#cable', '#output', '#refresh-devices'])
       $(selector).disabled = !audio.idle;
     populate('#process', devices.processes, audio.source, choose);
@@ -307,28 +357,31 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       start,
       audio.starting ? '…' : audio.capturing ? bilingual('Стоп', 'Stop') : bilingual('Старт', 'Start'),
     );
-    start.title =
-      start.disabled && !audio.starting
-        ? bilingual('Выберите источник и выход в настройках', 'Choose a source and output in Settings')
-        : '';
+    const help = startHint(audio, devices);
+    if (hintTarget === start && $('#start-help').textContent !== help) hideHint();
+    text($('#start-help'), help);
     $('#reset').disabled = !audio.canReset;
     text($('#delay'), `${audio.delay == null ? '0' : audio.delay.toFixed(1)} ${bilingual('с', 's')}`);
     text($('#queue'), `${audio.queue ?? 0}%`);
-    text($('#diagnostic'), localized(audio.diagnostic));
-    text($('#app-version'), `LiveChanger ${state.version}`);
+    text($('#diagnostic'), devices.waitingForAudio
+      ? bilingual('Ожидание звука от плеера', 'Waiting for player audio')
+      : localized(audio.diagnostic));
+    renderUpdate();
     showArtworkStatus(media.artworkStatus);
     const engine = engineLabels[audio.engine];
-    const engineText = audio.paused ? bilingual('На паузе', 'Paused') : engine ? bilingual(...engine) : '—';
+    const engineText = audio.starting ? bilingual('Запускается…', 'Starting…')
+      : audio.idle ? bilingual('Не запущена', 'Not running')
+      : audio.paused ? bilingual('На паузе', 'Paused')
+      : bilingual(...(engine ?? engineLabels.Playing));
     const actualText = audio.actual == null || audio.paused ? '' : ` · x${audio.actual.toFixed(2)}`;
     const resetText = audio.resets ? ` · ${bilingual('автосбросов', 'auto-resets')}: ${audio.resets}` : '';
     text($('#engine'), engineText + actualText + resetText);
-    text(
-      $('.track h1'),
-      media.title ||
-        (noPlayer ? bilingual('Выберите плеер', 'Choose a player') : bilingual('Нет трека', 'No track')),
-    );
-    $('.track h1').title = media.title || '';
-    $('.track p').title = media.artist || '';
+    const title = media.title ||
+      (noPlayer ? bilingual('Выберите плеер', 'Choose a player') : bilingual('Нет трека', 'No track'));
+    if (titleText.textContent !== title) {
+      titleText.textContent = title;
+      for (const animation of titleText.getAnimations()) animation.currentTime = 0;
+    }
     text(
       $('.track p'),
       media.artist ||
@@ -427,15 +480,16 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   let coverTint = neutral;
   theme.value = ['dark', 'custom'].includes(appearance.theme) ? appearance.theme : 'cover';
   if (/^#[0-9a-f]{6}$/i.test(appearance.accent)) accent.value = appearance.accent;
-  function saveAppearance() {
+  saveAppearance = () => {
     send('appearance', {
       language: language.value,
       theme: theme.value,
       accent: accent.value,
       motion: motion.value === 'on',
       expanded: !player.classList.contains('compact'),
+      speedPresets: presets.map((button) => Number(button.value)),
     });
-  }
+  };
   language.addEventListener('change', saveAppearance);
   function applyTheme() {
     const custom = theme.value === 'custom';
@@ -519,12 +573,15 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   // Post back after style, layout and paint, without waiting another refresh interval.
   const painted = new MessageChannel();
   painted.port1.onmessage = ({ data }) => send('present', data);
-  function layoutViewport(data) {
+  let viewport;
+  function layoutViewport() {
+    if (!viewport) return;
     const root = document.documentElement;
-    root.toggleAttribute('data-sizing', !!data.width);
-    root.style.setProperty('--view-w', data.width ? `${data.width / devicePixelRatio}px` : '');
-    root.style.setProperty('--view-h', data.height ? `${data.height / devicePixelRatio}px` : '');
+    root.toggleAttribute('data-sizing', viewport.sizing);
+    root.style.setProperty('--view-w', `${viewport.width / devicePixelRatio}px`);
+    root.style.setProperty('--view-h', `${viewport.height / devicePixelRatio}px`);
   }
+  window.addEventListener('resize', layoutViewport);
   bridge.addEventListener('message', ({ data }) => {
     if (data.type === 'window') {
       app.toggleAttribute('data-native-drag', data.nativeDrag);
@@ -539,7 +596,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     } else if (data.type === 'viewport') {
       // The WebView surface extends past the window only during native edge drags.
       cancelAnimationFrame(viewportTick);
-      layoutViewport(data);
+      viewport = data;
+      layoutViewport();
       if (data.frame) viewportTick = requestAnimationFrame(() => painted.port2.postMessage(data.frame));
     } else if (data.type === 'artwork') {
       // Windows can send the new title before its thumbnail is decoded.
@@ -570,6 +628,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   });
 
   const buttonCommands = {
+    '#check-update': 'checkUpdate',
+    '#open-release': 'openRelease',
+    '#install-update': 'installUpdate',
     '#start': 'start',
     '#reset': 'reset',
     '.play': 'play',
@@ -585,6 +646,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     '#open-player': 'openPlayer',
   };
   for (const [selector, action] of Object.entries(buttonCommands)) $(selector).onclick = () => send(action);
+  $('[data-view=config]').addEventListener('click', () => send('checkUpdate', 'auto'));
+  $('#update-link').onclick = () => {
+    settingsList.scrollTo({ top: settingsList.scrollHeight, behavior: reduceMotion.matches ? 'instant' : 'smooth' });
+    $('#check-update').focus({ preventScroll: true });
+  };
   const selectors = {
     '#mode': 'mode',
     '#process': 'process',
@@ -634,7 +700,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!compact && artwork.matches(':hover')) scheduleVolume();
   });
   $('header').addEventListener('pointerdown', (event) => {
-    if (event.button === 0 && !app.hasAttribute('data-native-drag') && !event.target.closest('button, nav'))
+    if (event.button === 0 && !app.hasAttribute('data-native-drag') && !event.target.closest('nav, .chrome'))
       send('drag');
   });
   send('ready');
