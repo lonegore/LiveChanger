@@ -1,6 +1,6 @@
 # LiveChanger
 
-[English](README.md) · [Скачать для Windows](https://github.com/lonegore/LiveChanger/releases/latest) · [Сообщить об ошибке](https://github.com/lonegore/LiveChanger/issues)
+[English](README.md) · [Скачать для Windows](https://github.com/lonegore/LiveChanger/releases/latest) · [План развития](ROADMAP.ru.md) · [Сообщить об ошибке](https://github.com/lonegore/LiveChanger/issues)
 
 LiveChanger меняет скорость звука из приложения Windows прямо во время воспроизведения. Высота тона меняется вместе со скоростью, как у пластинки: при **0,85×** нота частотой 440 Гц звучит на 374 Гц. Скорость можно плавно менять от 0,75× до 1,25×.
 

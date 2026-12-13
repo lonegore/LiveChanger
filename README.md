@@ -1,6 +1,6 @@
 # LiveChanger
 
-[Русский](README.ru.md) · [Download for Windows](https://github.com/lonegore/LiveChanger/releases/latest) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
+[Русский](README.ru.md) · [Download for Windows](https://github.com/lonegore/LiveChanger/releases/latest) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
 
 Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
 
