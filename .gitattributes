@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.woff2 binary
+*.ico binary
+*.png binary
+*.jpg binary
+# Preserve upstream license formatting.
+licenses/*.txt -whitespace linguist-vendored

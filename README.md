@@ -1,0 +1,70 @@
+# LiveChanger
+
+[Русский](README.ru.md) · [Download for Windows](https://github.com/lonegore/LiveChanger/releases/latest) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
+
+Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
+
+![LiveChanger playing a track at 0.85× with a 15.2 second delay](docs/player-en.png)
+
+## Download
+
+Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger/releases/latest), extract it to a writable folder and run `LiveChanger.exe`.
+
+| Windows x64 | What you need |
+| --- | --- |
+| **Portable** | Includes .NET. Choose this if you're unsure. |
+| **Lite** | Requires the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). |
+
+Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
+
+## Listen to one app
+
+1. Start playing music in your usual player. Leave it unmuted in the Windows mixer.
+2. In **Settings → Audio**, select **Single app** and choose the player. If it's missing, click **Refresh list** or choose **Other app…** and select an audio process.
+3. Set **Output device** to your headphones or speakers. Return to **Player**, press **Start** and adjust the bottom slider.
+
+Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
+
+**Why does the Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
+
+## Listen to the entire computer
+
+This mode needs a virtual audio cable. It captures **everything routed to that cable**.
+
+1. Set the cable's **playback** endpoint as the default output in Windows. Check any apps with their own output overrides.
+2. Open `mmsys.cpl` → **Recording** → cable properties → **Listen**. Turn off **Listen to this device** and any separate monitoring of the cable to avoid hearing the original twice.
+3. In **Settings → Audio**, select **Entire computer**. Set **Virtual cable output** to the same playback endpoint and **Output device** to a different device, such as your headphones. Press **Start**.
+4. After stopping, switch the Windows default output back if you want to hear those apps directly.
+
+To isolate one app on a system without process capture, route only that app to the cable in the Windows volume mixer.
+
+## Speed and delay
+
+The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. Delay estimates the queued audio plus the output buffer. Queue shows how much of the 120-second buffer is in use.
+
+- **Reset** discards the backlog and jumps to live audio without changing your speed setting.
+- **Above 1×**, LiveChanger uses queued audio. As it runs out, playback eases back to 1×. It can't play audio that hasn't arrived yet.
+- **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
+- **Skip and seek** applies to commands issued in LiveChanger. By default they jump to live audio. Choose **Keep playing the queue** to finish the backlog. Automatic track changes and skips in another app do not trigger a reset.
+
+![Compact player with the artwork beside the controls](docs/compact-en.png)
+
+Click the artwork to switch layouts. Right-click it to pick a player. Track information and playback controls depend on what the player shares with Windows. The displayed track position is an estimate based on the queued audio. In-app volume control requires the player to expose a compatible Windows accessibility slider.
+
+## Build and test
+
+On Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and WebView2:
+
+```powershell
+dotnet build LiveChanger.csproj -c Release
+dotnet run --project Checks -c Release
+dotnet run --project LiveChanger.csproj -c Release --no-build
+```
+
+With no arguments, `Checks` tests pitch, delay, queue limits, resets, acceleration and track history without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
+
+Settings are stored next to the executable in `LiveChanger.settings.json`. WebView2 stores its data in `%LOCALAPPDATA%\LiveChanger\WebView2`. LiveChanger keeps a temporary `volume.json` in `%LOCALAPPDATA%\LiveChanger` until it restores the mixer levels.
+
+## License
+
+[MIT](LICENSE) © Ayore. See [third-party licenses](licenses/README.txt) for bundled components.

@@ -1,0 +1,451 @@
+using System.Text.Json;
+using Windows.Media.Control;
+
+namespace LiveChanger;
+
+internal sealed partial class MainForm : Form
+{
+    internal const string AppName = "LiveChanger";
+
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
+    private Endpoint[] endpoints = [];
+    private AudioProcess[] processes = [];
+    private MediaChoice[] sessions = [];
+    private Endpoint? cable, output;
+    private AppSettings settings = new();
+    private AudioProcess? process;
+    private string? selectedSession;
+    private bool manualSource;
+    private bool byProcess;
+    private bool keepQueue;
+    private int speed = 100;
+    private BufferLimitBehavior limit;
+    private GlobalSystemMediaTransportControlsSessionManager? mediaManager;
+    private AudioRun? audio;
+    private bool starting, loadingSessions, mediaBusy, volumeGuardStarted, closeAfterStart;
+    private Notice? error;
+
+    private sealed record Notice(string Ru, string En);
+    private sealed record MediaChoice(string Key, GlobalSystemMediaTransportControlsSession Session, string Name);
+    private sealed record Option(string Id, string Name);
+
+    public MainForm()
+    {
+        try { settings = AppSettings.Load(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            error = new("Не удалось прочитать файл настроек. Используются исходные настройки.",
+                "Could not read the settings file. Using defaults.");
+        }
+        byProcess = AudioRun.CanTryProcessLoopback && !settings.EntireComputer;
+        keepQueue = settings.KeepQueueOnSkip;
+        limit = settings.PreserveFullBuffer ? BufferLimitBehavior.Preserve : BufferLimitBehavior.JumpToLive;
+        BuildWindow();
+        Shown += async (_, _) => await LoadInterfaceAsync();
+        timer.Tick += (_, _) =>
+        {
+            if (audio is { SourceExited: false } current)
+                current.RequestVolumeRefresh();
+            if (audio?.Failure is { } failure)
+                Stop(new($"Аудиопоток остановлен: {failure.Message}", $"Audio stream stopped: {failure.Message}"));
+            else if (audio?.SourceExited == true)
+                Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
+            PollMedia();
+            SendState();
+        };
+        FormClosing += (_, e) =>
+        {
+            if (!starting)
+                return;
+            closeAfterStart = true;
+            e.Cancel = true;
+        };
+        FormClosed += (_, _) =>
+        {
+            timer.Dispose();
+            UnbindMedia();
+            Stop();
+        };
+    }
+
+    private void SaveSettings(AppSettings updated)
+    {
+        if (settings == updated) return;
+        settings = updated;
+        try { settings.Save(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = new($"Не удалось сохранить настройки. Проверьте права на запись в папку {AppName}.",
+                $"Could not save settings. Check write access to the {AppName} folder.");
+        }
+    }
+
+    private void RefreshDevices()
+    {
+        try
+        {
+            var oldProcess = process;
+            endpoints = AudioDevices.GetEndpoints();
+            processes = AudioDevices.GetAudioProcesses();
+            cable = endpoints.FirstOrDefault(e => e.Id == settings.CableId);
+            // A disconnected device remains the preferred one until the user picks another.
+            output = endpoints.FirstOrDefault(e => e.Id == settings.OutputId);
+            if (output == null && settings.OutputId != "")
+                output = AudioDevices.GetDefaultOutput();
+            process = processes.FirstOrDefault(p => p.Id == oldProcess?.Id && p.Started == oldProcess.Started);
+        }
+        catch (Exception ex)
+        {
+            error = new($"Список аудиоустройств недоступен: {ex.Message}", $"Audio devices unavailable: {ex.Message}");
+        }
+    }
+
+    private static string ProcessKey(AudioProcess p) => $"{p.Id}:{p.Started.Ticks}";
+
+    private string? MatchMediaSession()
+    {
+        if (!byProcess || process == null)
+            return null;
+        var matches = sessions.Where(item => process.MatchesMediaSession(item.Session.SourceAppUserModelId)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0].Key : null;
+    }
+
+    private AudioProcess? MatchProcess(MediaChoice session)
+    {
+        var matches = processes.Where(p => p.MatchesMediaSession(session.Name)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    private void SelectPlayer(string? key)
+    {
+        var choice = sessions.FirstOrDefault(item => item.Key == key);
+        selectedSession = choice?.Key;
+        manualSource = byProcess && key == "manual";
+        if (byProcess)
+        {
+            if (choice != null)
+                RefreshDevices();
+            process = choice == null ? null : MatchProcess(choice);
+        }
+        BindMedia();
+    }
+
+    private long nextSessionKey;
+
+    private async Task RefreshSessionsAsync()
+    {
+        if (loadingSessions)
+            return;
+        loadingSessions = true;
+        SendState();
+        try
+        {
+            if (mediaManager == null)
+            {
+                var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                if (IsDisposed || Disposing)
+                    return;
+                mediaManager = manager;
+                manager.SessionsChanged += MediaSessionsChanged;
+            }
+
+            var previous = sessions;
+            sessions = mediaManager.GetSessions().Select(session => new MediaChoice(
+                previous.FirstOrDefault(item => Equals(item.Session, session))?.Key ??
+                    (++nextSessionKey).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                session, session.SourceAppUserModelId)).ToArray();
+            if (!sessions.Any(item => item.Key == selectedSession))
+                selectedSession = MatchMediaSession();
+            if (byProcess && Idle && !manualSource && process == null &&
+                sessions.FirstOrDefault(item => item.Key == selectedSession) is { } choice)
+            {
+                process = MatchProcess(choice);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                error = new($"Медиасессии Windows недоступны: {ex.Message}", $"Windows media sessions unavailable: {ex.Message}");
+        }
+        finally
+        {
+            loadingSessions = false;
+            if (!IsDisposed)
+                BindMedia();
+            SendState();
+        }
+    }
+
+    private bool Idle => audio == null && !starting;
+    private bool SameEndpoint => !byProcess && cable != null && cable.Id == output?.Id;
+    private bool CanStart => Idle && output != null && !SameEndpoint &&
+        (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null);
+
+    private async Task ToggleAsync()
+    {
+        if (audio != null)
+        {
+            Stop();
+            return;
+        }
+        if (!CanStart || output is not { } target)
+            return;
+
+        var source = byProcess ? process : null;
+        starting = true;
+        error = null;
+        SendState();
+        try
+        {
+            if (source != null && !volumeGuardStarted)
+            {
+                VolumeRecovery.StartGuard();
+                volumeGuardStarted = true;
+            }
+            var opened = await AudioRun.OpenAsync(source, byProcess ? null : cable, target, speed / 100.0, limit);
+            if (IsDisposed)
+            {
+                opened.Dispose();
+                return;
+            }
+            audio = opened;
+            history.Clear();
+            ObserveMedia();
+            ConfigureRate();
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                error = new($"Не удалось запустить звук: {ex.Message}", $"Could not start audio: {ex.Message}");
+        }
+        finally
+        {
+            starting = false;
+            if (closeAfterStart)
+                Close();
+        }
+    }
+
+    private void ConfigureRate() => audio?.Queue.Configure(speed / 100.0, limit);
+
+    private void Stop(Notice? reason = null)
+    {
+        var current = audio;
+        audio = null;
+        history.Clear();
+        try { current?.Dispose(); }
+        catch (Exception ex)
+        {
+            reason = new($"Ошибка при завершении аудиосеанса: {ex.Message}", $"Error closing the audio session: {ex.Message}");
+        }
+        error = reason;
+        PaintMedia();
+    }
+
+    private async Task HandleCommandAsync(string action, JsonElement value)
+    {
+        string? text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        int number = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int parsed) ? parsed : -1;
+        switch (action)
+        {
+            case "appearance" when value.ValueKind == JsonValueKind.Object:
+                SaveSettings(settings with { Appearance = value.Deserialize<Appearance>(WebJson) });
+                break;
+            case "refreshDevices" when Idle:
+                error = null;
+                RefreshDevices();
+                await RefreshSessionsAsync();
+                break;
+            case "mode" when Idle && text is "app" or "system":
+                error = null;
+                byProcess = text == "app";
+                SaveSettings(settings with { EntireComputer = !byProcess });
+                SelectPlayer(selectedSession);
+                break;
+            case "process" when Idle && byProcess:
+                error = null;
+                process = processes.FirstOrDefault(p => ProcessKey(p) == text);
+                if (manualSource || selectedSession == null)
+                {
+                    manualSource = true;
+                    selectedSession = MatchMediaSession();
+                }
+                BindMedia();
+                break;
+            case "output" when Idle:
+                error = null;
+                output = endpoints.FirstOrDefault(e => e.Id == text);
+                SaveSettings(settings with { OutputId = output?.Id ?? "" });
+                break;
+            case "cable" when Idle && !byProcess:
+                error = null;
+                cable = endpoints.FirstOrDefault(e => e.Id == text);
+                SaveSettings(settings with { CableId = cable?.Id ?? "" });
+                break;
+            case "session" when !mediaBusy && !loadingSessions && (!byProcess || Idle):
+                error = null;
+                SelectPlayer(text);
+                break;
+            case "pickSession" when !mediaBusy && !loadingSessions && !starting:
+                if (text == selectedSession || !(byProcess && text == "manual" || sessions.Any(s => s.Key == text)))
+                    break;
+                bool restart = byProcess && audio != null;
+                error = null;
+                if (restart)
+                {
+                    Stop();
+                    if (error != null) break;
+                }
+                SelectPlayer(text);
+                if (restart && CanStart)
+                    await ToggleAsync();
+                break;
+            case "speed" when number is >= 75 and <= 125:
+                speed = number;
+                ConfigureRate();
+                // The input already shows the new value; the regular state tick supplies meters.
+                return;
+            case "trackBehavior" when text is "jump" or "keep":
+                keepQueue = text == "keep";
+                SaveSettings(settings with { KeepQueueOnSkip = keepQueue });
+                break;
+            case "limitBehavior" when text is "jump" or "keep":
+                limit = text == "keep" ? BufferLimitBehavior.Preserve : BufferLimitBehavior.JumpToLive;
+                SaveSettings(settings with { PreserveFullBuffer = text == "keep" });
+                ConfigureRate();
+                break;
+            case "start":
+                await ToggleAsync();
+                break;
+            case "reset" when audio != null && !mediaBusy:
+                try { JumpToLive(); error = null; }
+                catch (Exception ex) { Stop(new($"Сброс не удался: {ex.Message}", $"Reset failed: {ex.Message}")); }
+                break;
+            case "play" when CanPlay:
+                await PlayOrPause();
+                break;
+            case "previous" when CanControl && playback!.Controls.IsPreviousEnabled:
+                await MediaCommand(new("Предыдущий трек", "Previous track"), s => s.TrySkipPreviousAsync().AsTask(), true);
+                break;
+            case "next" when CanControl && playback!.Controls.IsNextEnabled:
+                await MediaCommand(new("Следующий трек", "Next track"), s => s.TrySkipNextAsync().AsTask(), true);
+                break;
+            case "seek" when CanSeek && number is >= 0 and <= 10_000:
+                await SeekAsync(number / 10_000.0);
+                break;
+            case "shuffle" when CanControl && playback!.Controls.IsShuffleEnabled:
+                await ShuffleAsync();
+                break;
+            case "repeat" when CanControl && playback!.Controls.IsRepeatEnabled:
+                await RepeatAsync();
+                break;
+            case "inspectVolume":
+                await InspectVolumeAsync();
+                break;
+            case "volume" when number is >= 0 and <= 100:
+                await SetPlayerVolumeAsync(number);
+                break;
+            case "openPlayer" when PlayerProcess is { } source:
+                if (!PlayerVolume.ShowPlayer(source))
+                    error = new("Не удалось открыть окно исходного плеера.", "Could not open the source player window.");
+                break;
+            case "minimize":
+                WindowState = FormWindowState.Minimized;
+                break;
+            case "maximize":
+                WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+                break;
+            case "close":
+                Close();
+                break;
+            case "dismiss":
+                error = null;
+                break;
+        }
+        SendState();
+    }
+
+    private void SendState()
+    {
+        // Audio, mixer recovery and media history keep running while the UI sleeps.
+        if (!pageReady || minimized || IsDisposed || Disposing)
+            return;
+        SyncVolumeSource();
+        var current = audio;
+        var meter = current?.Queue.Status;
+        double? delay = current == null ? null : meter!.Value.Seconds + current.OutputSeconds;
+        var diagnostic = starting ? new Notice("Открытие WASAPI…", "Opening WASAPI…") :
+            current == null ? new("Захват выключен", "Capture stopped") :
+            byProcess ? new("Захват приложения включён, оригинал приглушён", "App capture active, original audio attenuated") :
+            new("Захват выхода виртуального кабеля", "Capturing the virtual cable output");
+        if (byProcess && !AudioRun.CanTryProcessLoopback)
+            diagnostic = new("Захват по процессу недоступен на этой сборке Windows.", "App capture is unavailable on this Windows build.");
+        else if (SameEndpoint)
+            diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
+        var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
+        bool needsProcess = byProcess && (manualSource || (choice == null
+            ? sessions.Length == 0 || process != null
+            : process == null || MatchProcess(choice) != process));
+        var display = heardDisplay;
+        var controls = playback?.Controls;
+        var state = new
+        {
+            type = "state",
+            audio = new
+            {
+                byProcess,
+                idle = Idle,
+                capturing = current != null,
+                starting,
+                canStart = CanStart,
+                canReset = current != null && !mediaBusy,
+                delay,
+                queue = meter == null ? (int?)null :
+                    (int)Math.Clamp(Math.Round(meter.Value.Seconds * 100 / VarispeedQueue.CapacitySeconds), 0, 100),
+                source = process == null ? null : ProcessKey(process),
+                cable = cable?.Id,
+                output = output?.Id,
+                trackBehavior = keepQueue ? "keep" : "jump",
+                limitBehavior = limit == BufferLimitBehavior.Preserve ? "keep" : "jump",
+                diagnostic,
+                engine = meter?.State.ToString(),
+                paused = current?.IsPaused == true,
+                actual = meter?.Rate,
+                resets = meter?.LimitResets ?? 0
+            },
+            devices = new
+            {
+                processes = processes.Select(p => new Option(ProcessKey(p), p.ToString())),
+                endpoints = endpoints.Select(e => new Option(e.Id, e.Name)),
+                sessions = sessions.Select(s => new Option(s.Key, s.Name)),
+                session = selectedSession,
+                manualSource,
+                needsProcess,
+                canSetSession = !loadingSessions && !mediaBusy && (!byProcess || Idle)
+            },
+            media = new
+            {
+                linked = mediaSession != null,
+                waiting = current != null && display == null,
+                title = display?.Track.Title,
+                artist = display?.Track.Artist,
+                position = display?.Position ?? 0,
+                duration = display?.Duration ?? 0,
+                pace = DisplayRate(meter),
+                playing = IsPlaying,
+                canPlay = CanPlay,
+                canSeek = CanSeek,
+                canPrevious = CanControl && controls!.IsPreviousEnabled,
+                canNext = CanControl && controls!.IsNextEnabled,
+                canShuffle = CanControl && controls!.IsShuffleEnabled,
+                canRepeat = CanControl && controls!.IsRepeatEnabled,
+                shuffle = playback?.IsShuffleActive == true,
+                repeat = playback?.AutoRepeatMode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track
+            },
+            volume = new { phase = volumePhase, percent = volumePercent, canOpen = PlayerProcess != null },
+            error
+        };
+        Send(state);
+        PushArtwork(display?.Track.Artwork);
+    }
+}

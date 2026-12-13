@@ -1,0 +1,360 @@
+<!doctype html>
+<html class="desktop" lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LiveChanger</title>
+    <link rel="icon" href="LiveChanger.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="desktop.css" />
+    <link rel="stylesheet" href="player.css" />
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      style="position: absolute; width: 0; height: 0"
+      aria-hidden="true"
+    >
+      <symbol id="music" viewBox="0 0 24 24">
+        <path d="M9 17V5l11-2v12M9 9l11-2" />
+        <ellipse cx="6" cy="17" rx="3" ry="2" />
+        <ellipse cx="17" cy="15" rx="3" ry="2" />
+      </symbol>
+      <symbol id="settings" viewBox="0 0 24 24">
+        <path d="M4 6h2m4 0h10M4 12h10m4 0h2M4 18h4m4 0h8" />
+        <circle cx="8" cy="6" r="2" />
+        <circle cx="16" cy="12" r="2" />
+        <circle cx="10" cy="18" r="2" />
+      </symbol>
+      <symbol id="min" viewBox="0 0 24 24"><path d="M4 12h16" /></symbol>
+      <symbol id="maximize" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5" /></symbol>
+      <symbol id="restore" viewBox="0 0 24 24">
+        <rect x="4" y="8" width="12" height="12" rx="1.5" />
+        <path d="M8 5V4h12v12h-1" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="prev" viewBox="0 0 24 24"><path d="M5 5v14m14-14-10 7 10 7Z" fill="currentColor" /></symbol>
+      <symbol id="next" viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7Z" fill="currentColor" /></symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3" /></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z" fill="currentColor" /></symbol>
+      <symbol id="shuffle" viewBox="0 0 24 24">
+        <path d="M3 6h2c4 0 6 12 12 12h4m-3-3 3 3-3 3M3 18h2c4 0 6-12 12-12h4m-3-3 3 3-3 3" />
+      </symbol>
+      <symbol id="repeat" viewBox="0 0 24 24">
+        <path d="M4 11V8a3 3 0 0 1 3-3h12m-3-3 3 3-3 3m4 5v3a3 3 0 0 1-3 3H5m3-3-3 3 3 3" />
+      </symbol>
+      <symbol id="speaker" viewBox="0 0 24 24">
+        <path d="M3 9h4l5-4v14l-5-4H3Zm13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
+      </symbol>
+    </svg>
+    <main class="board">
+      <div class="app">
+        <header>
+          <div class="wordmark"><img class="brand-icon" src="LiveChanger.svg" alt="" draggable="false" />LiveChanger</div>
+          <nav aria-label="Разделы" data-en-label="Sections" role="tablist">
+            <button role="tab" data-view="player" aria-selected="true">
+              <svg class="icon"><use href="#music" /></svg>
+              <span data-en="Player">Плеер</span>
+            </button>
+            <button role="tab" data-view="config" aria-selected="false">
+              <svg class="icon"><use href="#settings" /></svg>
+              <span data-en="Settings">Настройки</span>
+            </button>
+          </nav>
+          <div class="chrome">
+            <button id="window-minimize" aria-label="Свернуть окно" data-en-label="Minimize window">
+              <svg class="icon"><use href="#min" /></svg>
+            </button>
+            <button id="window-maximize" aria-label="Развернуть окно">
+              <svg class="icon"><use href="#maximize" /></svg>
+            </button>
+            <button id="window-close" aria-label="Закрыть окно" data-en-label="Close window">
+              <svg class="icon"><use href="#close" /></svg>
+            </button>
+          </div>
+        </header>
+        <section class="view player active" id="player" role="tabpanel">
+          <div class="stage">
+            <div class="art">
+              <button class="cover" aria-label="Свернуть обложку" aria-expanded="true">
+                <img alt="" draggable="false" />
+              </button>
+              <div class="player-picker" id="player-picker" hidden>
+                <div
+                  class="picker-list"
+                  role="group"
+                  aria-label="Выберите плеер"
+                  data-en-label="Choose a player"
+                ></div>
+              </div>
+              <div class="volume-hover">
+                <div class="volume-control" id="volume-control">
+                  <output id="volume-value" for="volume">0%</output>
+                  <div class="painted-slider">
+                    <input
+                      id="volume"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value="0"
+                      aria-label="Громкость в плеере"
+                      data-en-label="Player volume"
+                    />
+                  </div>
+                  <svg class="icon" aria-hidden="true"><use href="#speaker" /></svg>
+                  <div id="volume-help">
+                    <p id="volume-message"></p>
+                    <button class="action" id="open-player" data-en="Open player window">
+                      Открыть окно плеера
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="track">
+              <h1></h1>
+              <p></p>
+            </div>
+            <div class="transport">
+              <button
+                class="round toggle"
+                id="shuffle-button"
+                aria-label="Перемешивание"
+                data-en-label="Shuffle"
+                aria-pressed="false"
+              >
+                <svg class="icon"><use href="#shuffle" /></svg>
+              </button>
+              <button
+                class="round"
+                data-skip="-1"
+                aria-label="Предыдущий трек"
+                data-en-label="Previous track"
+              >
+                <svg class="icon"><use href="#prev" /></svg>
+              </button>
+              <button class="round play" aria-label="Воспроизвести">
+                <svg class="icon"><use href="#play" /></svg>
+              </button>
+              <button class="round" data-skip="1" aria-label="Следующий трек" data-en-label="Next track">
+                <svg class="icon"><use href="#next" /></svg>
+              </button>
+              <button
+                class="round toggle"
+                id="repeat-button"
+                aria-label="Повтор"
+                data-en-label="Repeat"
+                aria-pressed="false"
+              >
+                <svg class="icon"><use href="#repeat" /></svg>
+              </button>
+              <div class="volume-dock">
+                <button
+                  type="button"
+                  class="round volume-toggle"
+                  aria-label="Громкость"
+                  data-en-label="Volume"
+                  aria-expanded="false"
+                  aria-controls="volume-popup"
+                >
+                  <svg class="icon"><use href="#speaker" /></svg>
+                </button>
+                <div class="volume-popup" id="volume-popup" inert></div>
+              </div>
+            </div>
+            <div class="progress">
+              <span id="elapsed">0:00</span>
+              <div class="painted-slider">
+                <input
+                  id="seek"
+                  type="range"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  value="0"
+                  aria-label="Позиция в треке"
+                  data-en-label="Track position"
+                />
+              </div>
+              <span id="duration">0:00</span>
+            </div>
+          </div>
+          <div class="audio">
+            <div class="painted-slider">
+              <input id="speed" type="range" min="75" max="125" value="100" />
+            </div>
+            <div class="meters">
+              <span class="queue-meters">
+                <span>
+                  <span data-en="Delay:">Задержка:</span>
+                  <b id="delay">0 с</b>
+                </span>
+                <span>
+                  <span data-en="Queue:">Очередь:</span>
+                  <b id="queue">0%</b>
+                </span>
+                <button id="reset" class="action" data-en="Reset">Сброс</button>
+              </span>
+              <span class="speed-meter">
+                <label for="speed">
+                  <span class="speed-long" data-en="Playback speed">Скорость воспроизведения</span>
+                  <span class="speed-short" aria-hidden="true" data-en="Speed">Скорость</span>
+                </label>
+                <output id="rate" for="speed">x1.00</output>
+              </span>
+              <button id="start" class="action primary" disabled>Старт</button>
+            </div>
+          </div>
+        </section>
+        <section class="view config" id="config" aria-hidden="true" role="tabpanel">
+          <h1 data-en="Settings">Настройки</h1>
+          <div class="config-scroll">
+            <section class="group">
+              <h2 data-en="Appearance">Интерфейс</h2>
+              <div class="fields">
+                <label class="field">
+                  <span data-en="Language">Язык</span>
+                  <select id="language">
+                    <option value="ru" lang="ru">Русский</option>
+                    <option value="en" lang="en">English</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-en="Theme">Тема приложения</span>
+                  <select id="theme">
+                    <option value="cover" data-en="From cover">По обложке</option>
+                    <option value="dark">Dark</option>
+                    <option value="custom" data-en="Custom">Своя</option>
+                  </select>
+                </label>
+                <label class="field" id="accent-row" hidden>
+                  <span data-en="Accent color">Цвет акцента</span>
+                  <span class="accent-chip">
+                    <input id="accent-color" type="color" value="#9982ed" />
+                    <output for="accent-color" id="accent-hex"></output>
+                  </span>
+                </label>
+                <label class="field">
+                  <span data-en="Background motion">Движение фона</span>
+                  <select id="background-motion">
+                    <option value="off" data-en="Off">Выключено</option>
+                    <option value="on" data-en="On">Включено</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+            <section class="group" id="capture-settings">
+              <h2 data-en="Audio">Звук</h2>
+              <div class="fields">
+                <label class="field">
+                  <span data-en="Source">Источник</span>
+                  <select id="mode" disabled>
+                    <option value="app" data-en="Single app">Одно приложение</option>
+                    <option value="system" data-en="Entire computer">Весь компьютер</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-en="Player">Плеер</span>
+                  <select id="session"></select>
+                </label>
+                <label class="field" id="process-row">
+                  <span data-en="Audio process">Аудиопроцесс</span>
+                  <select id="process" disabled></select>
+                </label>
+                <label class="field" id="cable-row">
+                  <span data-en="Virtual cable output">Выход виртуального кабеля</span>
+                  <select id="cable" disabled></select>
+                </label>
+                <label class="field">
+                  <span data-en="Output device">Устройство вывода</span>
+                  <select id="output" disabled></select>
+                </label>
+                <div class="field muted">
+                  <span data-en="Players and devices">Плееры и устройства</span>
+                  <button id="refresh-devices" class="action" disabled data-en="Refresh list">
+                    Обновить список
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section class="group">
+              <h2 data-en="Player and queue">Плеер и очередь</h2>
+              <div class="fields">
+                <label class="field">
+                  <span data-en="Skip and seek">Переход и перемотка</span>
+                  <select id="track-behavior">
+                    <option value="jump" data-en="Jump to live">Сразу к новому</option>
+                    <option value="keep" data-en="Keep playing the queue">Дослушать накопленное</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-en="When the buffer is full">При полном буфере</span>
+                  <select id="limit-behavior">
+                    <option value="jump" data-en="Reset queue">Сбросить очередь</option>
+                    <option value="keep" data-en="Keep the queue and switch to x1.00">
+                      Сохранить очередь и перейти к x1.00
+                    </option>
+                  </select>
+                </label>
+              </div>
+            </section>
+            <section class="group">
+              <h2 data-en="Diagnostics">Диагностика</h2>
+              <div class="fields">
+                <div class="field">
+                  <span data-en="Capture status">Состояние захвата</span>
+                  <span class="muted" id="diagnostic"></span>
+                </div>
+                <div class="field">
+                  <span data-en="Processing">Обработка</span>
+                  <span class="muted" id="engine"></span>
+                </div>
+              </div>
+            </section>
+            <footer class="credits">
+              <a
+                class="author"
+                href="https://github.com/lonegore"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="github.com/lonegore"
+              >
+                <span data-en="Created by">Автор</span>
+                <strong>Ayore</strong>
+                <svg class="github" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.69-.95-2.69-.95-.37-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.81.06 1.23.83 1.23.83.71 1.22 1.87.87 2.32.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82A7.6 7.6 0 0 1 8 3.86a7.6 7.6 0 0 1 2 .27c1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.08-1.87 3.76-3.66 3.96.29.25.54.74.54 1.49v2.18c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"
+                  />
+                </svg>
+                GitHub
+                <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4 12 12 4M4 4h8v8" />
+                </svg>
+              </a>
+            </footer>
+          </div>
+        </section>
+        <div id="app-error" hidden>
+          <span role="alert"></span>
+          <button
+            id="dismiss-error"
+            class="round"
+            aria-label="Закрыть сообщение"
+            data-en-label="Dismiss message"
+          >
+            <svg class="icon"><use href="#close" /></svg>
+          </button>
+        </div>
+      </div>
+    </main>
+    <template id="slider-art">
+      <svg class="slider-rail" aria-hidden="true">
+        <line class="slider-track" />
+        <line class="slider-fill" />
+        <circle class="slider-thumb" r="5" />
+      </svg>
+    </template>
+    <script src="player.js"></script>
+    <script src="marble.js"></script>
+    <script src="desktop.js"></script>
+  </body>
+</html>

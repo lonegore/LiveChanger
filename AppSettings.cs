@@ -1,0 +1,33 @@
+using System.Text.Json;
+
+namespace LiveChanger;
+
+internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded);
+
+internal sealed record AppSettings
+{
+    private static readonly string FileName = Path.Combine(AppContext.BaseDirectory, "LiveChanger.settings.json");
+    private static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    public Appearance? Appearance { get; init; }
+    public string? OutputId { get; init; }
+    public string? CableId { get; init; }
+    public bool EntireComputer { get; init; }
+    public bool KeepQueueOnSkip { get; init; }
+    public bool PreserveFullBuffer { get; init; }
+
+    public static AppSettings Load()
+    {
+        if (!File.Exists(FileName)) return new();
+        return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FileName), Format)
+            ?? throw new JsonException();
+    }
+
+    public void Save()
+    {
+        // A crash during a write must not truncate the last valid configuration.
+        string temporary = FileName + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(this, Format));
+        File.Move(temporary, FileName, overwrite: true);
+    }
+}

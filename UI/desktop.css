@@ -1,0 +1,584 @@
+.desktop .board {
+  width: var(--view-w, 100%);
+  max-width: none;
+}
+html.desktop,
+.desktop body,
+.desktop .app {
+  overflow: clip;
+}
+.desktop body {
+  place-items: start;
+  padding: 0;
+  background: #101011;
+  user-select: none;
+}
+.desktop .app {
+  height: var(--view-h, 100dvh);
+}
+.desktop[data-sizing] .app {
+  overflow: visible;
+}
+.desktop[data-sizing] .app::before,
+.desktop[data-sizing] .app::after {
+  right: -320px;
+  bottom: -320px;
+}
+.desktop[data-sizing] .app::before {
+  background: radial-gradient(
+    ellipse calc(var(--view-w) * 0.877) calc(var(--view-h) * 0.82) at calc(var(--view-w) * 0.38)
+      calc(var(--view-h) * 0.42),
+    #1d1d1f,
+    #101011 80%
+  );
+}
+.desktop[data-sizing] .app::after {
+  background: linear-gradient(
+    180deg,
+    #07070aad,
+    transparent calc(var(--view-h) * 0.37),
+    #09090a61 calc(var(--view-h) * 0.61),
+    #08080ae0 var(--view-h)
+  );
+}
+.desktop:not([data-loaded]) .board {
+  visibility: hidden;
+}
+.desktop [hidden] {
+  display: none !important;
+}
+.desktop .app[data-native-drag] header::before {
+  content: '';
+  position: absolute;
+  inset: 7px 7px 0;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.desktop .app[data-native-drag] .chrome {
+  position: relative;
+}
+.desktop .app[data-native-drag] :is(nav, .chrome) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.desktop .chrome button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #ffffff0b;
+}
+.desktop .chrome button:hover {
+  background: #ffffff1a;
+}
+.desktop #window-close:hover {
+  background: #a14949;
+}
+.desktop .nav-marble {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  pointer-events: none;
+}
+.desktop nav[data-marble]::after {
+  content: '';
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  animation: none;
+  transform: none;
+  background: none;
+  box-shadow:
+    inset 0 1px 1px #ffffff28,
+    inset 0 -1px 3px #0002;
+}
+.desktop .app::before {
+  z-index: -3;
+  background: radial-gradient(ellipse at 38% 42%, #1d1d1f, #101011 80%);
+}
+.desktop .app::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, #07070aad, transparent 37%, #09090a61 61%, #08080ae0);
+}
+.desktop .app-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  opacity: 0.56;
+  pointer-events: none;
+  transition: opacity var(--flow);
+}
+.desktop .app:has(.compact) .app-glow {
+  opacity: 0.44;
+}
+.desktop .app:has(.config.active) .app-glow {
+  opacity: 0.32;
+}
+.desktop .app-glow canvas {
+  position: absolute;
+  inset: -25%;
+  width: 150%;
+  height: 150%;
+  object-fit: cover;
+}
+.desktop .app-glow canvas + canvas {
+  animation: color-flow var(--flow);
+}
+.desktop .app[data-motion] .app-glow {
+  animation: drift 15s ease-in-out infinite;
+}
+.desktop[data-sleeping] .app-glow,
+.desktop[data-sleeping] :is(.app-glow, nav)::after {
+  animation-play-state: paused !important;
+}
+.desktop .app[data-motion] .app-glow::after {
+  content: '';
+  position: absolute;
+  inset: -22%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 32% 39% at 31% 41%, color-mix(in srgb, var(--tone) 82%, white), transparent),
+    radial-gradient(ellipse 37% 34% at 70% 66%, #08080bc9, transparent);
+  animation: light-pool 11s ease-in-out infinite alternate;
+}
+@keyframes light-pool {
+  0% {
+    transform: translate(-9%, 3%);
+    opacity: 0.28;
+  }
+  31% {
+    transform: translate(24%, 13%) rotate(18deg);
+    opacity: 0.8;
+  }
+  66% {
+    transform: translate(34%, -8%) rotate(-12deg);
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate(3%, 8%) rotate(-34deg);
+    opacity: 0.73;
+  }
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: none;
+  }
+  24% {
+    transform: translate(13%, -10%) scale(1.32) rotate(9deg);
+  }
+  53% {
+    transform: translate(-14%, 9%) scale(1.14) rotate(-6deg);
+  }
+  79% {
+    transform: translate(-3%, -11%) scale(1.39) rotate(-12deg);
+  }
+}
+.desktop .app:not([data-theme='cover']) .app-glow canvas {
+  visibility: hidden;
+}
+.desktop .app:not([data-theme='cover']) .app-glow {
+  opacity: 0;
+}
+.desktop .app[data-theme='custom'] .app-glow {
+  background: radial-gradient(ellipse at 42% 34%, var(--tone), transparent 66%);
+  opacity: 0.26;
+}
+.desktop .app[data-theme='dark'][data-motion] .app-glow {
+  opacity: 0.22;
+}
+.desktop .app[data-theme='custom'] {
+  --accent: color-mix(in srgb, var(--tone) 60%, white);
+}
+.desktop .accent-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #ffffff0c;
+  padding: 6px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.desktop #accent-color {
+  appearance: none;
+  cursor: pointer;
+  border: none;
+  background: none;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+}
+.desktop #accent-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.desktop #accent-color::-webkit-color-swatch {
+  border-radius: 6px;
+  border: 1px solid #fff3;
+}
+.desktop .app .audio {
+  background: color-mix(in srgb, var(--tone) 8%, #10101382);
+}
+.desktop .app .config {
+  background: color-mix(in srgb, var(--tone) 7%, #101013a8);
+}
+.desktop .sizing-edge {
+  position: absolute;
+  z-index: 10;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  touch-action: none;
+}
+.desktop .app[data-maximized] .sizing-edge {
+  display: none;
+}
+.desktop .cover .outgoing {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: color-flow 0.48s ease-in-out reverse both;
+}
+@keyframes color-flow {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.desktop .art:is([data-choose], [data-picking]) {
+  z-index: 3;
+}
+.desktop .art:is([data-choose], [data-picking]) .volume-hover {
+  display: none;
+}
+.desktop .player-picker {
+  --picker-width: clamp(136px, (100cqw - var(--cover-size)) / 2 - 8px, 180px);
+  position: absolute;
+  top: 50%;
+  right: min(100%, 50% + 50cqw - var(--picker-width) - 8px);
+  translate: 0 -50%;
+  width: var(--picker-width);
+  padding-right: 10px;
+}
+.desktop .compact .player-picker {
+  right: auto;
+  left: 100%;
+  width: 180px;
+  padding: 0 0 0 10px;
+}
+.desktop .compact .art ~ :is(.track, .transport, .progress) {
+  transition: opacity 0.16s;
+}
+.desktop .compact .art:has(.player-picker:not([hidden])) ~ :is(.track, .transport, .progress) {
+  opacity: 0.12;
+}
+.desktop .picker-list {
+  background: var(--popup-surface);
+  border: var(--popup-border);
+  box-shadow: var(--popup-shadow);
+  border-radius: 15px;
+  padding: 5px;
+  max-height: min(225px, var(--cover-size) + 10px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--subtle) transparent;
+}
+.desktop .picker-list button {
+  display: block;
+  width: 100%;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desktop .picker-list button:hover,
+.desktop .picker-list button:focus-visible {
+  background: var(--choice-highlight);
+  outline: none;
+}
+.desktop .picker-list button:last-child {
+  color: var(--muted);
+}
+.desktop .picker-list button[aria-current] {
+  background: var(--subtle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desktop .picker-list {
+    --offset: 10px;
+    animation: picker-in 0.24s var(--ease);
+  }
+  .desktop .compact .picker-list {
+    --offset: -10px;
+  }
+  @keyframes picker-in {
+    from {
+      opacity: 0;
+      transform: translateX(var(--offset));
+    }
+  }
+}
+.desktop .app[data-theme='cover']:not([data-art]) .app-glow {
+  opacity: 0;
+}
+.desktop .cover img[src='cover-empty.svg'] {
+  filter: grayscale(1) brightness(0.77);
+}
+.desktop :is(.round, .action):disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+.desktop :is(.round, .action):disabled:not(.play, .primary):hover {
+  background-color: transparent;
+}
+.desktop :is(.action.primary, .round.play):disabled:hover {
+  background-color: var(--accent);
+}
+.desktop .painted-slider:has(input:disabled) {
+  opacity: 0.42;
+}
+.desktop .painted-slider input:disabled {
+  cursor: default;
+}
+.desktop .progress {
+  grid-template-columns: 37px minmax(0, 1fr) 37px;
+}
+.desktop .config .field span {
+  overflow-wrap: anywhere;
+}
+.desktop #app-error:not([hidden]) {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--header-height) + 10px);
+  right: calc(var(--gutter) + 10px);
+  width: max-content;
+  max-width: min(440px, 100% - 54px);
+  display: grid !important;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 13px;
+  border-radius: 12px;
+  background: var(--popup-surface);
+  border: var(--popup-border);
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 1px #ffffff18,
+    0 2px 4px #0007,
+    0 7px 14px -3px #0007,
+    0 16px 30px -8px #0008;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  transition:
+    opacity 0.22s,
+    transform 0.24s var(--ease);
+}
+.desktop #app-error[data-leaving] {
+  opacity: 0;
+  transform: translateY(-7px);
+  pointer-events: none;
+}
+@starting-style {
+  .desktop #app-error:not([hidden]) {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+}
+.desktop #app-error span {
+  padding-block: 5px;
+}
+.desktop #app-error .round {
+  width: 25px;
+  height: 25px;
+}
+.desktop #app-error .icon {
+  width: 13px;
+  height: 13px;
+}
+.desktop #volume-help {
+  color: var(--bright);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.desktop #volume-help .action {
+  margin-top: 5px;
+  padding: 5px 8px;
+  font-size: 11px;
+  white-space: normal;
+  width: 100%;
+}
+.desktop .volume-control:not([data-phase='ready']) {
+  display: block;
+}
+.desktop .volume-control:not([data-phase='ready']) > :is(output, .painted-slider, svg) {
+  display: none;
+}
+.desktop .volume-hover .volume-control:not([data-phase='ready']) {
+  width: clamp(64px, (100cqw - var(--cover-size)) / 2 - 14px, 163px);
+  padding: 9px;
+  overflow-wrap: anywhere;
+}
+.desktop .volume-hover #volume-help {
+  text-align: center;
+}
+.desktop .volume-hover .volume-control[data-phase='ready'] {
+  border-radius: 18px;
+  padding-block: 9px;
+}
+.desktop .volume-hover #open-player {
+  padding: 5px 2px;
+}
+@container (max-width:535px) {
+  .desktop .volume-hover #volume-help:has(#open-player:not([hidden])) #volume-message {
+    display: none;
+  }
+  .desktop .volume-hover #open-player {
+    margin: 0;
+  }
+}
+.desktop .volume-popup:has(#volume-help:not([hidden])) {
+  width: 205px;
+}
+
+/* Grow with the shorter available dimension: a wide, shallow window stays usable. */
+.desktop .app {
+  --room: clamp(0px, min(var(--view-w, 100vw) - 750px, var(--view-h, 100dvh) * 1.6 - 1024px), 900px);
+  --header-height: calc(65px + var(--room) * 0.028);
+  --gutter: calc(clamp(13px, 3cqw, 16px) + var(--room) * 0.012);
+}
+.desktop .wordmark {
+  font-size: calc(14px + var(--room) * 0.006);
+}
+.desktop .brand-icon {
+  width: calc(24px + var(--room) * 0.011);
+  height: calc(24px + var(--room) * 0.011);
+}
+.desktop nav {
+  width: calc(clamp(210px, 33cqw + 52px, 270px) + var(--room) * 0.11);
+}
+.desktop nav button {
+  min-height: calc(34px + var(--room) * 0.015);
+  font-size: calc(13px + var(--room) * 0.006);
+}
+.desktop nav .icon {
+  width: 1.16em;
+  height: 1.16em;
+}
+.desktop .player:not(.compact) .stage {
+  --cover-size: min(
+    100cqw - 106px,
+    100cqh - 122px - var(--expanded-height-room) * 0.818,
+    clamp(282px, 63cqh, 900px)
+  );
+}
+.desktop .player:not(.compact) .track {
+  margin-block: calc(4px + var(--expanded-height-room) * 0.164 + var(--room) * 0.014)
+    calc(3px + var(--expanded-height-room) * 0.109 + var(--room) * 0.009);
+}
+.desktop .player:not(.compact) .track h1 {
+  font-size: calc(24px + var(--expanded-height-room) * 0.091 + var(--room) * 0.022);
+}
+.desktop .player .track p {
+  font-size: calc(14px + var(--room) * 0.01);
+}
+.desktop .app .player .transport {
+  gap: calc(clamp(5px, 2cqw - 3px, 10px) + var(--room) * 0.01);
+}
+.desktop .app .player .transport .round {
+  width: calc(clamp(26px, 6.4cqw, 33px) + var(--room) * 0.023);
+  height: auto;
+  aspect-ratio: 1;
+}
+.desktop .player .transport .round .icon {
+  width: calc(18px + var(--room) * 0.011);
+  height: calc(18px + var(--room) * 0.011);
+}
+.desktop .player:not(.compact) .transport .play {
+  width: calc(36px + var(--expanded-height-room) * 0.127 + var(--room) * 0.033);
+  height: auto;
+}
+.desktop .player:not(.compact) .progress {
+  width: min(100% - 26px, 360px + var(--room) * 0.42);
+  margin-top: calc(var(--expanded-height-room) * 0.127 + var(--room) * 0.013);
+}
+.desktop .player .progress {
+  font-size: calc(11px + var(--room) * 0.007);
+  grid-template-columns: 3.4em minmax(0, 1fr) 3.4em;
+}
+.desktop .player.compact .stage {
+  --compact-size: min(32cqw, (var(--view-h, 100dvh) - 172px) * 0.52, 208px + var(--room) * 0.18);
+  grid-template-columns: var(--compact-size) minmax(0, calc(590px + var(--room) * 0.27));
+  grid-template-rows: auto calc(clamp(36px, 8cqw, 43px) + var(--room) * 0.033) 29px;
+  justify-content: center;
+  column-gap: calc(clamp(12px, 4cqw - 6px, 28px) + var(--room) * 0.024);
+}
+.desktop .player.compact .art {
+  margin: 0;
+  align-self: center;
+}
+.desktop .player.compact .track {
+  align-self: end;
+  margin: 0 0 calc(5px + var(--room) * 0.012);
+}
+.desktop .player.compact .track h1 {
+  font-size: calc(var(--compact-size) * 0.246);
+  line-height: 1.13;
+}
+.desktop .player.compact .art[data-choose] ~ .track h1 {
+  font-size: min(5.9cqw, 37px + var(--room) * 0.023);
+}
+.desktop .player.compact .track p {
+  font-size: calc(var(--compact-size) * 0.106);
+  margin-top: calc(var(--compact-size) * 0.026);
+}
+.desktop .player.compact .transport .play {
+  width: calc(clamp(36px, 8cqw, 43px) + var(--room) * 0.033);
+  height: auto;
+}
+.desktop .player.compact .volume-popup {
+  top: calc(100% + 48px + var(--room) * 0.012);
+}
+.desktop .audio {
+  grid-template-rows: calc(25px + var(--room) * 0.013) 36px;
+  padding-block: calc(9px + var(--room) * 0.007);
+}
+.desktop .audio :is(.action, .meters) {
+  font-size: calc(12px + var(--room) * 0.006);
+}
+.desktop .audio .action {
+  padding-block: calc(5px + var(--room) * 0.003);
+}
+.desktop .audio .queue-meters {
+  font-size: calc(11px + var(--room) * 0.006);
+}
+.desktop .player :is(.progress, .audio) .slider-thumb {
+  r: calc(5px + var(--room) * 0.0025);
+}
+.desktop .player :is(.progress, .audio) .slider-rail line {
+  stroke-width: calc(4px + var(--room) * 0.002);
+}
+.desktop .config :is(.field, .action) {
+  font-size: calc(12px + var(--room) * 0.006);
+}
+.desktop .config .group h2 {
+  font-size: calc(10px + var(--room) * 0.005);
+}
+.desktop .config .field {
+  min-height: calc(46px + var(--room) * 0.02);
+}
+@container (min-width:750px) {
+  .desktop .config .field {
+    grid-template-columns: calc(171px + var(--room) * 0.1) minmax(0, 1fr);
+  }
+}

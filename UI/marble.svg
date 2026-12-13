@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="256" viewBox="0 0 600 128">
+  <defs>
+    <linearGradient id="stone" x2="1" y2="1"><stop stop-color="#19191b"/><stop offset=".45" stop-color="#363639"/><stop offset="1" stop-color="#19191c"/></linearGradient>
+    <filter id="bend" x="-.2" y="-.6" width="1.4" height="2.2">
+      <feTurbulence type="fractalNoise" baseFrequency=".011 .022" numOctaves="2" seed="41" result="currents"/>
+      <feDisplacementMap in="SourceGraphic" in2="currents" scale="34" xChannelSelector="R" yChannelSelector="G"/>
+      <feGaussianBlur stdDeviation="1.15"/>
+    </filter>
+    <filter id="mist"><feGaussianBlur stdDeviation="2.4"/></filter>
+  </defs>
+  <rect width="600" height="128" fill="url(#stone)"/>
+  <g fill="none" filter="url(#bend)">
+    <path d="M-50 151C123 60 136 120 237 42S383-7 468-12M-80 181C74 109 155 150 272 63S434 21 569-40M114 166c115-72 225-1 343-68S605 66 678-5M245 172c129-82 267-35 365-128" stroke="#b1b1b4" stroke-width="17" opacity=".18" filter="url(#mist)"/>
+    <path d="M-50 151C123 60 136 120 237 42S383-7 468-12M-80 181C74 109 155 150 272 63S434 21 569-40M114 166c115-72 225-1 343-68S605 66 678-5M245 172c129-82 267-35 365-128" stroke="#c9c9cc" stroke-width="1.4" opacity=".39"/>
+    <path d="M-55 122C77 66 164 82 238 15S407-47 463-57M59 164c111-77 176-21 274-93S509 0 626-40m-407 202c115-77 245-25 379-133" stroke="#89898c" stroke-width="1.6" opacity=".51"/>
+  </g>
+</svg>
