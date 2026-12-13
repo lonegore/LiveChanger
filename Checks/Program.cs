@@ -463,9 +463,16 @@ static async Task<float[]> RecordAsync(WasapiRecorder recorder, int milliseconds
         }
     };
     recorder.StartRecording();
-    await Task.WhenAny(Task.Delay(milliseconds), stopped.Task);
-    recorder.StopRecording();
-    await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    try
+    {
+        await stopped.Task.WaitAsync(TimeSpan.FromMilliseconds(milliseconds));
+    }
+    catch (TimeoutException)
+    {
+        if (!stopped.Task.IsCompleted)
+            recorder.StopRecording();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    }
     lock (gate)
         return samples.ToArray();
 }
