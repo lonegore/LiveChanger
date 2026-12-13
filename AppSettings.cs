@@ -15,6 +15,7 @@ internal sealed record AppSettings
     public bool EntireComputer { get; init; }
     public bool KeepQueueOnSkip { get; init; }
     public bool PreserveFullBuffer { get; init; }
+    public bool OnlineArtwork { get; init; } = true;
 
     public static AppSettings Load()
     {

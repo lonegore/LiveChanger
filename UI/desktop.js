@@ -90,6 +90,29 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     Playing: ['Обработка включена', 'Processing active'],
   };
 
+  const artworkLabels = {
+    Idle: ['Нет трека', 'No track'],
+    Loading: ['Загрузка…', 'Loading…'],
+    Missing: ['Windows не передала обложку', 'No artwork from Windows'],
+    Empty: ['Пустой файл обложки', 'Empty artwork file'],
+    TooLarge: ['Файл больше 16 МБ', 'File exceeds 16 MB'],
+    ReadError: ['Ошибка чтения из Windows', 'Could not read from Windows'],
+    InvalidImage: ['Ошибка декодирования', 'Could not decode image'],
+    Ready: ['Получена', 'Received'],
+    Recovered: ['Получена повторно', 'Received from a fresh session'],
+    Yandex: ['Яндекс Музыка', 'Yandex Music'],
+    Deezer: ['Deezer', 'Deezer'],
+    DisplayError: ['Ошибка отображения', 'Could not display image'],
+  };
+  let artworkDisplayError = false;
+  let artworkResolution = '';
+  function showArtworkStatus(status) {
+    const received = ['Ready', 'Recovered', 'Yandex', 'Deezer'].includes(status);
+    const label = artworkLabels[received && artworkDisplayError ? 'DisplayError' : status] ?? artworkLabels.Idle;
+    const size = received && !artworkDisplayError && artworkResolution ? ` · ${artworkResolution}` : '';
+    const search = state?.media.searching ? bilingual(' · Поиск HD…', ' · Searching for HD…') : '';
+    text($('#artwork-status'), bilingual(...label) + size + search);
+  }
   function populate(selector, options, selected, placeholder) {
     const select = $(selector);
     const signature = JSON.stringify([placeholder, options]);
@@ -286,6 +309,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     }
     $('#track-behavior').value = audio.trackBehavior;
     $('#limit-behavior').value = audio.limitBehavior;
+    $('#online-artwork').value = state.onlineArtwork ? 'auto' : 'windows';
     const start = $('#start');
     start.disabled = !audio.capturing && !audio.canStart;
     text(
@@ -300,6 +324,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     text($('#delay'), `${audio.delay == null ? '0' : audio.delay.toFixed(1)} ${bilingual('с', 's')}`);
     text($('#queue'), `${audio.queue ?? 0}%`);
     text($('#diagnostic'), localized(audio.diagnostic));
+    text($('#app-version'), `LiveChanger ${state.version}`);
+    showArtworkStatus(media.artworkStatus);
     const engine = engineLabels[audio.engine];
     const engineText = audio.paused ? bilingual('На паузе', 'Paused') : engine ? bilingual(...engine) : '—';
     const actualText = audio.actual == null || audio.paused ? '' : ` · x${audio.actual.toFixed(2)}`;
@@ -469,6 +495,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   let previousCover, emptyTimer;
   function applyArtwork() {
     const available = artImage.src.startsWith('data:image/') && artImage.naturalWidth > 0;
+    artworkResolution = available ? `${artImage.naturalWidth}×${artImage.naturalHeight}` : '';
+    showArtworkStatus(state?.media.artworkStatus);
     if (previousCover?.src === artImage.src) return;
     coverTint = available ? artworkTone(artImage) : neutral;
     if (available) blurredCover(artImage);
@@ -485,7 +513,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   }
   artImage.addEventListener('load', applyArtwork);
   artImage.addEventListener('error', () => {
-    if (artImage.src.startsWith('data:')) artImage.src = 'cover-empty.svg';
+    if (artImage.src.startsWith('data:')) {
+      artworkDisplayError = true;
+      showArtworkStatus(state?.media.artworkStatus);
+      artImage.src = 'cover-empty.svg';
+    }
   });
   if (artImage.complete) applyArtwork();
 
@@ -518,6 +550,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     } else if (data.type === 'artwork') {
       // Windows can send the new title before its thumbnail is decoded.
       clearTimeout(emptyTimer);
+      artworkDisplayError = false;
+      artworkResolution = '';
+      showArtworkStatus(state?.media.artworkStatus);
       if (data.artwork) artImage.src = data.artwork;
       else if (state?.media.linked) emptyTimer = setTimeout(() => (artImage.src = 'cover-empty.svg'), 400);
       else artImage.src = 'cover-empty.svg';
@@ -564,6 +599,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     '#session': 'session',
     '#track-behavior': 'trackBehavior',
     '#limit-behavior': 'limitBehavior',
+    '#online-artwork': 'onlineArtwork',
   };
   for (const [selector, action] of Object.entries(selectors))
     $(selector).onchange = (e) => send(action, e.target.value);

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Windows.Media.Control;
 
@@ -6,6 +7,8 @@ namespace LiveChanger;
 internal sealed partial class MainForm : Form
 {
     internal const string AppName = "LiveChanger";
+    private static readonly string AppVersion = typeof(MainForm).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
     private Endpoint[] endpoints = [];
@@ -256,6 +259,9 @@ internal sealed partial class MainForm : Form
                 RefreshDevices();
                 await RefreshSessionsAsync();
                 break;
+            case "onlineArtwork" when text is "auto" or "windows":
+                SaveSettings(settings with { OnlineArtwork = text == "auto" });
+                break;
             case "mode" when Idle && text is "app" or "system":
                 error = null;
                 byProcess = text == "app";
@@ -387,10 +393,13 @@ internal sealed partial class MainForm : Form
             ? sessions.Length == 0 || process != null
             : process == null || MatchProcess(choice) != process));
         var display = heardDisplay;
+        SyncCoverLookup(display);
         var controls = playback?.Controls;
         var state = new
         {
             type = "state",
+            version = AppVersion,
+            onlineArtwork = settings.OnlineArtwork,
             audio = new
             {
                 byProcess,
@@ -429,6 +438,8 @@ internal sealed partial class MainForm : Form
                 waiting = current != null && display == null,
                 title = display?.Track.Title,
                 artist = display?.Track.Artist,
+                artworkStatus = catalogCover?.Source ?? display?.Track.ArtworkStatus.ToString(),
+                searching = coverRequest != null,
                 position = display?.Position ?? 0,
                 duration = display?.Duration ?? 0,
                 pace = DisplayRate(meter),
@@ -446,6 +457,6 @@ internal sealed partial class MainForm : Form
             error
         };
         Send(state);
-        PushArtwork(display?.Track.Artwork);
+        PushArtwork(catalogCover?.Image ?? display?.Track.Artwork);
     }
 }

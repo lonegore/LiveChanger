@@ -1,0 +1,133 @@
+using System.Drawing.Imaging;
+using System.Text;
+using System.Text.Json;
+
+namespace LiveChanger;
+
+internal readonly record struct CoverQuery(string Artist, string Title, string Album, int Seconds);
+internal readonly record struct CatalogCover(string Source, string Image, int Edge);
+
+internal static class CoverCatalog
+{
+    private static readonly HttpClient Client = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
+    })
+    {
+        DefaultRequestHeaders = { { "User-Agent", "LiveChanger/1.0 (+https://github.com/lonegore/LiveChanger)" } },
+        MaxResponseContentBufferSize = 3_000_000
+    };
+
+    public static async Task<CatalogCover?> FindAsync(CoverQuery query, CancellationToken token)
+    {
+        string text = Uri.EscapeDataString($"{query.Artist} {query.Title}");
+        foreach (bool yandex in new[] { true, false })
+        {
+            token.ThrowIfCancellationRequested();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            try
+            {
+                string url = yandex ? $"https://api.music.yandex.net/search?type=track&page=0&text={text}"
+                    : $"https://api.deezer.com/search?limit=15&q={text}";
+                byte[] json = await Client.GetByteArrayAsync(new Uri(url), timeout.Token);
+                using var results = JsonDocument.Parse(json);
+                var match = Match(results.RootElement, query, yandex);
+                if (match == null) continue;
+
+                byte[] bytes = await Client.GetByteArrayAsync(match, timeout.Token);
+                using var stream = new MemoryStream(bytes, writable: false);
+                using var picture = Image.FromStream(stream);
+                if (picture.Width != picture.Height || picture.Width is < 600 or > 2048) continue;
+                string? type = picture.RawFormat.Equals(ImageFormat.Jpeg) ? "jpeg" :
+                    picture.RawFormat.Equals(ImageFormat.Png) ? "png" : null;
+                if (type == null) continue;
+                return new CatalogCover(yandex ? "Yandex" : "Deezer",
+                    $"data:image/{type};base64," + Convert.ToBase64String(bytes), picture.Width);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or
+                ArgumentException or InvalidOperationException or System.Runtime.InteropServices.ExternalException or
+                OperationCanceledException or OutOfMemoryException)
+            {
+                // GDI+ can also report malformed images as OutOfMemoryException.
+                token.ThrowIfCancellationRequested();
+            }
+        }
+        return null;
+    }
+
+    private static string Key(string value)
+    {
+        var key = new StringBuilder();
+        foreach (char c in value.ToLowerInvariant())
+            if (char.IsLetterOrDigit(c)) key.Append(c == 'ё' ? 'е' : c);
+        return key.ToString();
+    }
+
+    private static JsonElement Field(JsonElement item, string name) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) ? value : default;
+
+    private static string Text(JsonElement item, string name) =>
+        Field(item, name) is { ValueKind: JsonValueKind.String } value ? value.GetString()! : "";
+
+    private static Uri? CoverUri(string address, bool yandex)
+    {
+        if (yandex)
+            address = "https://" + address.Replace("%%", "1000x1000", StringComparison.Ordinal);
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0) return null;
+        if (yandex)
+            return uri.Host == "avatars.yandex.net" && uri.AbsolutePath.StartsWith("/get-music-content/", StringComparison.Ordinal)
+                ? uri : null;
+        return uri.Host is "cdn-images.dzcdn.net" or "e-cdns-images.dzcdn.net" &&
+            uri.AbsolutePath.StartsWith("/images/cover/", StringComparison.Ordinal) ? uri : null;
+    }
+
+    internal static Uri? Match(JsonElement root, CoverQuery query, bool yandex)
+    {
+        var rows = yandex ? Field(Field(Field(root, "result"), "tracks"), "results") : Field(root, "data");
+        if (rows.ValueKind != JsonValueKind.Array) return null;
+        string artist = Key(query.Artist), title = Key(query.Title), album = Key(query.Album);
+        if (artist.Length == 0 || title.Length == 0) return null;
+        Uri? best = null;
+        int bestScore = -1;
+        foreach (var row in rows.EnumerateArray())
+        {
+            string name = Key(Text(row, "title"));
+            string version = Key(Text(row, yandex ? "version" : "title_version"));
+            bool featured = version.StartsWith("feat", StringComparison.Ordinal);
+            if (name != title && name + version != title &&
+                (yandex || !featured || Key(Text(row, "title_short")) != title)) continue;
+            if (version is not ("" or "explicit" or "original") && !featured
+                && !title.Contains(version, StringComparison.Ordinal)) continue;
+
+            var artists = Field(row, "artists");
+            string[] names = yandex && artists.ValueKind == JsonValueKind.Array
+                ? artists.EnumerateArray().Select(a => Key(Text(a, "name"))).ToArray()
+                : [Key(Text(Field(row, "artist"), "name"))];
+            if (names.Length == 0 || (artist != names[0] && artist != string.Concat(names))) continue;
+
+            var duration = Field(row, yandex ? "durationMs" : "duration");
+            double seconds = duration.ValueKind == JsonValueKind.Number ? duration.GetDouble() / (yandex ? 1000 : 1) : 0;
+            if (query.Seconds > 0 && seconds > 0 && Math.Abs(seconds - query.Seconds) > 4) continue;
+
+            var albums = Field(row, "albums");
+            var release = yandex && albums.ValueKind == JsonValueKind.Array
+                ? albums.EnumerateArray().FirstOrDefault() : Field(row, "album");
+            string releaseTitle = Key(Text(release, "title"));
+            int score = album.Length > 0 && (album == releaseTitle || album == releaseTitle + "single") ? 4 : 0;
+            if (seconds > 0 && Math.Abs(seconds - query.Seconds) < 2) score += 2;
+            if (artist == string.Concat(names)) score++;
+            if (score <= bestScore) continue;
+            string address = yandex ? Text(row, "coverUri") : Text(release, "cover_xl");
+            if (yandex && address.Length == 0) address = Text(release, "coverUri");
+            var candidate = CoverUri(address, yandex);
+            if (candidate == null) continue;
+            bestScore = score;
+            best = candidate;
+        }
+        return best;
+    }
+}

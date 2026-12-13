@@ -764,6 +764,11 @@ output {
   display: grid;
   gap: 6px;
 }
+#artwork-note {
+  margin: 2px 12px 0;
+  line-height: 1.4;
+  font-size: 12px;
+}
 .field {
   display: grid;
   grid-template-columns: 171px minmax(0, 1fr);
@@ -880,7 +885,11 @@ option {
 }
 .credits {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
   margin-top: 18px;
 }
 .author {

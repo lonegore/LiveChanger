@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Windows.Media;
 using Windows.Media.Control;
-using Windows.Storage.Streams;
 
 namespace LiveChanger;
 
@@ -17,7 +16,53 @@ internal sealed partial class MainForm
     private DateTimeOffset frozenAt;
     private double frozenPosition;
     private bool metadataPending, metadataReading;
+    private static readonly int[] MetadataRetryDelays = [400, 1000, 2500, 5000];
+    private int metadataRetries;
+    private long metadataRetryAt = long.MaxValue;
     private bool pauseObserved;
+    private TrackInfo? lookupTrack;
+    private CancellationTokenSource? coverRequest;
+    private CatalogCover? catalogCover;
+
+    // Follow the track the listener hears, even when the source has moved on.
+    private void SyncCoverLookup(MediaDisplay? display)
+    {
+        var target = settings.OnlineArtwork ? display?.Track : null;
+        if (target is not { NeedsCoverUpgrade: true } || string.IsNullOrWhiteSpace(target.Artist) ||
+            string.IsNullOrWhiteSpace(target.Title) || target.Artist.Length > 200 || target.Title.Length > 300)
+            target = null;
+        if (catalogCover is { } cover && target?.CanUpgradeTo(cover.Edge) != true) catalogCover = null;
+        if (lookupTrack == target) return;
+        coverRequest?.Cancel();
+        coverRequest = null;
+        catalogCover = null;
+        lookupTrack = target;
+        if (target == null) return;
+
+        coverRequest = new CancellationTokenSource();
+        _ = FindCoverAsync(target, coverRequest);
+    }
+
+    private async Task FindCoverAsync(TrackInfo target, CancellationTokenSource request)
+    {
+        try
+        {
+            // Debounce rapid skips and let Windows supply the duration and thumbnail first.
+            await Task.Delay(600, request.Token);
+            if (heardDisplay is not { } heard || heard.Track != target || !target.NeedsCoverUpgrade) return;
+            var query = new CoverQuery(target.Artist.Trim(), target.Title.Trim(), target.Album,
+                (int)Math.Round(heard.Duration));
+            var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token), request.Token);
+            if (request == coverRequest && heardDisplay?.Track == target && !IsDisposed)
+                catalogCover = result;
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (request == coverRequest) coverRequest = null;
+            request.Dispose();
+        }
+    }
 
     private Task ShuffleAsync()
     {
@@ -103,10 +148,13 @@ internal sealed partial class MainForm
         }
         mediaSession = null;
         metadataPending = false;
+        metadataRetries = 0;
+        metadataRetryAt = long.MaxValue;
     }
 
     private void UnbindMedia()
     {
+        SyncCoverLookup(null);
         if (mediaManager != null)
             mediaManager.SessionsChanged -= MediaSessionsChanged;
         DetachMedia();
@@ -114,7 +162,8 @@ internal sealed partial class MainForm
 
     private void PollMedia()
     {
-        if (metadataPending && !metadataReading && mediaSession is { } session)
+        if (!metadataReading && mediaSession is { } session &&
+            (metadataPending || Environment.TickCount64 >= metadataRetryAt))
             _ = ReadTrackAsync(session);
         ObserveMedia();
         PaintMedia();
@@ -122,41 +171,49 @@ internal sealed partial class MainForm
 
     private async Task ReadTrackAsync(GlobalSystemMediaTransportControlsSession session)
     {
+        bool notified = metadataPending;
         metadataPending = false;
         metadataReading = true;
+        metadataRetryAt = long.MaxValue;
         var observedRun = audio;
         long observedFrame = observedRun?.Queue.Status.Written ?? 0;
+        bool retry = true;
         try
         {
-            var info = await session.TryGetMediaPropertiesAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var info = await session.TryGetMediaPropertiesAsync().AsTask(timeout.Token);
             if (IsDisposed || !Equals(session, mediaSession) || info == null)
                 return;
-            if (track is { } old && old.Title == info.Title && old.Artist == info.Artist && old.Album == info.AlbumTitle)
-                return;
-            if (track != null)
-                timelineBeforeTrack = lastTimelineUpdate;
-            var current = new TrackInfo(info.Title, info.Artist, info.AlbumTitle);
-            track = current;
-            frozenAt = default;
-            ObserveMedia(ReferenceEquals(audio, observedRun) ? observedFrame : null);
-            PaintMedia();
-            if (info.Thumbnail != null)
+            var current = TrackInfo.Resolve(track, info.Title, info.Artist, info.AlbumTitle);
+            if (track != current)
             {
-                using var thumbnail = await info.Thumbnail.OpenReadAsync();
-                if (thumbnail.Size is > 0 and <= 16_000_000 && !IsDisposed)
-                {
-                    using var stream = thumbnail.AsStreamForRead();
-                    using var picture = Image.FromStream(stream);
-                    current.Artwork = TrackArtwork.Encode(picture, session.SourceAppUserModelId);
-                    PaintMedia();
-                }
+                if (track != null)
+                    timelineBeforeTrack = lastTimelineUpdate;
+                track = current;
+                metadataRetries = 0;
+                frozenAt = default;
+                ObserveMedia(ReferenceEquals(audio, observedRun) ? observedFrame : null);
+                PaintMedia();
             }
+            if (current.Artwork == null || notified || current.HasSmallArtwork)
+                await current.LoadArtworkAsync(info.Thumbnail, session.SourceAppUserModelId);
+            retry = current.Artwork == null ? current.ArtworkStatus != ArtworkStatus.TooLarge :
+                current.HasSmallArtwork && metadataRetries < 2;
+            if (retry && current.Artwork == null && metadataRetries is 1 or 3 && current == track && Equals(session, mediaSession))
+                _ = current.RecoverArtworkAsync(session.SourceAppUserModelId);
         }
-        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException or IOException)
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException
+            or IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             // Metadata and artwork are optional; the session may also have closed.
         }
-        finally { metadataReading = false; }
+        finally
+        {
+            metadataReading = false;
+            // Some players publish the image later without a second notification.
+            if (retry && !IsDisposed && Equals(session, mediaSession) && metadataRetries < MetadataRetryDelays.Length)
+                metadataRetryAt = Environment.TickCount64 + MetadataRetryDelays[metadataRetries++];
+        }
     }
 
     private void ObserveMedia(long? frame = null)

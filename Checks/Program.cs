@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using LiveChanger;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 
 const int Rate = VarispeedQueue.SampleRate;
 const int BlockFrames = Rate / 100;
@@ -54,9 +56,94 @@ switch (args.FirstOrDefault())
         CheckReset();
         CheckBoost();
         CheckMediaHistory();
+        await CheckLateArtworkAsync();
+        CheckCoverSearch();
         break;
     default:
         throw new ArgumentException("Expected devices, media, volume <output>, wasapi <input> <output> [monitors...], long <input> <output>, or no arguments.");
+}
+
+static void CheckCoverSearch()
+{
+    using var results = JsonDocument.Parse("""
+        {"result":{"tracks":{"results":[
+          {"title":"Полёт","artists":[{"name":"Другой"}],"coverUri":"avatars.yandex.net/get-music-content/other/%%"},
+          {"title":"Полёт","artists":[{"name":"Группа"}],"version":"Live","coverUri":"avatars.yandex.net/get-music-content/live/%%"},
+          {"title":"Полёт","artists":[{"name":"Группа"}],"albums":[{"title":"Сборник"}],"coverUri":"avatars.yandex.net/get-music-content/compilation/%%"},
+          {"title":"Полет","artists":[{"name":"Группа"}],"durationMs":190000,"albums":[{"title":"Небо"}],"coverUri":"avatars.yandex.net/get-music-content/album/%%"}
+        ]}}}
+        """);
+    var song = new CoverQuery("Группа", "ПОЛЁТ!", "Небо", 191);
+    Require(CoverCatalog.Match(results.RootElement, song, true)?.AbsoluteUri ==
+        "https://avatars.yandex.net/get-music-content/album/1000x1000", "Prefer the matching album over compilations.");
+    Require(CoverCatalog.Match(results.RootElement, song with { Artist = "Группа 2" }, true) == null,
+        "A similar artist name isn't enough.");
+    using var fallback = JsonDocument.Parse("""
+        {"data":[
+          {"title":"Example","artist":{"name":"Band"},"album":{"cover_xl":"https://example.org/images/cover/wrong.jpg"}},
+          {"title":"Example (feat. Guest)","title_short":"Example","title_version":"(feat. Guest)",
+           "artist":{"name":"Band"},"duration":185,"album":{"cover_xl":"https://cdn-images.dzcdn.net/images/cover/album.jpg"}}
+        ]}
+        """);
+    var single = new CoverQuery("Band", "Example", "", 185);
+    Require(CoverCatalog.Match(fallback.RootElement, single, false)?.Host == "cdn-images.dzcdn.net",
+        "The fallback should match featured artists but only use catalog image hosts.");
+    Require(CoverCatalog.Match(fallback.RootElement, single with { Seconds = 120 }, false) == null,
+        "Reject different lengths and untrusted artwork URLs.");
+    Console.WriteLine("Cover search: artist, album, duration, featured credits and image hosts checked offline.");
+}
+
+static async Task CheckLateArtworkAsync()
+{
+    var history = new MediaHistory();
+    var first = TrackInfo.Resolve(null, "First", "Artist", "Album");
+    history.Add(0, first, 20, 120, 1);
+    await first.LoadArtworkAsync(null, "Player");
+    Require(first.ArtworkStatus == ArtworkStatus.Missing, "A title may arrive before the thumbnail.");
+
+    var retry = TrackInfo.Resolve(first, "First", "Artist", "Album");
+    using var data = new InMemoryRandomAccessStream();
+    await retry.LoadArtworkAsync(RandomAccessStreamReference.CreateFromStream(data), "Player");
+    Require(retry.ArtworkStatus == ArtworkStatus.Empty, "An empty thumbnail must stay retryable.");
+
+    using var png = new MemoryStream();
+    using (var picture = new System.Drawing.Bitmap(8, 8))
+        picture.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+    using var stream = new InMemoryRandomAccessStream();
+    using (var writer = new DataWriter(stream))
+    {
+        writer.WriteBytes(png.ToArray());
+        await writer.StoreAsync();
+        writer.DetachStream();
+    }
+    var next = TrackInfo.Resolve(retry, "Second", "Artist", "Album");
+    history.Add(Rate * 5, next, 0, 60, 1);
+    await retry.LoadArtworkAsync(RandomAccessStreamReference.CreateFromStream(stream), "Player");
+    var queued = history.At(Rate * 3);
+    Require(queued?.Track.Artwork == "data:image/png;base64," + Convert.ToBase64String(png.ToArray()) &&
+        queued.Value.Position == 23, $"Late artwork: {retry.ArtworkStatus}, queued position: {queued?.Position}.");
+    Require(history.At(Rate * 6)?.Track == next && next.Artwork == null,
+        "A late thumbnail must not leak into the next track.");
+    var earlier = first.Artwork;
+    using var changed = new InMemoryRandomAccessStream();
+    using var secondImage = new System.Drawing.Bitmap(480, 480);
+    using var jpeg = new MemoryStream();
+    secondImage.Save(jpeg, System.Drawing.Imaging.ImageFormat.Jpeg);
+    using (var writer = new DataWriter(changed))
+    {
+        writer.WriteBytes(jpeg.ToArray());
+        await writer.StoreAsync();
+        writer.DetachStream();
+    }
+    await retry.LoadArtworkAsync(RandomAccessStreamReference.CreateFromStream(changed), "Player");
+    Require(first.Artwork == "data:image/jpeg;base64," + Convert.ToBase64String(jpeg.ToArray()) &&
+        first.Artwork != earlier && !first.HasSmallArtwork, "A larger JPEG should replace a small thumbnail without recompression.");
+    earlier = first.Artwork;
+    await retry.LoadArtworkAsync(RandomAccessStreamReference.CreateFromStream(stream), "Player");
+    Require(first.Artwork == earlier, "A low-resolution thumbnail must not replace the better cover.");
+    await retry.LoadArtworkAsync(null, "Player");
+    Require(first.Artwork == earlier, "An empty update must not erase the existing cover.");
+    Console.WriteLine("Artwork: late, replaced and missing thumbnails stay with the correct queued track.");
 }
 
 static void CheckMediaHistory()

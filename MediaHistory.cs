@@ -52,7 +52,45 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public string Title { get; } = title;
     public string Artist { get; } = artist;
     public string Album { get; } = album;
-    public string? Artwork { get; set; }
+    public string? Artwork { get; private set; }
+    public ArtworkStatus ArtworkStatus { get; private set; }
+    private int artworkEdge;
+    public bool HasSmallArtwork => artworkEdge is > 0 and < 320;
+    public bool NeedsCoverUpgrade => artworkEdge < 1000;
+    public bool CanUpgradeTo(int edge) => edge > artworkEdge;
+    private bool recovering;
+
+    public bool Matches(string title, string artist, string album) =>
+        Title == title && Artist == artist && Album == album;
+
+    // A thumbnail can arrive in a separate media event. Keep the same object so
+    // buffered observations also gain the artwork, without restarting the timeline.
+    public static TrackInfo Resolve(TrackInfo? previous, string title, string artist, string album) =>
+        previous != null && previous.Matches(title, artist, album) ? previous : new(title, artist, album);
+
+    public async Task LoadArtworkAsync(Windows.Storage.Streams.IRandomAccessStreamReference? thumbnail, string sessionId)
+    {
+        if (thumbnail == null && Artwork != null) return;
+        var result = await TrackArtwork.ReadAsync(thumbnail, sessionId);
+        if (Artwork == null || (result.Image != null && result.Edge >= artworkEdge && result.Image != Artwork))
+            (ArtworkStatus, Artwork, artworkEdge) = result;
+    }
+
+    public async Task RecoverArtworkAsync(string sessionId)
+    {
+        if (recovering || Artwork != null) return;
+        recovering = true;
+        try
+        {
+            var result = await Task.Run(() => TrackArtwork.ReadFreshAsync(this, sessionId));
+            if (Artwork != null) return;
+            if (result.Image != null)
+                (ArtworkStatus, Artwork, artworkEdge) = (ArtworkStatus.Recovered, result.Image, result.Edge);
+            else if (ArtworkStatus is ArtworkStatus.Loading or ArtworkStatus.Missing)
+                ArtworkStatus = result.Status;
+        }
+        finally { recovering = false; }
+    }
 }
 
 internal readonly record struct MediaDisplay(TrackInfo Track, double Position, double Duration, double Rate);

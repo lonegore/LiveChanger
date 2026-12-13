@@ -10,7 +10,7 @@ New-Item $stage -ItemType Directory -Force | Out-Null
 
 try {
     $checksums = foreach ($edition in 'Portable', 'Lite') {
-        $publish = Join-Path $stage $edition
+        $publish = Join-Path (Join-Path $stage $edition) 'LiveChanger'
         $options = if ($edition -eq 'Portable') {
             '--self-contained', 'true', '-p:EnableCompressionInSingleFile=true'
         } else {
@@ -30,7 +30,8 @@ try {
 
         $name = "LiveChanger-$version-win-x64-$edition.zip"
         $zip = Join-Path $stage $name
-        [IO.Compression.ZipFile]::CreateFromDirectory($publish, $zip)
+        [IO.Compression.ZipFile]::CreateFromDirectory(
+            $publish, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
         $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $name"
     }

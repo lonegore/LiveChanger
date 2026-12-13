@@ -8,7 +8,7 @@ Change the speed of audio from a Windows app while it plays. Pitch follows speed
 
 ## Download
 
-Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger/releases/latest), extract it to a writable folder and run `LiveChanger.exe`.
+Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger/releases/latest). Open it, drag the `LiveChanger` folder to your desktop or another writable location, then run `LiveChanger.exe` inside that folder.
 
 | Windows x64 | What you need |
 | --- | --- |
@@ -51,6 +51,12 @@ The original player keeps sending one second of audio every second. At 0.85× yo
 
 Click the artwork to switch layouts. Right-click it to pick a player. Track information and playback controls depend on what the player shares with Windows. The displayed track position is an estimate based on the queued audio. In-app volume control requires the player to expose a compatible Windows accessibility slider.
 
+## HD artwork
+
+Some players send Windows a 150×150 thumbnail. By default, LiveChanger displays it immediately and looks for a 1000×1000 cover when artwork is missing or smaller. It matches the artist and title, checks the duration when available and prefers the same album. If a match isn't available, the Windows artwork stays in place. **Settings → Diagnostics → Track artwork** shows the source and image size.
+
+Automatic search sends the artist and track title to Yandex Music and, if needed, Deezer. Audio is never uploaded. To disable online lookup, select **Settings → Appearance → HD artwork → Windows only**.
+
 ## Build and test
 
 On Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and WebView2:
@@ -61,7 +67,7 @@ dotnet run --project Checks -c Release
 dotnet run --project LiveChanger.csproj -c Release --no-build
 ```
 
-With no arguments, `Checks` tests pitch, delay, queue limits, resets, acceleration and track history without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
+With no arguments, `Checks` tests pitch, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
 
 Settings are stored next to the executable in `LiveChanger.settings.json`. WebView2 stores its data in `%LOCALAPPDATA%\LiveChanger\WebView2`. LiveChanger keeps a temporary `volume.json` in `%LOCALAPPDATA%\LiveChanger` until it restores the mixer levels.
 

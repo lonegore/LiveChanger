@@ -240,6 +240,14 @@
                     <option value="on" data-en="On">Включено</option>
                   </select>
                 </label>
+                <label class="field">
+                  <span data-en="HD artwork">HD-обложки</span>
+                  <select id="online-artwork" aria-describedby="artwork-note">
+                    <option value="auto" data-en="Automatic search">Автопоиск</option>
+                    <option value="windows" data-en="Windows only">Только Windows</option>
+                  </select>
+                </label>
+                <p id="artwork-note" class="muted" data-en="Auto search sends the artist and track title to Yandex Music and, if needed, Deezer.">Автопоиск отправляет исполнителя и название трека в Яндекс Музыку, а если обложка не найдена — в Deezer.</p>
               </div>
             </section>
             <section class="group" id="capture-settings">
@@ -308,9 +316,14 @@
                   <span data-en="Processing">Обработка</span>
                   <span class="muted" id="engine"></span>
                 </div>
+                <div class="field" id="artwork-row">
+                  <span data-en="Track artwork">Обложка трека</span>
+                  <span class="muted" id="artwork-status"></span>
+                </div>
               </div>
             </section>
             <footer class="credits">
+              <span class="muted" id="app-version"></span>
               <a
                 class="author"
                 href="https://github.com/lonegore"
