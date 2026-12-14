@@ -528,9 +528,22 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   accent.onchange = saveAppearance;
   applyTheme();
   motion.value = appearance.motion ? 'on' : 'off';
-  app.toggleAttribute('data-motion', motion.value === 'on');
-  motion.onchange = () => {
+  // Sample the original keyframes on the shared clock. Independently running
+  // compositor animations otherwise redraw the entire window at monitor Hz.
+  function syncMotion() {
     app.toggleAttribute('data-motion', motion.value === 'on');
+    const layers = glow.getAnimations({ subtree: true })
+      .filter((a) => a.animationName === 'drift' || a.animationName === 'light-pool');
+    backgroundFrame = layers.length ? (tick) => {
+      if (app.dataset.theme === 'cover' && !app.hasAttribute('data-art')) return;
+      for (const layer of layers) layer.currentTime = tick;
+    } : null;
+    wakeFrame();
+  }
+  syncMotion();
+  reduceMotion.addEventListener('change', syncMotion);
+  motion.onchange = () => {
+    syncMotion();
     saveAppearance();
   };
   function blurredCover(image) {

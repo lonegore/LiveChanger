@@ -122,10 +122,8 @@ html.desktop,
   animation: color-flow var(--flow);
 }
 .desktop .app[data-motion] .app-glow {
-  animation: drift 15s ease-in-out infinite;
+  animation: drift 15s ease-in-out infinite paused;
 }
-.desktop[data-sleeping] .app-glow,
-.desktop[data-sleeping] .app-glow::after,
 .desktop[data-sleeping] .glass-layer::before,
 .desktop .player:not(.active) .glass-layer::before {
   animation-play-state: paused !important;
@@ -138,7 +136,7 @@ html.desktop,
   background:
     radial-gradient(ellipse 32% 39% at 31% 41%, color-mix(in srgb, var(--tone) 82%, white), transparent),
     radial-gradient(ellipse 37% 34% at 70% 66%, #08080bc9, transparent);
-  animation: light-pool 11s ease-in-out infinite alternate;
+  animation: light-pool 11s ease-in-out infinite alternate paused;
 }
 @keyframes light-pool {
   0% {

@@ -133,10 +133,10 @@ function startMarble(panel) {
   if (!wide) {
     panel.addEventListener('click', (event) => {
       const tab = event.target.closest('[role=tab]');
-      if (!tab || reduceMotion.matches) return;
+      if (!tab || reduceMotion.matches || tab.matches('[aria-selected=true]')) return;
       sweepStart = performance.now();
       towardSettings = tab.dataset.view === 'config';
-    });
+    }, { capture: true });
   }
   function paint(time) {
     if (!ready || (reduceMotion.matches && !dirty)) return;

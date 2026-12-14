@@ -131,7 +131,7 @@ button {
     color 0.18s,
     box-shadow 0.18s;
 }
-button:active:not(.cover, .presets button, .speed-readout button) {
+button:active:not(.cover, .presets button, .speed-readout button, nav button) {
   scale: 0.95;
 }
 button:focus-visible,

@@ -20,7 +20,7 @@ let playing = false,
   lastFrame = 0;
 const transitionItems = ['.art', '.track h1', '.track p', '.transport', '#elapsed', '.progress .painted-slider', '#duration'].map($);
 let coverAnimations = [];
-let desktopLabels, desktopFrame, desktopCommand, saveAppearance;
+let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame;
 const appearance = window.savedAppearance ?? {};
 const marbles = [];
 
@@ -331,12 +331,7 @@ speedSlider.enableWheel($('.speed-meter'));
 
 const titleLine = $('.track h1'),
   titleText = titleLine.firstElementChild;
-let titleScroll, scrollDistance = 0;
-function syncTitleMotion() {
-  if (!titleScroll) return;
-  if (minimized || document.hidden || !player.classList.contains('active')) titleScroll.pause();
-  else titleScroll.play();
-}
+let titleScroll, scrollDistance = 0, scrollRate = 0;
 function fitTitle() {
   // Measure the layout, not the temporary transform during a cover transition.
   const width = (node) => parseFloat(getComputedStyle(node).width);
@@ -359,13 +354,16 @@ function fitTitle() {
     { transform: `translateX(-${distance}px)`, offset: 1 - hold },
     { transform: `translateX(-${distance}px)` },
   ];
-  // Keep the iteration and direction on resize, even after many loops.
+  // Drive the normalized timeline from the panel clock too. A free-running
+  // transform forces the compositor to present at full monitor refresh.
+  scrollRate = 1000 / duration;
   if (titleScroll) titleScroll.effect.setKeyframes(frames);
   else {
     titleScroll = titleText.animate(frames, { duration: 1000, iterations: Infinity, direction: 'alternate' });
-    syncTitleMotion();
+    titleScroll.pause();
+    titleScroll.currentTime = 0;
+    wakeFrame();
   }
-  titleScroll.updatePlaybackRate(1000 / duration);
 }
 const titleFit = new ResizeObserver(fitTitle);
 titleFit.observe(titleLine);
@@ -530,6 +528,7 @@ scrollBar.onwheel = (event) => {
 $$('[role=tab]').forEach(
   (tab) =>
     (tab.onclick = () => {
+      if (tab.getAttribute('aria-selected') === 'true') return;
       interactiveFrames(580);
       $$('[role=tab]').forEach((item) => item.setAttribute('aria-selected', item === tab));
       const isConfig = tab.dataset.view === 'config';
@@ -538,7 +537,6 @@ $$('[role=tab]').forEach(
       config.setAttribute('aria-hidden', !isConfig);
       player.classList.toggle('active', !isConfig);
       player.setAttribute('aria-hidden', isConfig);
-      syncTitleMotion();
     }),
 );
 function setCompact(compact) {
@@ -623,8 +621,9 @@ cover.onclick = () => {
 const sliders = [speedSlider, volumeSlider, seekSlider];
 // One display clock for progress, sliders and marble. Sleep between deadlines
 // instead of dispatching two callbacks per monitor refresh on high-Hz screens.
-const framePeriod = 1000 / 30;
+const framePeriod = 1000 / 30, interactivePeriod = 1000 / 60;
 let frameId = 0,
+  marbleTime = 0,
   wakeTimer = 0,
   due = 0,
   interactiveUntil = 0,
@@ -633,7 +632,10 @@ function wakeFrame() {
   if (!frameId && !wakeTimer && !minimized && !document.hidden) frameId = requestAnimationFrame(frame);
 }
 function interactiveFrames(ms) {
-  interactiveUntil = performance.now() + ms;
+  const now = performance.now();
+  const wasInteractive = now < interactiveUntil;
+  interactiveUntil = now + ms;
+  if (wasInteractive && (frameId || wakeTimer)) return;
   clearTimeout(wakeTimer);
   wakeTimer = 0;
   due = 0;
@@ -644,7 +646,6 @@ function visibilityChanged() {
   clearTimeout(wakeTimer);
   frameId = wakeTimer = due = lastFrame = 0;
   document.documentElement.toggleAttribute('data-sleeping', minimized || document.hidden);
-  syncTitleMotion();
   wakeFrame();
 }
 document.addEventListener('visibilitychange', visibilityChanged);
@@ -657,15 +658,23 @@ function frame(time) {
     return;
   }
   const delta = lastFrame ? time - lastFrame : framePeriod;
+  const onPlayer = player.classList.contains('active');
+  const scrolling = onPlayer && titleScroll;
+  const step = reduceMotion.matches ? 0 : Math.min(100, delta);
+  marbleTime += step;
   marbles.forEach((surface) => surface.paint(time));
-  const advancing = player.classList.contains('active') && desktopFrame?.(time);
+  if (step) {
+    backgroundFrame?.(marbleTime);
+    if (scrolling) titleScroll.currentTime += step * scrollRate;
+  }
+  const advancing = onPlayer && desktopFrame?.(time);
   sliders.forEach((slider) => slider.animate(delta));
   lastFrame = time;
-  if (time < interactiveUntil || sliders.some((s) => s.dragging)) {
-    due = 0;
-    wakeFrame();
-  } else if (advancing || (!reduceMotion.matches && marbles.some((s) => s.ready)) || sliders.some((s) => s.moving)) {
-    due = (due && time - due < framePeriod ? due : time) + framePeriod;
+  const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
+  const animating = !reduceMotion.matches && (backgroundFrame || scrolling || marbles.some((s) => s.ready));
+  if (interacting || advancing || animating || sliders.some((s) => s.moving)) {
+    const period = interacting ? interactivePeriod : framePeriod;
+    due = (due && time - due < period ? due : time) + period;
     wakeTimer = setTimeout(
       () => {
         wakeTimer = 0;
