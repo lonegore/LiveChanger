@@ -3,14 +3,14 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LiveChanger</AssemblyName>
     <RootNamespace>LiveChanger</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>LiveChanger</Product>
     <AssemblyTitle>LiveChanger</AssemblyTitle>
     <Authors>Ayore</Authors>
     <Company>Ayore</Company>
-    <ApplicationIcon>Assets/LiveChanger.ico</ApplicationIcon>
+    <ApplicationIcon>src/Assets/LiveChanger.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWindowsForms>true</UseWindowsForms>
@@ -26,7 +26,7 @@
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="LiveChanger.ico" />
-    <EmbeddedResource Include="UI/index.html;UI/*.js;UI/*.css;UI/*.svg;UI/*.woff2">
+    <EmbeddedResource Include="src/UI/index.html;src/UI/*.js;src/UI/*.css;src/UI/*.svg;src/UI/*.woff2">
       <LogicalName>Web/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <None Update="LICENSE;licenses/*.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

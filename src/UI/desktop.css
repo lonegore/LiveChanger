@@ -346,6 +346,9 @@ html.desktop,
 .desktop .painted-slider input:disabled {
   cursor: default;
 }
+.desktop .progress input:disabled {
+  pointer-events: none;
+}
 .desktop .progress {
   grid-template-columns: 37px minmax(0, 1fr) 37px;
 }
@@ -462,6 +465,7 @@ html.desktop,
 }
 @container (width <= 1100px) {
   .desktop .presets,
+  .desktop .effect-island,
   .desktop nav {
     /* Odd window widths must not move each glyph by half a device pixel. */
     --middle: calc(var(--view-w, 100vw) / 2);
@@ -475,19 +479,33 @@ html.desktop,
     left: 0;
   }
 }
+@container (width < 504px) {
+  .desktop .effect-island {
+    left: 0;
+  }
+}
 .desktop nav button {
   min-height: calc(34px + var(--room) * 0.015);
+}
+.desktop :is(nav, .effect-island) button {
   font-size: calc(13px + var(--room) * 0.006);
 }
-.desktop nav .icon {
+.desktop :is(nav, .effect-island) .icon {
   width: 1.16em;
   height: 1.16em;
 }
 .desktop .player:not(.compact) .stage {
-  /* The stacked layout must still fit a wide, shallow window. */
-  --room: clamp(0px, var(--view-h, 100dvh) * 1.6 - 1024px, var(--width-room));
+  /* Use spare height for the title and transport on portrait displays.
+     Limit their growth by the available width, especially in narrow windows. */
+  --portrait-room: min(
+    var(--view-h, 100dvh) - var(--view-w, 100vw),
+    (var(--view-w, 100vw) - 400px) * 1.1,
+    900px
+  );
+  --room: clamp(0px, var(--view-h, 100dvh) * 1.6 - 1024px, max(var(--width-room), var(--portrait-room)));
   --cover-size: min(
     100cqw - 106px,
+    78cqw,
     100cqh - 122px - var(--expanded-height-room) * 0.818,
     clamp(282px, 63cqh, 900px)
   );
@@ -503,7 +521,8 @@ html.desktop,
   font-size: calc(14px + var(--room) * 0.01);
 }
 .desktop .app .player .transport {
-  gap: calc(clamp(5px, 2cqw - 3px, 10px) + var(--room) * 0.01);
+  --transport-gap: calc(clamp(5px, 2cqw - 3px, 10px) + var(--room) * 0.01);
+  gap: var(--transport-gap);
 }
 .desktop .app .player .transport .round {
   width: calc(clamp(26px, 6.4cqw, 33px) + var(--room) * 0.023);
@@ -599,7 +618,7 @@ html.desktop,
   margin-top: calc(5.4px + var(--room) * 0.005);
 }
 .desktop .app .player.compact .transport {
-  gap: calc(10px + var(--room) * 0.01);
+  --transport-gap: calc(10px + var(--room) * 0.01);
 }
 .desktop .player.compact .transport .round {
   width: calc(33px + var(--room) * 0.023);
@@ -618,7 +637,7 @@ html.desktop,
   }
 }
 .desktop .audio {
-  grid-template-rows: calc(25px + var(--room) * 0.013) 36px;
+  grid-template-rows: calc(25px + var(--room) * 0.013) auto;
   padding-block: calc(9px + var(--room) * 0.007);
 }
 .desktop .audio :is(.action, .meters, .speed-meter) {

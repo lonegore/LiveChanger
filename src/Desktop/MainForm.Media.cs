@@ -144,6 +144,7 @@ internal sealed partial class MainForm
                 if (audio is { IsPaused: true } current)
                     current.SetPaused(false);
                 boundPlayer = choice?.Name;
+                lastPauseAvailable = lastPreviousAvailable = lastNextAvailable = 0;
                 track = null;
                 liveDisplay = null;
                 missingUntil = 0;
@@ -343,8 +344,42 @@ internal sealed partial class MainForm
     private bool CanControl => playback?.Controls != null && CanAcceptMediaCommand && !loadingSessions;
     private bool CanPlay => CanControl && (playback!.Controls.IsPlayPauseToggleEnabled ||
         (IsPlaying ? playback.Controls.IsPauseEnabled : playback.Controls.IsPlayEnabled));
-    private bool CanSeek => CanControl && playback!.Controls.IsPlaybackPositionEnabled &&
-        heardDisplay?.Duration > 0 && liveDisplay?.Track == heardDisplay?.Track;
+    private bool CanSeek => SeekBlockedReason == null;
+    private string? SeekBlockedReason =>
+        heardDisplay == null ? "empty" :
+        liveDisplay == null ? "waiting" :
+        liveDisplay.Value.Track != heardDisplay.Value.Track ? "queued" :
+        !CanControl ? "waiting" :
+        !playback!.Controls.IsPlaybackPositionEnabled ? "unsupported" :
+        heardDisplay.Value.Duration <= 0 ? "duration" : null;
+
+    private long lastPauseAvailable, lastPreviousAvailable, lastNextAvailable;
+    private bool holdingPause;
+
+    // GSMTC can drop individual controls or the entire timeline for a few
+    // notifications between songs. Hold each button independently; commands
+    // and seeking still require live capabilities, even during the grace period.
+    private (bool Previous, bool Next) TransportButtons()
+    {
+        long now = Environment.TickCount64;
+        bool changingTrack = readingTitle || metadataPending || liveDisplay?.Track != heardDisplay?.Track;
+        int grace = changingTrack ? MediaHistory.GraceMilliseconds : 500;
+        bool buffered = audio is { IsPaused: false } && heardDisplay != null && CanAcceptMediaCommand;
+        bool Show(bool available, ref long lastAvailable)
+        {
+            if (!buffered || available)
+                lastAvailable = buffered && available ? now : 0;
+            else if (lastAvailable != 0 && now - lastAvailable < grace)
+                return true;
+            else
+                lastAvailable = 0;
+            return available;
+        }
+        bool pause = IsPlaying && CanPlay;
+        holdingPause = Show(pause, ref lastPauseAvailable) && !pause;
+        return (Show(CanControl && playback!.Controls.IsPreviousEnabled, ref lastPreviousAvailable),
+            Show(CanControl && playback!.Controls.IsNextEnabled, ref lastNextAvailable));
+    }
 
     private async Task PlayOrPause()
     {

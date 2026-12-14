@@ -4,7 +4,7 @@
 
 Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
 
-![LiveChanger playing a track at 0.85× with a 15.2 second delay](docs/screenshots/1.0.3/player-en.png)
+![LiveChanger playing a track at 0.85× with a 15.2 second delay](docs/screenshots/1.1.1/player-en.png)
 
 ## Download
 
@@ -17,11 +17,16 @@ Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger
 
 Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
 
-## Stereo reverb
+## Effects and presets
 
-Open **Effects → Reverb** and turn it on. Choose **Simple** for one slider or **Advanced** to adjust intensity, decay time and brightness separately. Switching modes preserves your sound and the queue. LiveChanger remembers the settings. Bass Boost, EQ and effect presets are still in development.
+Open **Effects** to shape the sound as you listen. Use the **Effects** button in the player to switch between the original and processed sound without clearing the queue.
 
-In a narrow window, scroll over the top bar or use the arrows at its edges to reveal hidden tabs.
+- **Reverb** and **Bass** each have a single slider in **Simple** mode. Choose **Advanced** to adjust reverb intensity, decay and brightness, or bass gain, center frequency and bandwidth.
+- **Equalizer** adjusts ten bands from 32 Hz to 16 kHz. Right-click a slider to reset that band to 0 dB.
+- **Atmospheres** lets you blend two of eight scenes. Select **A** or **B**, choose a scene, then adjust the mix and depth. Drag the star on the **Map** to change the tone and sense of space. Double-click to return to the center.
+- Open **Atmospheres → Presets** to save your combination of effects. Loading a preset keeps your current playback speed.
+
+![Mixing two scenes in Atmospheres](docs/screenshots/1.1.1/scenes-en.png)
 
 ## Listen to one app
 
@@ -50,16 +55,16 @@ To isolate one app on a system without process capture, route only that app to t
 
 ## Speed and delay
 
-The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. Delay estimates the queued audio plus the output buffer. Queue shows how much of the 120-second buffer is in use.
+The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. **Buffer** shows the estimated delay in seconds and the percentage of the 120-second queue in use.
 
 - **×1** restores normal speed and keeps the queued audio.
-- **Clear delay** skips the queued audio and jumps to what’s playing now without changing your speed setting.
+- **Reset** skips the queued audio and jumps to what’s playing now without changing your speed setting.
 - **Above 1×**, LiveChanger uses queued audio. As it runs out, playback eases back to 1×. It can't play audio that hasn't arrived yet.
 - **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
 - **On pause** applies when you pause a single app from LiveChanger. **Keep the queue** is the default. **Reset and seek back** asks the player to return to the position you heard before clearing the queue. If the track has changed or the player rejects the seek, the queue is kept. **Reset the queue** skips the queued audio.
 - **Skip and seek** applies to commands issued in LiveChanger. By default they jump to live audio. Choose **Keep playing the queue** to finish the backlog. Automatic track changes and skips in another app do not trigger a reset.
 
-![Compact player with the artwork beside the controls](docs/screenshots/1.0.3/compact-en.png)
+![Compact player with the artwork beside the controls](docs/screenshots/1.1.1/compact-en.png)
 
 Right-click the artwork to pick a player. Once selected, left-click the artwork to switch layouts. LiveChanger remembers the window size and whether it was maximized.
 
@@ -89,7 +94,7 @@ dotnet run --project Checks -c Release
 dotnet run --project LiveChanger.csproj -c Release --no-build
 ```
 
-With no arguments, `Checks` tests pitch, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
+With no arguments, `Checks` tests pitch, effects, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
 
 ## License
 

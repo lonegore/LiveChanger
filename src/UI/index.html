@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="desktop.css" />
     <link rel="stylesheet" href="player.css" />
     <link rel="stylesheet" href="effects.css" />
+    <link rel="stylesheet" href="atmospheres.css" />
   </head>
   <body>
     <svg
@@ -97,10 +98,10 @@
                 </button>
               </div>
             </div>
-            <button class="nav-edge" id="nav-left" tabindex="-1" aria-label="Прокрутить влево" data-en-label="Scroll left">
+            <button class="nav-edge nav-left" tabindex="-1" aria-label="Прокрутить влево" data-en-label="Scroll left">
               <svg class="icon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg>
             </button>
-            <button class="nav-edge" id="nav-right" tabindex="-1" aria-label="Прокрутить вправо" data-en-label="Scroll right">
+            <button class="nav-edge nav-right" tabindex="-1" aria-label="Прокрутить вправо" data-en-label="Scroll right">
               <svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
             </button>
           </nav>
@@ -260,15 +261,20 @@
               </span>
             </div>
             <div class="meters">
-              <span class="queue-meters">
-                <span>
-                  <span data-en="Delay:">Задержка:</span>
-                  <b id="delay">0 с</b>
+              <span class="buffer-actions">
+                <span class="queue-meters" data-hint aria-describedby="buffer-help">
+                  <span class="buffer-line">
+                    <span data-en="Buffer:">Буфер:</span>
+                    <span><b class="delay">0 с</b> · <b class="queue">0%</b></span>
+                  </span>
+                  <span class="buffer-stack" aria-hidden="true">
+                    <span data-en="Buffer:">Буфер:</span>
+                    <span><b class="delay">0 с</b> · <b class="queue">0%</b></span>
+                  </span>
                 </span>
-                <span>
-                  <span data-en="Queue:">Очередь:</span>
-                  <b id="queue">0%</b>
-                </span>
+                <span id="buffer-help" hidden data-en="Playback delay and percentage of the 120-second buffer in use.">Задержка воспроизведения и заполненность буфера на 120 секунд.</span>
+                <button id="effects-master" class="action" aria-pressed="false" aria-describedby="effects-help" data-en="Effects">Эффекты</button>
+                <span id="effects-help" hidden></span>
               </span>
               <span class="presets" role="group" aria-label="Быстрый выбор скорости" data-en-label="Speed presets">
                 <button class="action" data-default="90" aria-describedby="preset-help"></button>
@@ -277,11 +283,9 @@
                 <span id="preset-help" hidden data-en="Right-click to edit this speed.">ПКМ — изменить скорость кнопки.</span>
               </span>
               <span class="audio-actions">
-                <button id="reset" class="action" aria-describedby="reset-help" aria-label="Сбросить задержку" data-en-label="Clear delay">
-                  <span data-en="Clear">Сбросить</span><span class="reset-detail" data-en=" delay"> задержку</span>
-                </button>
-                <span id="reset-help" hidden data-en="Skip the queued audio and jump to what’s playing now. Your speed stays the same.">
-                  Пропустить звук в очереди и перейти к тому, что играет сейчас. Скорость не изменится.
+                <button id="reset" class="action" aria-describedby="reset-help" data-en="Reset">Сброс</button>
+                <span id="reset-help" hidden data-en="Clear the buffer and jump to what’s playing now. Your speed stays the same.">
+                  Очистить буфер и вернуться к воспроизведению без задержки. Выбранная скорость сохранится.
                 </span>
                 <button id="start" class="action primary" aria-describedby="start-help" disabled>Старт</button>
                 <span id="start-help" hidden></span>
@@ -305,25 +309,36 @@
         <section class="view effects" id="effects" aria-hidden="true" role="tabpanel">
           <div class="tab-strip effect-island" role="group" aria-label="Выбор эффекта" data-en-label="Choose an effect">
             <span class="glass-layer" aria-hidden="true"></span>
-            <button aria-pressed="true" aria-controls="reverb-panel">
-              <svg class="icon" aria-hidden="true"><use href="#echo" /></svg>
-              <span data-en="Reverb">Реверб</span>
+            <div class="nav-window">
+              <div class="nav-track">
+                <button aria-pressed="true" aria-controls="reverb-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#echo" /></svg>
+                  <span data-en="Reverb">Реверб</span>
+                </button>
+                <button aria-pressed="false" aria-controls="bass-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#bass" /></svg>
+                  <span data-en="Bass">Бас</span>
+                </button>
+                <button aria-pressed="false" aria-controls="equalizer-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#equalizer" /></svg>
+                  <span data-en="Equalizer">Эквалайзер</span>
+                </button>
+                <button aria-pressed="false" aria-controls="atmosphere-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#layers" /></svg>
+                  <span data-en="Atmospheres">Атмосферы</span>
+                </button>
+              </div>
+            </div>
+            <button class="nav-edge nav-left" tabindex="-1" aria-label="Прокрутить влево" data-en-label="Scroll left">
+              <svg class="icon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg>
             </button>
-            <button aria-pressed="false" aria-controls="bass-panel">
-              <svg class="icon" aria-hidden="true"><use href="#bass" /></svg>
-              <span data-en="Bass">Басс</span>
-            </button>
-            <button aria-pressed="false" aria-controls="equalizer-panel">
-              <svg class="icon" aria-hidden="true"><use href="#equalizer" /></svg>
-              <span data-en="Equalizer">Эквалайзер</span>
-            </button>
-            <button aria-pressed="false" aria-controls="presets-panel">
-              <svg class="icon" aria-hidden="true"><use href="#layers" /></svg>
-              <span data-en="Presets">Пресеты</span>
+            <button class="nav-edge nav-right" tabindex="-1" aria-label="Прокрутить вправо" data-en-label="Scroll right">
+              <svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
             </button>
           </div>
+          <div class="effect-surface">
           <div class="effect-panel active" id="reverb-panel">
-            <div class="reverb-banner">
+            <div class="effect-banner">
               <span class="glass-layer" aria-hidden="true"></span>
               <canvas id="reflections" aria-hidden="true"></canvas>
               <h1 id="reverb-title" data-en="Reverb">Реверберация</h1>
@@ -332,19 +347,19 @@
                 <span aria-hidden="true" data-en="On">Включено</span>
               </button>
             </div>
-            <div class="reverb-tools">
-              <div class="tab-strip reverb-mode" role="group" aria-label="Режим настройки" data-en-label="Adjustment mode">
+            <div class="effect-tools">
+              <div class="tab-strip effect-mode" role="group" aria-label="Режим настройки" data-en-label="Adjustment mode">
                 <span class="glass-layer" aria-hidden="true"></span>
                 <button aria-pressed="true" data-en="Simple">Просто</button>
                 <button id="reverb-detailed" aria-pressed="false" data-en="Advanced">Детально</button>
               </div>
-              <button id="reverb-default" aria-describedby="reverb-help">
+              <button class="effect-default" id="reverb-default" aria-describedby="defaults-help">
                 <svg class="icon" aria-hidden="true"><use href="#undo" /></svg>
                 <span data-en="Restore defaults">По умолчанию</span>
               </button>
-              <span id="reverb-help" hidden data-en="Restore the default sound without changing the switch.">Вернуть исходные значения, не меняя положение переключателя.</span>
+              <span id="defaults-help" hidden data-en="Restore the default sound without changing the switch.">Вернуть исходные значения, не меняя положение переключателя.</span>
             </div>
-            <div class="reverb-controls">
+            <div class="effect-controls">
               <div class="effect-knob">
                 <label for="reverb-amount">
                   <span data-en="Effect strength">Сила эффекта</span>
@@ -357,7 +372,7 @@
                 <span id="strength-help" hidden data-en="Adjusts intensity, decay and brightness together. At 0% you hear only the original.">Меняет интенсивность, время затухания и яркость вместе. При 0% слышен только оригинал.</span>
                 <span id="amount-help" hidden data-en="Adds reflections to the original sound. At 0% you hear only the original.">Добавляет отражения к исходному звуку. При 0% слышен только оригинал.</span>
               </div>
-              <div class="reverb-details" inert>
+              <div class="effect-details" inert>
                 <div>
                   <div class="effect-knob">
                     <label for="reverb-decay" data-en="Decay time">Время затухания</label>
@@ -379,25 +394,146 @@
               </div>
             </div>
           </div>
-          <div class="effect-panel effect-preview" id="bass-panel" inert>
-            <svg class="icon" aria-hidden="true"><use href="#bass" /></svg>
-            <h1 data-en="Bass Boost">Усиление басов</h1>
-            <p data-en="Boost low frequencies and adjust the depth of the bass.">Здесь можно будет усилить низкие частоты и настроить глубину баса.</p>
-            <span data-en="In development">В разработке</span>
+          <div class="effect-panel" id="bass-panel" inert>
+            <div class="effect-banner">
+              <span class="glass-layer" aria-hidden="true"></span>
+              <canvas id="bass-wave" aria-hidden="true"></canvas>
+              <h1 id="bass-title" data-en="Bass Boost">Усиление баса</h1>
+              <button id="bass-toggle" role="switch" aria-checked="false" aria-labelledby="bass-title">
+                <span aria-hidden="true" data-en="Off">Выключено</span>
+                <span aria-hidden="true" data-en="On">Включено</span>
+              </button>
+            </div>
+            <div class="effect-tools">
+              <div class="tab-strip effect-mode" role="group" aria-label="Режим настройки" data-en-label="Adjustment mode">
+                <span class="glass-layer" aria-hidden="true"></span>
+                <button aria-pressed="true" data-en="Simple">Просто</button>
+                <button id="bass-detailed" aria-pressed="false" data-en="Advanced">Детально</button>
+              </div>
+              <button class="effect-default" id="bass-default" aria-describedby="defaults-help">
+                <svg class="icon" aria-hidden="true"><use href="#undo" /></svg>
+                <span data-en="Restore defaults">По умолчанию</span>
+              </button>
+            </div>
+            <div class="effect-controls">
+              <div class="effect-knob">
+                <label for="bass-gain"><span data-en="Bass strength">Сила баса</span><span data-en="Gain">Усиление</span></label>
+                <output for="bass-gain"></output>
+                <div class="painted-slider">
+                  <input id="bass-gain" type="range" min="0" max="180" value="60" aria-describedby="gain-help" />
+                </div>
+                <span id="gain-help" hidden data-en="Boost low frequencies with automatic peak protection. At 0 dB the sound is unchanged.">Усиление низких частот с автоматической защитой от перегрузки. При 0 дБ звук не меняется.</span>
+              </div>
+              <div class="effect-details" inert>
+                <div>
+                  <div class="effect-knob">
+                    <label for="bass-frequency" data-en="Center frequency">Центральная частота</label>
+                    <output for="bass-frequency"></output>
+                    <div class="painted-slider">
+                      <input id="bass-frequency" type="range" min="40" max="160" value="60" aria-describedby="frequency-help" />
+                    </div>
+                    <span id="frequency-help" hidden data-en="Lower: deeper bass.&#10;Higher: more kick drum punch.">Ниже — больше глубокого баса.&#10;Выше — отчётливее удар бас-барабана.</span>
+                  </div>
+                  <div class="effect-knob">
+                    <label for="bass-width" data-en="Boost range">Диапазон усиления</label>
+                    <output for="bass-width"></output>
+                    <div class="painted-slider">
+                      <input id="bass-width" type="range" min="5" max="40" value="24" aria-describedby="width-help" />
+                    </div>
+                    <span id="width-help" hidden data-en="The boost is strongest at the center.&#10;At the edges it drops to half the dB gain.">В центре усиление максимальное.&#10;На границах — вдвое меньше в дБ.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="effect-panel effect-preview" id="equalizer-panel" inert>
-            <svg class="icon" aria-hidden="true"><use href="#equalizer" /></svg>
-            <h1 data-en="Equalizer">Эквалайзер</h1>
-            <p data-en="Shape the sound with ten frequency bands, from bass to treble.">Здесь можно будет настроить десять полос частот — от баса до высоких.</p>
-            <span data-en="In development">В разработке</span>
+          <div class="effect-panel" id="equalizer-panel" inert>
+            <div class="effect-banner">
+              <span class="glass-layer" aria-hidden="true"></span>
+              <svg id="eq-curve" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
+                <path class="eq-line" />
+              </svg>
+              <h1 id="equalizer-title" data-en="Equalizer">Эквалайзер</h1>
+              <button id="equalizer-toggle" role="switch" aria-checked="false" aria-labelledby="equalizer-title">
+                <span aria-hidden="true" data-en="Off">Выключено</span>
+                <span aria-hidden="true" data-en="On">Включено</span>
+              </button>
+            </div>
+            <div class="effect-tools">
+              <span data-en="Gain · ±12 dB">Усиление · ±12 дБ</span>
+              <button class="effect-default" id="equalizer-default" aria-describedby="eq-defaults-help">
+                <svg class="icon" aria-hidden="true"><use href="#undo" /></svg>
+                <span data-en="Reset all bands">Сбросить все полосы</span>
+              </button>
+              <span id="eq-defaults-help" hidden data-en="Set all ten bands to 0 dB.">Вернуть все десять полос к 0 дБ.</span>
+            </div>
+            <div class="effect-details">
+              <div>
+                <div id="eq-bands"></div>
+                <span id="eq-help" hidden data-en="Scroll to adjust by 0.5 dB.&#10;Right-click to reset this band.">Колесо мыши — шаг 0,5 дБ.&#10;ПКМ — сбросить эту полосу.</span>
+              </div>
+            </div>
           </div>
-          <div class="effect-panel effect-preview" id="presets-panel" inert>
-            <svg class="icon" aria-hidden="true"><use href="#layers" /></svg>
-            <h1 data-en="Presets">Пресеты</h1>
-            <p data-en="Choose a preset or save your own mix of speed and effects.">Здесь можно будет выбрать готовый пресет или сохранить свои настройки скорости и эффектов.</p>
-            <span data-en="In development">В разработке</span>
+          <div class="effect-panel" id="atmosphere-panel" inert>
+            <div class="effect-banner">
+              <span class="glass-layer" aria-hidden="true"></span>
+              <button id="atmosphere-toggle" role="switch" aria-checked="false" aria-label="Атмосферы" data-en-label="Atmospheres">
+                <span aria-hidden="true" data-en="Off">Выключено</span>
+                <span aria-hidden="true" data-en="On">Включено</span>
+              </button>
+              <div id="scene-tabs" class="tab-strip" role="group" aria-label="Атмосферы" data-en-label="Atmospheres">
+                <span class="glass-layer" aria-hidden="true"></span>
+                <button aria-pressed="true" aria-controls="scene-gallery" data-en="Scenes">Сцены</button>
+                <button aria-pressed="false" aria-controls="scene-map" data-en="Map">Карта</button>
+                <button aria-pressed="false" aria-controls="scene-library" data-en="Presets">Пресеты</button>
+              </div>
+            </div>
+            <div class="scene-body">
+              <div id="scene-gallery"></div>
+              <div id="scene-map" inert>
+                <span data-en="Space">Пространство</span>
+                <span data-en="Warmth">Тепло</span>
+                <span data-en="Brightness">Яркость</span>
+                <span data-en="Intimacy">Близость</span>
+                <div class="map-colors" aria-hidden="true"></div>
+                <button id="scene-pad" aria-describedby="pad-help">
+                  <span class="star-bounds" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M12 0C14 9 15 10 24 12C15 14 14 15 12 24C10 15 9 14 0 12C9 10 10 9 12 0Z"/>
+                    </svg>
+                  </span>
+                </button>
+                <span id="pad-help" hidden data-en="Drag anywhere on the map or use the arrow keys.&#10;Double-click to center.">Тяните из любой точки карты или используйте стрелки.&#10;Двойной щелчок — вернуть в центр.</span>
+              </div>
+              <div class="scene-mixer">
+                <button id="scene-first" aria-pressed="true" aria-describedby="slot-help"></button>
+                <div class="painted-slider">
+                  <input id="scene-blend" type="range" min="0" max="100" value="0" aria-label="Смешивание сцен" data-en-label="Scene blend" />
+                </div>
+                <button id="scene-second" aria-pressed="false" aria-describedby="slot-help"></button>
+                <span id="slot-help" hidden data-en="Click here, then pick a scene above.&#10;Use the slider to blend both scenes.">Нажмите здесь и выберите сцену выше.&#10;Ползунок смешивает обе сцены.</span>
+              </div>
+              <div class="scene-depth">
+                <label for="scene-depth" data-en="Depth">Глубина</label>
+                <div class="painted-slider">
+                  <input id="scene-depth" type="range" min="0" max="100" value="75" aria-describedby="depth-help" />
+                </div>
+                <output for="scene-depth"></output>
+                <span id="depth-help" hidden data-en="At 0%, only your other effects are audible.">При 0% слышны только остальные эффекты.</span>
+              </div>
+              <div id="scene-library" inert>
+                <form id="sound-save">
+                  <input id="sound-name" maxlength="48" autocomplete="off" aria-label="Название пресета" data-en-label="Preset name" />
+                  <button class="action primary" data-en="Save">Сохранить</button>
+                </form>
+                <div id="sound-list"></div>
+                <span id="sound-update-help" hidden data-en="Overwrite this preset with the current effect settings.">Записать текущие настройки эффектов в этот пресет.</span>
+                <span id="sound-info" role="status"></span>
+              </div>
+            </div>
+          </div>
           </div>
           <span id="effect-status"></span>
+          <button id="resume-effects" hidden data-en="Effects bypassed · Enable">Эффекты отключены · Включить</button>
         </section>
         <section class="view config" id="config" aria-hidden="true" role="tabpanel">
           <div class="config-heading">
@@ -538,13 +674,13 @@
                 <div class="update-info">
                   <span id="app-version"></span>
                   <span id="update-status" class="muted" role="status"></span>
+                  <p class="muted" id="update-note" hidden></p>
                 </div>
                 <div class="update-actions">
                   <button class="action" id="check-update" aria-label="Проверить обновления" data-en-label="Check for updates" data-en="Check">Проверить</button>
                   <button class="action" id="open-release" data-en="Download manually">Скачать вручную</button>
                   <button class="action primary" id="install-update" hidden data-en="Update and restart">Обновить и перезапустить</button>
                 </div>
-                <p class="muted" id="update-note" hidden></p>
               </div>
             </section>
             <footer class="credits">
@@ -595,6 +731,9 @@
     </template>
     <script src="player.js"></script>
     <script src="reflections.js"></script>
+    <script src="bass.js"></script>
+    <script src="equalizer.js"></script>
+    <script src="atmospheres.js"></script>
     <script src="effects.js"></script>
     <script src="marble.js"></script>
     <script src="desktop.js"></script>

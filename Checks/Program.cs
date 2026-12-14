@@ -55,7 +55,10 @@ switch (args.FirstOrDefault())
         CheckAutoReset();
         CheckReset();
         CheckReverb();
-        CheckReverbQueue();
+        CheckBass();
+        CheckEqualizer();
+        CheckAtmospheres();
+        CheckEffectsQueue();
         await CheckRapidSeeksAsync();
         CheckDiscontinuities();
         CheckSeekCapture();
@@ -127,7 +130,293 @@ static void CheckReverb()
     Console.WriteLine($"Reverb: stereo impulse, decay, brightness, full-scale input and silence OK; peak {peak:F4}.");
 }
 
-static void CheckReverbQueue()
+static void CheckBass()
+{
+    static (double Gain, float Meter) Measure(BassSettings settings, int frequency)
+    {
+        var bass = new StereoTone();
+        bass.Configure(settings, new());
+        double input = 0, output = 0;
+        for (int i = 0; i < Rate; i++)
+        {
+            float sample = (float)(0.1 * Math.Sin(Math.Tau * frequency * i / Rate));
+            float left = sample, right = 0;
+            bass.Process(ref left, ref right);
+            Require(right == 0, "Bass leaked between channels.");
+            if (i < Rate / 2) continue;
+            input += sample * sample;
+            output += left * left;
+        }
+        return (10 * Math.Log10(output / input), bass.BassPeak);
+    }
+
+    BassSettings narrow = new(true, 90, 80, 5);
+    var center = Measure(narrow, 80);
+    var high = Measure(narrow, 2000);
+    Require(Math.Abs(center.Gain - 9) < 0.02 && high.Gain < 0.01 && center.Meter > 20 * high.Meter,
+        "Bass gain, frequency selectivity or meter incorrect.");
+    Require(Measure(narrow with { WidthTenths = 30 }, 160).Gain > Measure(narrow, 160).Gain + 4 &&
+        Measure(narrow with { Frequency = 160 }, 160).Gain > 8.98, "Bass width or frequency ignored.");
+
+    BassSettings sub = new(true, 180, 60, 20);
+    var low = Measure(sub, 40);
+    var mid = Measure(sub, 60);
+    var upper = Measure(sub, 80);
+    Require(Math.Abs(low.Gain - 12.79) < 0.02 && Math.Abs(mid.Gain - 18) < 0.02 &&
+        Math.Abs(upper.Gain - 14.66) < 0.02 && Measure(sub, 2000).Gain < 0.1,
+        "Insufficient deep bass or excessive midrange boost.");
+    Console.WriteLine($"Bass 60 Hz, 30–120 Hz range: +{low.Gain:F2} / +{mid.Gain:F2} / +{upper.Gain:F2} dB at 40/60/80 Hz.");
+    var bass = new StereoTone();
+    bass.Configure(sub, new());
+    float peak = 0;
+    for (int i = 0; i < Rate * 3; i++)
+    {
+        float left = i < Rate ? (float)Math.Sin(Math.Tau * 80 * i / Rate) : 0;
+        float right = -0.5f * left;
+        bass.Process(ref left, ref right);
+        peak = Math.Max(peak, Math.Abs(left));
+        Require(peak <= 1, "Bass overloaded.");
+        Require(Math.Abs(right + 0.5f * left) < 1e-7f, "Bass shifted stereo balance.");
+        if (i > 2 * Rate) Require(left == 0, "Bass continued after silence.");
+    }
+    Console.WriteLine($"Bass: 80 Hz +{center.Gain:F2} dB, 2 kHz +{high.Gain:F4} dB, linked full-scale peak {peak:F4}.");
+}
+
+static void CheckEqualizer()
+{
+    var tone = new StereoTone();
+    var eq = new EqualizerSettings { Enabled = true };
+    Require(!new EqualizerSettings { HalfDb = [10] }.IsValid() && eq.IsValid(), "Incorrect EQ band validation.");
+    tone.Configure(new(), eq);
+    Require(!tone.Active, "Flat EQ must bypass processing.");
+    for (int band = 0; band < eq.HalfDb.Length; band++)
+    {
+        int frequency = EqualizerSettings.Frequencies[band];
+        foreach (int value in new[] { -24, 13, 24 })
+        {
+            eq.HalfDb[band] = value;
+            tone.Configure(new(), eq);
+            double input = 0, output = 0;
+            for (int i = 0; i < Rate; i++)
+            {
+                float sample = (float)(0.05 * Math.Sin(Math.Tau * frequency * i / Rate));
+                float left = sample, right = 0;
+                tone.Process(ref left, ref right);
+                Require(right == 0, "EQ leaked between channels.");
+                if (i < Rate / 2) continue;
+                input += sample * sample;
+                output += left * left;
+            }
+            Require(Math.Abs(10 * Math.Log10(output / input) - value * 0.5) < 0.02, "Wrong EQ gain at " + frequency);
+        }
+        eq.HalfDb[band] = 0;
+    }
+
+    tone.Clear(); // Remove the previous left-only tone before testing stereo symmetry.
+    Array.Fill(eq.HalfDb, 24);
+    tone.Configure(new(true, 180, 60, 40), eq);
+    float peak = 0;
+    for (int i = 0; i < Rate; i++)
+    {
+        float left = (float)Math.Sin(Math.Tau * 60 * i / Rate), right = -left;
+        tone.Process(ref left, ref right);
+        peak = Math.Max(peak, Math.Abs(left));
+        Require(peak <= 1 && right == -left, "Combined bass and EQ overload or stereo imbalance.");
+    }
+    tone.Clear();
+    float a = 0, b = 0;
+    tone.Process(ref a, ref b);
+    Require(a == 0 && b == 0, "Delayed EQ samples after clear.");
+    Console.WriteLine($"Equalizer: all 10 bands at -12, +6.5 and +12 dB, flat bypass, bass + EQ peak {peak:F4}.");
+}
+
+static void CheckAtmospheres()
+{
+    static double Response(AtmosphereSettings profile, int frequency)
+    {
+        var tone = new StereoTone();
+        tone.Configure(new(), new(), scene: profile);
+        double energy = 0;
+        for (int i = 0; i < Rate; ++i)
+        {
+            float left = 0.1f * MathF.Sin(MathF.Tau * frequency * i / Rate), right = left;
+            tone.Process(ref left, ref right);
+            if (i >= Rate / 2) energy += left * left;
+        }
+        return Math.Sqrt(energy / (Rate / 2));
+    }
+
+    var profile = new AtmosphereSettings(true, 0, 3, 0, 100);
+    double open = Response(profile, 6000);
+    double half = Response(profile with { Blend = 50 }, 6000);
+    double closed = Response(profile with { Blend = 100 }, 6000);
+    Require(open > half && half > closed && closed < open * 0.2, "Room blend did not attenuate high frequencies.");
+    Require(Response(profile with { First = 3 }, 6000) == closed, "A/B endpoints differ.");
+    Require(Response(profile with { Color = -100 }, 6000) < Response(profile with { Color = 100 }, 6000),
+        "Map brightness is reversed.");
+    double nightBass = Response(profile with { Depth = 75 }, 60) / Response(profile with { Depth = 0 }, 60);
+    Require(nightBass > 1.75, "Midnight Drive has no low end.");
+    // At the normal listening depth the water should move in stereo even for
+    // mono sources, while sound through a wall stays narrow and stationary.
+    static double SideLevel(int scene)
+    {
+        var tone = new StereoTone();
+        tone.Configure(new(), new(), scene: new(true, scene));
+        double energy = 0;
+        for (int i = 0; i < Rate; ++i)
+        {
+            float left = .2f * MathF.Sin(MathF.Tau * 670 * i / Rate), right = left;
+            tone.Process(ref left, ref right);
+            energy += (left - right) * (left - right);
+        }
+        return Math.Sqrt(energy / Rate);
+    }
+    double water = SideLevel(1), wall = SideLevel(3);
+    Require(water > .01 && water > wall * 3, "Water lacks stereo movement relative to Next Room.");
+    double night = SideLevel(0);
+    Require(night > .015, "Midnight Drive reflections are missing.");
+    Console.WriteLine($"Midnight Drive at 75%: 60 Hz +{20 * Math.Log10(nightBass):F2} dB, side RMS {night:F4}.");
+    CheckDreamscape();
+    CheckMemoryEcho();
+    CheckTapeWear();
+    var tape = new StereoTone();
+    tape.Configure(new(), new(), scene: profile with { First = 4 });
+    int last = 0;
+    bool negative = false;
+    double shortest = Rate, longest = 0;
+    for (int i = 0; i < 4 * Rate; ++i)
+    {
+        float left = i < 2 * Rate ? .18f * MathF.Sin(MathF.Tau * 240 * i / Rate) : 0, right = left;
+        tape.Process(ref left, ref right);
+        // Hiss can cross zero more than once. Arm the period counter only
+        // after a genuine negative half-cycle of the carrier.
+        if (i > Rate / 4 && left < -.04f) negative = true;
+        if (i < 2 * Rate && left >= 0 && negative)
+        {
+            negative = false;
+            if (last > 0)
+            {
+                shortest = Math.Min(shortest, i - last);
+                longest = Math.Max(longest, i - last);
+            }
+            last = i;
+        }
+        if (i > Rate * 3) Require(Math.Abs(left) + Math.Abs(right) < 1e-6f, "Cassette hiss during silence.");
+    }
+    Require(shortest is > 194 and < 200 && longest is > 200 and < 206, "Cassette wow outside range.");
+    Require(Response(profile with { First = 4 }, 6000) > Response(profile with { Depth = 0 }, 6000) * .85,
+        "Cassette lost too much treble.");
+    Console.WriteLine($"Water/wall side RMS: {water:F4}/{wall:F4}; cassette period {shortest}-{longest} samples.");
+    float peak = 0;
+    for (int scene = 0; scene < 8; scene++)
+    {
+        var tone = new StereoTone();
+        tone.Configure(new(true, 180), new(), scene: profile with { First = scene, Space = 100 });
+        for (int i = 0; i < Rate; ++i)
+        {
+            float left = MathF.Sin(MathF.Tau * 60 * i / Rate), right = 0;
+            tone.Process(ref left, ref right);
+            peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
+        }
+        tone.Clear();
+        for (int i = 0; i < Rate; ++i)
+        {
+            float left = 0, right = 0;
+            tone.Process(ref left, ref right);
+            Require(left == 0 && right == 0, "Atmosphere history survived reset.");
+        }
+    }
+    Require(peak is > 0.95f and <= 1, "Atmosphere overload.");
+    Console.WriteLine($"Atmospheres: 8 scenes, linked peak {peak:F4}, 6 kHz A/mid/B RMS {open:F4}/{half:F4}/{closed:F4}.");
+}
+
+static void CheckDreamscape()
+{
+    // Measure both pitches in short windows so the moving stereo tail
+    // doesn't cancel out over the whole observation.
+    static (double Direct, double Octave, double Attack) Analyze(AtmosphereSettings settings)
+    {
+        var tone = new StereoTone();
+        tone.Configure(new(), new(), scene: settings);
+        const int window = Rate / 20;
+        double direct = 0, octave = 0, attack = 0;
+        for (int block = 0; block < 60; ++block)
+        {
+            double x = 0, y = 0, u = 0, v = 0;
+            for (int i = 0; i < window; ++i)
+            {
+                double phase = Math.Tau * 440 * i / Rate;
+                float l = block < 4 ? 0 : (float)(.1 * Math.Sin(phase)), r = l;
+                tone.Process(ref l, ref r);
+                x += l * Math.Sin(phase);
+                y += l * Math.Cos(phase);
+                u += l * Math.Sin(2 * phase);
+                v += l * Math.Cos(2 * phase);
+            }
+            if (block == 4) attack = Math.Sqrt(u * u + v * v) * 2 / window;
+            if (block < 40) continue;
+            direct += x * x + y * y;
+            octave += u * u + v * v;
+        }
+        return (Math.Sqrt(direct / 20) * 2 / window, Math.Sqrt(octave / 20) * 2 / window, attack);
+    }
+
+    var dream = Analyze(new(true, 5));
+    var water = Analyze(new(true, 1));
+    var blend = Analyze(new(true, 1, 5, 50));
+    Console.WriteLine($"Dreamscape: 440 Hz {dream.Direct:F4}, 880 Hz {dream.Octave:F4} (attack {dream.Attack:F4}, 50% {blend.Octave:F4}, water {water.Octave:F4}).");
+    Require(dream.Direct > .05 && dream.Octave > .005 && dream.Octave < dream.Direct && dream.Attack < .001,
+        "Dreamscape should retain the original melody and add a delayed octave.");
+    Require(water.Octave < .001 && blend.Octave > water.Octave && blend.Octave < dream.Octave,
+        "The octave should follow the Dreamscape share in the scene mix.");
+}
+
+static void CheckMemoryEcho()
+{
+    var tone = new StereoTone();
+    tone.Configure(new(), new(), scene: new(true, 7));
+    var peaks = new float[4];
+    for (int i = -Rate / 5; i < Rate * 4 / 5; ++i)
+    {
+        float left = i == 0 ? .5f : 0, right = left;
+        tone.Process(ref left, ref right);
+        if (i < 0) continue;
+        int window = i / (Rate / 5);
+        float sample = window % 2 == 0 ? right : left;
+        peaks[window] = Math.Max(peaks[window], Math.Abs(sample));
+    }
+    Require(peaks[0] > .32f && peaks[1] > peaks[2] && peaks[2] > peaks[3] && peaks[3] > .008f,
+        "Distant Memory lost its clear attack or fading stereo repeats.");
+    Console.WriteLine($"Memory: impulse {peaks[0]:F3}, returns {peaks[1]:F3}, {peaks[2]:F3}, {peaks[3]:F3}.");
+}
+
+static void CheckTapeWear()
+{
+    var tone = new StereoTone();
+    tone.Configure(new(), new(), scene: new(true, 4, Depth: 100));
+    // Measure short treble dips across many windows, independent of random
+    // patch position. Even the most worn part must not cut out completely.
+    const int window = Rate / 200;
+    double quietest = double.MaxValue, loudest = 0;
+    for (int block = 0; block < 500; ++block)
+    {
+        double energy = 0;
+        for (int i = 0; i < window; ++i)
+        {
+            float left = .18f * MathF.Sin(MathF.Tau * 4000 * i / Rate), right = left;
+            tone.Process(ref left, ref right);
+            energy += left * left;
+        }
+        if (block < 40) continue;
+        quietest = Math.Min(quietest, energy);
+        loudest = Math.Max(loudest, energy);
+    }
+    double variation = 10 * Math.Log10(quietest / loudest);
+    Require(variation is > -10 and < -1, "Missing or excessive tape wear.");
+    Console.WriteLine($"Cassette: brief treble dip {variation:F2} dB.");
+}
+
+static void CheckEffectsQueue()
 {
     var dry = new VarispeedQueue();
     var wet = new VarispeedQueue();
@@ -137,14 +426,21 @@ static void CheckReverbQueue()
     var reference = new float[input.Length];
     var output = new float[input.Length];
     float previous = 0, maxStep = 0;
+    var eq = new EqualizerSettings { Enabled = true, HalfDb = [0, 7, 0, 12, 0, 0, 0, -6, 0, 0] };
     for (int block = 0; block < 400; block++)
     {
-        if (block == 100) wet.ConfigureReverb(new(true, 100, 60, 100));
+        if (block == 100) wet.ConfigureEffects(new(new(true, 100, 60, 100), new(), false, new()));
+        if (block == 120) wet.ConfigureEffects(new(new(), new(true), false, new()));
+        if (block == 135) wet.ConfigureEffects(new(new(), new(), false, eq));
         if (block is >= 150 and < 230)
-            wet.ConfigureReverb(block % 2 == 0 ? new(true, 5, 4, 0) : new(true, 100, 60, 100));
-        if (block == 240) wet.ConfigureReverb(new());
-        if (block == 260) wet.ConfigureReverb(new(true, 0));
-        if (block == 300) wet.ConfigureReverb(new(true));
+            wet.ConfigureEffects(block % 2 == 0 ? new(new(true, 5, 4, 0), new(true, 1, 40, 5), false, eq)
+                : new(new(true, 100, 60, 100), new(true, 180, 160, 40), false, new()));
+        if (block is >= 230 and < 240)
+            wet.ConfigureEffects(new(new(), new(), false, new()) { Atmosphere = new(true, block % 8, 4, block % 2 * 100) });
+        if (block == 240) wet.ConfigureEffects(new(new(true), new(true), true, eq) { Atmosphere = new(true) });
+        if (block == 260) wet.ConfigureEffects(new(new(true, 0), new(true, 0), false, new() { Enabled = true })
+            { Atmosphere = new(true, Depth: 0) });
+        if (block == 300) wet.ConfigureEffects(new(new(true), new(true), false, eq) { Atmosphere = new(true, 4, 5, 65) });
         FillTone(input, block * BlockFrames, 220);
         dry.Append(input);
         wet.Append(input);
@@ -153,16 +449,17 @@ static void CheckReverbQueue()
         Require(dry.Status == wet.Status, "Effects moved the FIFO or changed the playback rate.");
         bool identical = MemoryMarshal.AsBytes(output.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(reference.AsSpan()));
         if (block < 100 || block is >= 245 and < 300) Require(identical, "Bypass changed dry samples.");
-        if (block is 110 or 310) Require(!identical, "Effect did not reach queued audio immediately.");
+        if (block is 110 or 130 or 145 or 239 or 310) Require(!identical, "Effect did not reach queued audio immediately.");
         for (int i = 0; i < output.Length; i += 2)
         {
             maxStep = Math.Max(maxStep, Math.Abs(output[i] - previous));
             previous = output[i];
         }
     }
-    Require(maxStep < 0.05f && wet.Status.Seconds > 0.6, "Abrupt step while automating reverb.");
+    Require(maxStep < 0.05f && wet.Status.Seconds > 0.6, "Abrupt step while automating effects.");
+    Require(wet.EffectPeaks is (> 0, > 0), "Missing effect signal after bypass.");
     wet.Reset(fadeOut: true);
-    Require(wet.ReverbPeak == 0, "Old reflections remained on the meter after seeking.");
+    Require(wet.EffectPeaks == default, "Effect meters did not clear on seek.");
     wet.Render(output);
     Require(Math.Abs(output[0] - previous) < 0.05f, "Seek cut the reverb abruptly.");
     wet.Reset(fadeOut: true);
@@ -173,7 +470,7 @@ static void CheckReverbQueue()
         wet.Render(output);
         if (block >= 2) Require(output.All(sample => sample == 0), "Old reflections after a seek.");
     }
-    Console.WriteLine($"Reverb at 0.85x: bit-exact bypass, FIFO intact, peak sample step {maxStep:F5}, seek tail cleared.");
+    Console.WriteLine($"Reverb + bass at 0.85x: bit-exact bypass, FIFO intact, peak sample step {maxStep:F5}, seek tail cleared.");
 }
 
 static void CheckUpdates()

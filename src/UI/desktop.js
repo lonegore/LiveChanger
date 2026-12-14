@@ -378,8 +378,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (hintTarget === start && $('#start-help').textContent !== help) hideHint();
     text($('#start-help'), help);
     $('#reset').disabled = !audio.canReset;
-    text($('#delay'), `${audio.delay == null ? '0' : audio.delay.toFixed(1)} ${bilingual('с', 's')}`);
-    text($('#queue'), `${audio.queue ?? 0}%`);
+    const delay = `${audio.delay == null ? '0' : audio.delay.toFixed(1)} ${bilingual('с', 's')}`;
+    for (const label of bufferDelays) text(label, delay);
+    for (const label of bufferFills) text(label, `${audio.queue ?? 0}%`);
     text($('#effect-status'), audio.capturing
       ? audio.paused ? bilingual('Пауза', 'Paused') : bilingual('Захват включён', 'Capture active')
       : bilingual('Запустите захват на вкладке «Плеер».', 'Start capture on the Player tab.'));
@@ -415,6 +416,24 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     );
     play.disabled = !media.canPlay;
     seek.disabled = !media.canSeek;
+    const seekHint = seek.parentElement;
+    const reason = media.seekBlocked;
+    const message = reason === 'queued'
+      ? bilingual('В буфере ещё звучит предыдущий трек.\nПеремотка вернётся в начале нового.',
+          'You still hear the previous track.\nSeeking resumes when the next one starts.')
+      : reason === 'unsupported'
+        ? bilingual('Плеер не поддерживает перемотку этого трека.', 'The player does not support seeking in this track.')
+        : reason === 'duration'
+          ? bilingual('Плеер ещё не сообщил длительность трека.', 'The player has not reported the track length yet.')
+          : reason === 'waiting' || (reason === 'empty' && media.linked)
+            ? bilingual('Ожидаем данные от плеера.', 'Waiting for playback information.')
+            : reason === 'empty' ? bilingual('Сначала выберите плеер.', 'Select a player first.') : '';
+    if ((seekHint.dataset.hint || '') !== message) {
+      if (hintTarget === seekHint) hideHint();
+      if (message) seekHint.dataset.hint = message;
+      else delete seekHint.dataset.hint;
+      seek.ariaDescription = message;
+    }
     $('[data-skip="-1"]').disabled = !media.canPrevious;
     $('[data-skip="1"]').disabled = !media.canNext;
     $('#shuffle-button').disabled = !media.canShuffle;
@@ -485,7 +504,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   showRate();
   seek.disabled = volume.disabled = true;
   artImage.src = 'cover-empty.svg';
-  for (const panel of $$('.tab-strip, .audio, .reverb-banner')) {
+  for (const panel of $$('.tab-strip, .audio, .effect-banner')) {
     const surface = startMarble(panel);
     if (surface) marbles.push(surface);
   }
@@ -509,6 +528,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       expanded: !player.classList.contains('compact'),
       speedPresets: presets.map((button) => Number(button.value)),
       detailedReverb: $('#reverb-detailed').getAttribute('aria-pressed') === 'true',
+      detailedBass: $('#bass-detailed').getAttribute('aria-pressed') === 'true',
     });
   };
   language.addEventListener('change', saveAppearance);
@@ -526,6 +546,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#accent-row').hidden = !custom;
     text($('#accent-hex'), accent.value.toUpperCase());
     app.style.setProperty('--tone', `rgb(${tint.join(' ')})`);
+    for (const animation of app.getAnimations()) {
+      if (animation.transitionProperty === '--tone') syncTransition(animation);
+    }
     marbles.forEach((surface) => surface.tint(tint));
   }
   theme.onchange = () => {
@@ -567,6 +590,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       return;
     }
     glow.append(canvas);
+    for (const animation of canvas.getAnimations()) {
+      if (animation.animationName === 'color-flow') syncTransition(animation);
+    }
     // A rapid second skip should continue from the visible blend, not a flat tint.
     const finish = () => {
       while (canvas.previousElementSibling) canvas.previousElementSibling.remove();
@@ -636,13 +662,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       old.before(aligned);
       // Fade the last, nearly aligned pixels too: a skip may have already
       // replaced the image underneath by the time this animation finishes.
-      aligned.animate([
+      syncTransition(aligned.animate([
         { transform: `translate(${-x}%, ${-y}%)`, opacity: 1 },
         { offset: 0.8, opacity: 1 },
         { transform: zero, opacity: 0 },
-      ], timing);
+      ], timing));
     }
     const fade = old.animate([from, to], timing);
+    syncTransition(fade);
     fade.onfinish = fade.oncancel = () => {
       old.remove();
       aligned?.remove();
@@ -731,6 +758,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     } else if (data.type === 'state') {
       state = data;
       reflections.meter(data.audio.reverbPeak);
+      bassWave.meter(data.audio.bassPeak);
       playing = data.media.playing;
       setPosition(data.media);
       const identity = JSON.stringify([data.audio.byProcess, data.audio.source, data.devices.session]);

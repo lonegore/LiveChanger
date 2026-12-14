@@ -131,7 +131,7 @@ button {
     color 0.18s,
     box-shadow 0.18s;
 }
-button:active:not(.cover, .presets button, .speed-readout button, .effects button, nav button) {
+button:active:not(.cover, .meters button, .speed-readout button, .effects button, nav button) {
   scale: 0.95;
 }
 button:focus-visible,
@@ -194,7 +194,7 @@ nav.tab-strip {
 .nav-window[data-sliding] .nav-track {
   transition: translate 0.32s var(--ease);
 }
-nav .nav-edge {
+.tab-strip .nav-edge {
   position: absolute;
   inset-block: var(--inset);
   width: 26px;
@@ -203,13 +203,13 @@ nav .nav-edge {
   opacity: 0;
   transition: opacity 0.18s, color 0.18s, visibility 0.18s;
 }
-#nav-left {
+.nav-left {
   left: 0;
 }
-#nav-right {
+.nav-right {
   right: 0;
 }
-nav .nav-edge[data-show] {
+.nav-edge[data-show] {
   visibility: visible;
   pointer-events: auto;
   opacity: 1;
@@ -297,7 +297,7 @@ nav .nav-edge[data-show] {
     opacity: 0;
   }
 }
-.tab-strip:not(nav)::before,
+.tab-strip:not(:has(> .nav-window))::before,
 .nav-track::before {
   position: absolute;
   content: '';
@@ -577,6 +577,7 @@ h1 {
   font-weight: 650;
 }
 .transport {
+  position: relative;
   grid-area: 3/1/4/-1;
   display: flex;
   align-items: center;
@@ -668,9 +669,13 @@ h1 {
   margin-top: calc(var(--expanded-height-room) * 0.127);
 }
 .volume-dock {
-  display: none;
-  position: relative;
+  /* Travel with the transport without offsetting its five centered buttons. */
+  position: absolute;
+  left: calc(100% + var(--transport-gap, 10px));
   z-index: 2;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .32s ease-in-out, visibility 0s .32s;
 }
 .volume-popup {
   position: absolute;
@@ -735,7 +740,11 @@ h1 {
   margin-top: 3px;
 }
 .player.compact .volume-dock {
-  display: block;
+  position: relative;
+  left: auto;
+  opacity: 1;
+  visibility: inherit;
+  transition: opacity .32s ease-in-out, visibility 0s;
 }
 .player.compact .track {
   grid-area: 1/2;
@@ -751,7 +760,7 @@ h1 {
   border-radius: calc(16px + var(--room, 0px) * 0.005);
   padding: 9px calc(16px + var(--room, 0px) * 0.008);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 25px 36px;
+  grid-template-rows: 25px auto;
   gap: 2px;
   align-items: center;
 }
@@ -775,11 +784,17 @@ output {
   font-variant-numeric: tabular-nums;
 }
 .meters {
-  --meter-gap: clamp(8px, 10cqw - 59px, 16px);
+  --button-gap: clamp(4px, 2cqw - 5.4px, 9px);
+  /* Always keep a single row. Reserve both buffer lines even as the numbers
+     change. Only give up centering the presets when the left side needs it. */
+  --side: clamp(157px, 48cqw - 70px, 18.25em);
+  /* Borrow space from the panel gutters before two-decimal rates get tight. */
+  margin-inline: clamp(-6px, 6cqw - 35px, 0px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(var(--side), 1fr) auto minmax(max-content, 1fr);
   align-items: center;
-  gap: var(--meter-gap);
+  gap: clamp(6px, 1.2cqw, 10px);
+  min-height: 36px;
   font-size: 12px;
   line-height: 16px;
   color: var(--muted);
@@ -921,27 +936,33 @@ output {
   cursor: default;
 }
 .queue-meters {
-  position: relative;
-  justify-self: start;
   font-size: 11px;
+  line-height: 15px;
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
 }
 .queue-meters > span {
-  display: block;
-  transition: translate 0.16s ease 0.16s;
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  column-gap: .32em;
+  transition: opacity .16s ease-in-out;
 }
-.queue-meters > span + span {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 10px);
-  transition: left 0.22s var(--ease), translate 0.16s ease 0.16s;
+.buffer-line {
+  /* The outgoing line still needs to fit if the window snaps to minimum size. */
+  font-size: min(1em, 8.3cqw);
 }
-.queue-meters b {
-  display: inline-block;
+.buffer-stack {
+  /* Keep the same two 15px rows even during a jump to a maximized window. */
+  font-size: 11px;
+  flex-direction: column;
 }
-#delay {
-  /* Keep the queue in place even at 120.0 s. */
-  min-width: 4.25em;
-}
+.queue-meters[data-stacked] .buffer-line,
+.queue-meters:not([data-stacked]) .buffer-stack { opacity: 0; }
 .painted-slider {
   position: relative;
   height: 24px;
@@ -989,40 +1010,26 @@ output {
   cursor: pointer;
   touch-action: none;
 }
-.meters .action {
-  flex: none;
-  padding: 5px 8px;
-  width: max(68px, 5em);
-}
+.buffer-actions,
 .audio-actions,
 .presets {
   display: flex;
-  gap: clamp(5px, 1cqw, 9px);
+  gap: var(--button-gap);
+}
+.buffer-actions {
+  width: min(100%, var(--side));
+  align-items: center;
+  justify-content: space-between;
 }
 .audio-actions {
   justify-self: end;
-  /* Let the fading label use the gap without covering a speed preset. */
-  max-width: calc(100% + var(--meter-gap) - 3px);
-  min-width: 0;
 }
-.audio-actions .primary {
-  width: clamp(51px, 8cqw + 13px, max(68px, 5em));
-  padding-inline: 4px;
+.audio-actions button {
+  width: clamp(47px, 15cqw - 23px, 5.4em);
 }
-.audio-actions #reset {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 1 auto;
-  min-width: 0;
-  width: auto;
-  padding-inline: clamp(5px, 10cqw - 61px, 12px);
-}
-.reset-detail {
-  white-space: pre;
-  overflow: hidden;
-  max-width: 5.3em;
-  transition: max-width 0.28s var(--ease), opacity 0.14s ease 0.12s;
+#effects-master {
+  width: clamp(67px, 10cqw + 20px, 6.5em);
+  flex: none;
 }
 #tooltip {
   position: absolute;
@@ -1030,6 +1037,7 @@ output {
   width: max-content;
   max-width: 272px;
   white-space: pre-line;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   border: var(--popup-border);
   border-radius: 13px;
@@ -1049,23 +1057,34 @@ output {
   opacity: 1;
   transform: none;
 }
-.presets .action {
+.meters .action {
   --button-border: 1px;
-  width: clamp(44px, 8cqw, 4.2em);
-  padding-inline: 2px;
+  padding: 4px 2px;
   border: var(--button-border) solid #ffffff27;
   border-radius: 999px;
   background: color-mix(in srgb, var(--bright) 12%, transparent);
   transition: background-color 0.3s ease-out, border-color 0.3s ease-out, color 0.3s ease-out;
 }
-.presets .action:hover {
+.presets .action {
+  width: clamp(48px, 8cqw, 4.2em);
+}
+.meters .action:enabled:hover {
   background: color-mix(in srgb, var(--bright) 23%, transparent);
 }
-.presets .action:is(:active, [aria-pressed='true'], [data-pulse]) {
+.meters .action:is(:enabled:active, [aria-pressed='true'], [data-pulse]) {
   background: color-mix(in srgb, var(--bright) 32%, transparent);
   border-color: #ffffff59;
   color: var(--bright);
   transition-duration: 0.12s;
+}
+.meters .action:is(.primary, #effects-master[aria-pressed='true']) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  text-shadow: none;
+}
+.meters .action:is(.primary, #effects-master[aria-pressed='true']):enabled:hover {
+  background: var(--bright);
 }
 #preset-editor {
   position: absolute;
@@ -1129,22 +1148,6 @@ output {
 #preset-value[aria-invalid='true'] + span {
   color: #ffa9aa;
 }
-@container (max-width:640px) {
-  .queue-meters > span {
-    translate: 0 -50%;
-    transition-delay: 0s;
-  }
-  .queue-meters > span + span {
-    left: 0;
-    translate: 0 50%;
-    transition: left 0.24s var(--ease) 0.12s, translate 0.16s ease;
-  }
-  :lang(ru) .reset-detail {
-    max-width: 0;
-    opacity: 0;
-    transition: max-width 0.26s var(--ease) 0.08s, opacity 0.12s ease;
-  }
-}
 .action {
   background: color-mix(in srgb, var(--tone) 12%, transparent);
   padding: 8px 13px;
@@ -1191,19 +1194,25 @@ output {
 #updates .field {
   display: flex;
   flex-wrap: wrap;
-  padding-block: 12px;
+  padding-block: 8px;
   row-gap: 10px;
 }
 .update-info {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex: 1 1 min-content;
+  flex-wrap: wrap;
+  gap: 4px 1.25em;
   line-height: 1.4;
+}
+.update-info span {
+  white-space: nowrap;
 }
 #updates[data-available] #update-status {
   color: var(--accent);
 }
 #update-note {
   flex-basis: 100%;
+  min-width: max-content;
   line-height: 1.45;
 }
 .update-actions {
@@ -1264,7 +1273,7 @@ output {
   letter-spacing: 0.11em;
   margin: 4px 0 7px;
 }
-.config {
+.config, #scene-library {
   --choice-in: 0.42s cubic-bezier(0.33, 0.05, 0.3, 1);
   --choice-out: 0.68s ease-out 0.05s;
 }

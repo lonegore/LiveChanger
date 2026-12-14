@@ -9,9 +9,9 @@ The milestones follow the planned development order. Version numbers are tentati
 ## 1.1.x · Sound and effects
 
 - [x] Add adjustable stereo reverb with Simple and Advanced controls (1.1.0).
-- [ ] Add an equalizer and Bass Boost.
-- [ ] Include Slowed, Speed Up, Slowed + Reverb and Nightcore presets.
-- [ ] Let listeners save their own combinations of effects.
+- [x] Add a 10-band equalizer and adjustable bass boost (1.1.1).
+- [x] Add eight scenes, scene blending and an interactive sound map (1.1.1).
+- [x] Let listeners save their own combinations of effects (1.1.1).
 
 ## 1.2.0 · Built-in audio player
 

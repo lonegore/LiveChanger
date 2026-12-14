@@ -26,6 +26,7 @@ internal sealed class VarispeedQueue : IWaveProvider
 
     private readonly object gate = new();
     private readonly StereoReverb reverb = new();
+    private readonly StereoTone tone = new();
     private readonly float[] ring = new float[CapacitySeconds * SampleRate * Channels];
     private readonly float[] tail = new float[OutgoingFrames * Channels];
     private int tailIndex = OutgoingFrames * Channels;
@@ -64,15 +65,18 @@ internal sealed class VarispeedQueue : IWaveProvider
         }
     }
 
-    public void ConfigureReverb(ReverbSettings settings)
+    public void ConfigureEffects(EffectSettings settings)
     {
         lock (gate)
-            reverb.Configure(settings);
+        {
+            reverb.Configure(settings.Bypassed ? settings.Reverb with { Enabled = false } : settings.Reverb);
+            tone.Configure(settings.Bass, settings.Equalizer, settings.Bypassed, settings.Atmosphere);
+        }
     }
 
-    public float ReverbPeak
+    public (float Reverb, float Bass) EffectPeaks
     {
-        get { lock (gate) return reverb.ReturnPeak; }
+        get { lock (gate) return (reverb.ReturnPeak, tone.BassPeak); }
     }
 
     public QueueStatus Status
@@ -232,6 +236,7 @@ internal sealed class VarispeedQueue : IWaveProvider
     private void ResetTimeline()
     {
         reverb.Clear();
+        tone.Clear();
         first = cursor = written;
         fraction = 0;
         gain = 0;
@@ -278,6 +283,7 @@ internal sealed class VarispeedQueue : IWaveProvider
                     state = QueueState.Refilling;
                     gain = 0;
                     reverb.Clear();
+                    tone.Clear();
                     output[i..].Clear();
                     break;
                 }
@@ -381,6 +387,7 @@ internal sealed class VarispeedQueue : IWaveProvider
         // Process heard time, not captured time. The same final envelope
         // fades both the direct sound and reflections on seeks and resets.
         if (reverb.Active) reverb.Process(ref left, ref right);
+        if (tone.Active) tone.Process(ref left, ref right);
         output[0] = left * gain;
         output[1] = right * gain;
         fraction += rate;

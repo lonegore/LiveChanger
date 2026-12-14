@@ -3,7 +3,20 @@ using System.Text.Json;
 namespace LiveChanger;
 
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
-    int[]? SpeedPresets = null, bool DetailedReverb = false);
+    int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false);
+
+internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
+{
+    public AtmosphereSettings Atmosphere { get; init; } = new();
+    public bool IsValid() => Reverb?.IsValid() == true && Bass?.IsValid() == true &&
+        Equalizer?.IsValid() == true && Atmosphere?.IsValid() == true;
+}
+
+internal sealed record SoundPreset(string Name, EffectSettings Effects)
+{
+    public bool IsValid() => !string.IsNullOrWhiteSpace(Name) && Name.Length <= 48 &&
+        Effects?.IsValid() == true;
+}
 
 internal sealed record AppSettings
 {
@@ -14,6 +27,11 @@ internal sealed record AppSettings
     public Appearance? Appearance { get; init; }
     public int SpeedPercent { get; init; } = 100;
     public ReverbSettings Reverb { get; init; } = new();
+    public BassSettings Bass { get; init; } = new();
+    public EqualizerSettings Equalizer { get; init; } = new();
+    public AtmosphereSettings Atmosphere { get; init; } = new();
+    public SoundPreset[] SoundPresets { get; init; } = [];
+    public bool EffectsBypassed { get; init; }
     public string? OutputId { get; init; }
     public string? CableId { get; init; }
     public bool EntireComputer { get; init; }

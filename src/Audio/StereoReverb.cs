@@ -58,12 +58,13 @@ internal sealed class StereoReverb
         foreach (var line in lines) line.Clear();
     }
 
-    public void Process(ref float left, ref float right)
+    // Also expose the wet return so a scene can color only the reflections.
+    public (float Left, float Right) Process(ref float left, ref float right)
     {
         if (targetMix == 0 && mix <= MixStep)
         {
             Clear();
-            return;
+            return default;
         }
         mix += Math.Clamp(targetMix - mix, -MixStep, MixStep);
         brightness += (targetBrightness - brightness) * Smoothing;
@@ -100,6 +101,7 @@ internal sealed class StereoReverb
 
         left = Blend(left, wetLeft);
         right = Blend(right, wetRight);
+        return (mix * wetLeft, mix * wetRight);
     }
 
     private float Blend(float dry, float wet)

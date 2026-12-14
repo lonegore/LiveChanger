@@ -93,7 +93,7 @@ function flatMarble(layer, canvas, view, card) {
 function startMarble(panel) {
   const layer = panel.querySelector('.glass-layer');
   const audio = panel.classList.contains('audio');
-  const wide = audio || panel.classList.contains('effect-island') || panel.classList.contains('reverb-banner');
+  const wide = audio || panel.classList.contains('effect-island') || panel.classList.contains('effect-banner');
   const view = panel.closest('.view');
   const card = panel.closest('.effect-panel');
   const canvas = document.createElement('canvas');

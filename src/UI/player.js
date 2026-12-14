@@ -20,7 +20,7 @@ let playing = false,
 const transitionItems = ['.art', '.track h1', '.track p', '.transport', '#elapsed', '.progress .painted-slider', '#duration'].map($);
 let coverAnimations = [];
 let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame;
-let reflections;
+let reflections, bassWave, paintEqualizer, paintAtmospheres;
 const appearance = window.savedAppearance ?? {};
 const marbles = [];
 
@@ -30,16 +30,20 @@ function makeSlider(input, onValue, onCommit) {
   input.before(rail);
   const min = Number(input.min),
     range = Number(input.max) - min;
+  const origin = min < 0 ? -min / range : 0;
   const fraction = () => (Number(input.value) - min) / range;
+  const effectControl = !!input.closest('.effects');
   let target = fraction(),
     painted = target,
+    velocity = 0,
+    tween = null,
     pointer = null,
     vertical = false;
 
   function draw() {
     const position = `${(vertical ? 1 - painted : painted) * 100}%`;
     fill.setAttribute(vertical ? 'y2' : 'x2', position);
-    fill.toggleAttribute('data-empty', painted === 0);
+    fill.toggleAttribute('data-empty', painted === origin);
     thumb.setAttribute(vertical ? 'cy' : 'cx', position);
     glow.setAttribute(vertical ? 'cy' : 'cx', position);
     if (input === speed) speedTip.style.setProperty('--position', position);
@@ -51,6 +55,7 @@ function makeSlider(input, onValue, onCommit) {
       line.setAttribute('x1', vertical ? '50%' : '0%');
       line.setAttribute('y1', vertical ? '100%' : '50%');
     }
+    if (origin) fill.setAttribute(vertical ? 'y1' : 'x1', `${(vertical ? 1 - origin : origin) * 100}%`);
     track.setAttribute('x2', vertical ? '50%' : '100%');
     track.setAttribute('y2', vertical ? '0%' : '50%');
     fill.setAttribute(vertical ? 'x2' : 'y2', '50%');
@@ -60,6 +65,8 @@ function makeSlider(input, onValue, onCommit) {
   }
 
   function move(event) {
+    tween = null;
+    velocity = 0;
     const rect = rail.getBoundingClientRect();
     const position = vertical
       ? (rect.bottom - event.clientY) / rect.height
@@ -96,8 +103,9 @@ function makeSlider(input, onValue, onCommit) {
     interactiveFrames(180);
   });
   function updateValue() {
+    tween = null;
     target = fraction();
-    interactiveFrames(180);
+    interactiveFrames(effectControl ? 320 : 180);
     onValue(Number(input.value));
     onCommit?.(Number(input.value));
   }
@@ -106,30 +114,39 @@ function makeSlider(input, onValue, onCommit) {
 
   return {
     orient,
-    enableWheel(...areas) {
-      let remainder = 0,
-        lastWheel = 0;
+    enableWheel(area, accelerate = false) {
+      let remainder = 0, lastWheel = 0, lastStep = 0, direction = 0, streak = 0;
       const step = Number(input.step) || 1;
-      for (const area of areas)
-        area.addEventListener(
-          'wheel',
-          (event) => {
-            const mode = event.deltaMode;
-            const delta = event.deltaY;
-            if (event.ctrlKey || !delta || input.disabled) return;
-            event.preventDefault();
-            if (event.timeStamp - lastWheel > 180) remainder = 0;
-            lastWheel = event.timeStamp;
-            if (Math.sign(delta) !== Math.sign(remainder)) remainder = 0;
-            remainder += delta;
-            if (mode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(remainder) < 40) return;
-            input.value = Number(input.value) - Math.sign(remainder) * step;
-            remainder = 0;
-            updateValue();
-            if (input === speed) flashSpeedTip();
-          },
-          { passive: false },
-        );
+      area.addEventListener('wheel', (event) => {
+        const mode = event.deltaMode;
+        const delta = event.deltaY;
+        if (event.ctrlKey || !delta || input.disabled || pointer !== null) return;
+        event.preventDefault();
+        const now = event.timeStamp;
+        if (now - lastWheel > 180 || Math.sign(delta) !== Math.sign(remainder)) remainder = 0;
+        lastWheel = now;
+        remainder += delta;
+        if (mode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(remainder) < 40) return;
+        // Count complete steps, not individual high-resolution touchpad events.
+        // Start gently and immediately return to fine control on reversal.
+        let stride = 1;
+        if (accelerate) {
+          const interval = now - lastStep;
+          streak = direction === Math.sign(delta) && interval < 125 ? streak + 1 : 1;
+          const pace = Math.min(1, Math.max(0, (125 - interval) / 65));
+          const ramp = Math.min(1, Math.max(0, (streak - 4) / 5));
+          // Match the travel of the speed slider across ranges of different
+          // lengths, with extra reach for sustained fast spins.
+          stride += Math.round((range / step / 10 - 1) * pace * ramp);
+          if (mode === WheelEvent.DOM_DELTA_PIXEL) stride *= Math.max(1, Math.round(Math.abs(remainder) / 120));
+          direction = Math.sign(delta);
+          lastStep = now;
+        }
+        input.value = Number(input.value) - Math.sign(remainder) * step * stride;
+        remainder = 0;
+        updateValue();
+        if (input === speed) flashSpeedTip();
+      }, { passive: false });
     },
     get dragging() {
       return pointer !== null;
@@ -137,18 +154,47 @@ function makeSlider(input, onValue, onCommit) {
     get moving() {
       return painted !== target;
     },
-    follow(value) {
+    get position() {
+      return painted;
+    },
+    follow(value, duration = 0) {
+      velocity = 0;
       target = Math.max(0, Math.min(1, (value - min) / range));
       const wholeValue = Math.floor(value);
       if (Number(input.value) !== wholeValue) input.value = wholeValue;
+      tween = null;
+      if (duration && painted !== target && !reduceMotion.matches) {
+        tween = { from: painted, start: performance.now(), duration };
+        interactiveFrames(duration);
+      }
     },
-    animate(delta) {
-      if (painted === target) return;
+    animate(delta, time) {
+      if (painted === target) {
+        velocity = 0;
+        return;
+      }
       const gap = target - painted;
-      painted =
-        reduceMotion.matches || (input === speed && pointer !== null) || Math.abs(gap) < 0.00015
-          ? target
-          : painted + gap * (1 - Math.exp(-delta / 26));
+      if (reduceMotion.matches || (input === speed && pointer !== null)) {
+        painted = target;
+        tween = null;
+      } else if (tween) {
+        const t = Math.max(0, (time - tween.start) / tween.duration);
+        painted = t >= 1 ? target : tween.from + (target - tween.from) * t * t * (3 - 2 * t);
+        if (t >= 1) tween = null;
+      } else if (effectControl && pointer === null) {
+        // Critically damped motion keeps velocity between wheel events.
+        // Stop at the target, including when reversing or hitting an end.
+        const dt = Math.min(delta, 32);
+        const rate = 1 / 28;
+        const decay = Math.exp(-dt * rate);
+        const slope = velocity - gap * rate;
+        const remaining = (gap - slope * dt) * decay;
+        velocity = (velocity - slope * rate * dt) * decay;
+        painted = Math.abs(remaining) < 0.00025 || remaining * gap <= 0
+          ? target : Math.max(0, Math.min(1, target - remaining));
+      } else {
+        painted = Math.abs(gap) < 0.00015 ? target : painted + gap * (1 - Math.exp(-delta / 26));
+      }
       draw();
     },
   };
@@ -171,10 +217,10 @@ const editor = $('#preset-editor'),
 let editing;
 // Keep short taps and wheel crossings visible without delaying the actual speed.
 const pulseTimers = new WeakMap();
-function pulse(button) {
-  clearTimeout(pulseTimers.get(button));
-  button.setAttribute('data-pulse', '');
-  pulseTimers.set(button, setTimeout(() => button.removeAttribute('data-pulse'), 150));
+function pulse(element, duration = 150) {
+  clearTimeout(pulseTimers.get(element));
+  element.setAttribute('data-pulse', '');
+  pulseTimers.set(element, setTimeout(() => element.removeAttribute('data-pulse'), duration));
 }
 function showRate() {
   const rate = `×${(speed.value / 100).toFixed(2)}`;
@@ -294,7 +340,7 @@ for (const type of ['pointerdown', 'focusin'])
 editor.onkeydown = (event) => {
   if (event.key === 'Escape') closeEditor(true);
 };
-for (const panel of $$('.tab-strip, .audio, .reverb-banner')) {
+for (const panel of $$('.tab-strip, .audio, .effect-banner')) {
   const glass = panel.querySelector('.glass-layer');
   const stone = panel.classList.contains('audio') ? panel : panel.closest('.app');
   function moveGlint(event) {
@@ -441,7 +487,7 @@ function hintText(node) {
   return node.dataset.hint || node.getAttribute('aria-label');
 }
 function scheduleHint(event) {
-  const node = event.target.closest('button, [data-hint], select[aria-describedby], .effect-knob input, .track h1, .track p');
+  const node = event.target.closest('button, [data-hint], select[aria-describedby], .effects input[type=range], .track h1, .track p');
   if (node === hintTarget || event.pointerType === 'touch') return;
   hideHint();
   if (!node || node.closest('header') || (event.type === 'focusin' && !node.matches(':focus-visible'))) return;
@@ -459,6 +505,8 @@ function scheduleHint(event) {
     const above = anchor.top - bounds.top - height - 8;
     let x = box.left - bounds.left + (box.width - width) / 2;
     let y = above >= 10 ? above : anchor.bottom - bounds.top + 8;
+    if (node === seek.parentElement && box.bottom + height + 12 < $('.audio').getBoundingClientRect().top)
+      y = box.bottom - bounds.top + 6;
     if (node === cover && above < $('header').getBoundingClientRect().bottom - bounds.top) {
       if (node.closest('.compact')) {
         y = box.bottom - bounds.top + 8;
@@ -484,6 +532,17 @@ for (const type of ['pointerdown', 'keydown', 'scroll', 'change'])
   document.addEventListener(type, hideHint, true);
 window.addEventListener('blur', hideHint);
 window.addEventListener('resize', hideHint);
+
+// A small dead band ignores jitter without waiting for resizing to stop.
+const bufferMeter = $('.queue-meters');
+const bufferDelays = $$('.queue-meters .delay'), bufferFills = $$('.queue-meters .queue');
+let bufferStacked;
+new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width;
+  if (bufferStacked !== undefined && width >= 614 && width < 626) return;
+  bufferStacked = width < 620;
+  bufferMeter.toggleAttribute('data-stacked', bufferStacked);
+}).observe($('.board'));
 
 // Keep native keyboard, wheel and touch scrolling; only draw and drag the thumb.
 const settingsList = $('.config-scroll'),
@@ -528,63 +587,72 @@ scrollBar.onwheel = (event) => {
   settingsList.scrollTop += event.deltaY * [1, 16, settingsList.clientHeight][event.deltaMode];
 };
 
-const nav = $('nav'), navWindow = $('.nav-window'), navTrack = $('.nav-track');
+function scrollTabs(viewport) {
+  const strip = viewport.parentElement;
+  const track = viewport.querySelector('.nav-track');
+  const tabs = [...track.querySelectorAll('button')];
+  const leftEdge = strip.querySelector('.nav-left'), rightEdge = strip.querySelector('.nav-right');
+  let offset = 0, limit = 0;
+  function move(destination, smooth = true) {
+    offset = Math.max(0, Math.min(limit, destination));
+    viewport.toggleAttribute('data-sliding', smooth);
+    viewport.style.setProperty('--offset', `${-offset}px`);
+    // Keep the fade outside the viewport when the corresponding edge is clear.
+    const left = leftEdge.toggleAttribute('data-show', offset > 10);
+    const right = rightEdge.toggleAttribute('data-show', limit - offset > 10);
+    viewport.style.setProperty('--left', left ? '0px' : '36px');
+    viewport.style.setProperty('--right', right ? '0px' : '36px');
+  }
+  function reveal(tab, smooth = true) {
+    const center = tab.offsetLeft + tab.offsetWidth / 2;
+    move(Math.round(center - viewport.clientWidth / 2), smooth);
+  }
+  new ResizeObserver(() => {
+    const overflow = track.clientWidth - viewport.clientWidth;
+    if (limit === overflow) return;
+    limit = overflow;
+    viewport.toggleAttribute('data-overflow', limit > 0);
+    reveal(track.querySelector('[aria-selected=true], [aria-pressed=true]'), false);
+  }).observe(viewport);
+  function page(direction) {
+    // Stop in the middle if the center label would otherwise be cropped at both ends.
+    const middle = Math.round(limit / 2);
+    const step = viewport.clientWidth < tabs[1].offsetLeft + tabs[1].offsetWidth + 32 &&
+      (middle - offset) * direction > 0;
+    move(step ? middle : direction > 0 ? limit : 0);
+  }
+  leftEdge.onclick = () => page(-1);
+  rightEdge.onclick = () => page(1);
+  strip.onwheel = (event) => {
+    if (!limit || event.ctrlKey) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    event.preventDefault();
+    // Accumulate against the destination, even if the previous glide is still in flight.
+    if (event.deltaMode || Math.abs(delta) >= 50) page(Math.sign(delta));
+    else move(offset + delta);
+  };
+  strip.onkeydown = (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs[(next + tabs.length) % tabs.length].focus({ preventScroll: true });
+  };
+  for (const tab of tabs) {
+    tab.addEventListener('focus', () => {
+      if (limit && tab.matches(':focus-visible')) reveal(tab);
+    });
+    tab.addEventListener('click', () => {
+      if (limit) reveal(tab);
+    });
+  }
+}
+$$('.nav-window').forEach(scrollTabs);
 const tabs = $$('nav [role=tab]');
-const leftEdge = $('#nav-left'), rightEdge = $('#nav-right');
-let navOffset = 0, navLimit = 0;
-function moveTabs(offset, smooth = true) {
-  navOffset = Math.max(0, Math.min(navLimit, offset));
-  navWindow.toggleAttribute('data-sliding', smooth);
-  navWindow.style.setProperty('--offset', `${-navOffset}px`);
-  // Keep the fade outside the viewport when the corresponding edge is clear.
-  const left = leftEdge.toggleAttribute('data-show', navOffset > 10);
-  const right = rightEdge.toggleAttribute('data-show', navLimit - navOffset > 10);
-  navWindow.style.setProperty('--left', left ? '0px' : '36px');
-  navWindow.style.setProperty('--right', right ? '0px' : '36px');
-}
-function revealTab(tab, smooth = true) {
-  const center = tab.offsetLeft + tab.offsetWidth / 2;
-  moveTabs(Math.round(center - navWindow.clientWidth / 2), smooth);
-}
-new ResizeObserver(() => {
-  const limit = navTrack.clientWidth - navWindow.clientWidth;
-  if (navLimit === limit) return;
-  navLimit = limit;
-  navWindow.toggleAttribute('data-overflow', limit > 0);
-  revealTab($('nav [aria-selected=true]'), false);
-}).observe(navWindow);
-function pageTabs(direction) {
-  // Stop in the middle if the center label would otherwise be cropped at both ends.
-  const middle = Math.round(navLimit / 2);
-  const step = navWindow.clientWidth < tabs[1].offsetLeft + tabs[1].offsetWidth + 32 &&
-    (middle - navOffset) * direction > 0;
-  moveTabs(step ? middle : direction > 0 ? navLimit : 0);
-}
-leftEdge.onclick = () => pageTabs(-1);
-rightEdge.onclick = () => pageTabs(1);
-nav.onwheel = (event) => {
-  if (!navLimit || event.ctrlKey) return;
-  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-  event.preventDefault();
-  // Accumulate against the destination, even if the previous glide is still in flight.
-  if (event.deltaMode || Math.abs(delta) >= 50) pageTabs(Math.sign(delta));
-  else moveTabs(navOffset + delta);
-};
-nav.onkeydown = (event) => {
-  const index = tabs.indexOf(event.target);
-  if (index < 0) return;
-  const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
-  if (next === undefined) return;
-  event.preventDefault();
-  tabs[(next + tabs.length) % tabs.length].focus({ preventScroll: true });
-};
-tabs.forEach((tab) => tab.addEventListener('focus', () => {
-  if (navLimit && tab.matches(':focus-visible')) revealTab(tab);
-}));
 tabs.forEach(
   (tab) =>
     (tab.onclick = () => {
-      if (navLimit) revealTab(tab);
       if (tab.getAttribute('aria-selected') === 'true') return;
       interactiveFrames(580);
       tabs.forEach((item) => item.setAttribute('aria-selected', item === tab));
@@ -598,6 +666,7 @@ tabs.forEach(
 );
 function setCompact(compact) {
   player.classList.toggle('compact', compact);
+  volumeToggle.parentElement.inert = !compact;
   setVolumePopup(false);
   if (compact) volumePopup.append(volumeControl);
   else volumeHover.append(volumeControl);
@@ -626,7 +695,11 @@ function layoutFrames(item, first, last, compact) {
   const art = item === artwork;
   const line = item.matches('.track > *');
   const rail = item.matches('.painted-slider');
-  const scale = art ? first.width / last.width : line ? first.fontSize / last.fontSize : 1;
+  // The expanded transport and time labels can be larger on a tall screen.
+  // Measure the buttons by height: the volume dock only takes up width in compact mode.
+  const scale = line ? first.fontSize / last.fontSize
+    : item.matches('.transport') ? first.height / last.height
+    : rail ? 1 : first.width / last.width;
   // In a shallow window the stacked cover can be the smaller one. Grow it
   // only after it has cleared the title, and do the reverse on the way back.
   const shrinkAcross = art && (compact ? first.width >= last.width : first.width <= last.width);
@@ -671,14 +744,38 @@ cover.onclick = () => {
       duration, easing: 'cubic-bezier(.3,0,.7,1)',
     }),
   );
-  if (compact)
-    coverAnimations.push(volumeToggle.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 150, duration: 230, fill: 'backwards' }));
   coverAnimations[0].onfinish = () => artwork.removeAttribute('data-moving');
 };
 const sliders = [speedSlider, volumeSlider, seekSlider];
 // One display clock for progress, sliders and marble. Sleep between deadlines
 // instead of dispatching two callbacks per monitor refresh on high-Hz screens.
 const framePeriod = 1000 / 30, interactivePeriod = 1000 / 60;
+// Keep the browser's keyframes, easing and reversal rules, but advance related
+// transitions together. Independent clocks repaint the window at monitor Hz.
+const transitions = new Map();
+function syncTransition(animation) {
+  if (minimized || document.hidden || reduceMotion.matches || animation.playState !== 'running') return;
+  const start = performance.now() - animation.currentTime;
+  const end = animation.effect.getComputedTiming().endTime;
+  animation.pause();
+  transitions.set(animation, { start, end });
+  interactiveFrames(end + 20);
+}
+function advanceTransitions(time) {
+  for (const [animation, { start, end }] of transitions) {
+    // A reversed CSS transition cancels its predecessor. Seeking a cancelled
+    // animation would bring its old colors or geometry back onto the element.
+    if (animation.playState === 'paused') {
+      const elapsed = Math.max(0, time - start);
+      if (elapsed < end && !reduceMotion.matches) {
+        animation.currentTime = elapsed;
+        continue;
+      }
+      animation.finish();
+    }
+    transitions.delete(animation);
+  }
+}
 let frameId = 0,
   marbleTime = 0,
   wakeTimer = 0,
@@ -691,7 +788,7 @@ function wakeFrame() {
 function interactiveFrames(ms) {
   const now = performance.now();
   const wasInteractive = now < interactiveUntil;
-  interactiveUntil = now + ms;
+  interactiveUntil = Math.max(interactiveUntil, now + ms);
   if (wasInteractive && (frameId || wakeTimer)) return;
   clearTimeout(wakeTimer);
   wakeTimer = 0;
@@ -702,6 +799,7 @@ function visibilityChanged() {
   cancelAnimationFrame(frameId);
   clearTimeout(wakeTimer);
   frameId = wakeTimer = due = lastFrame = 0;
+  if (minimized || document.hidden) advanceTransitions(Infinity);
   document.documentElement.toggleAttribute('data-sleeping', minimized || document.hidden);
   wakeFrame();
 }
@@ -721,13 +819,16 @@ function frame(time) {
   marbleTime += step;
   // Measure visible panels before updating animated styles and slider geometry.
   marbles.forEach((surface) => surface.paint(time, marbleTime));
-  const rippling = reflections?.paint(delta);
+  const rippling = reflections?.paint(delta) || bassWave?.paint(delta);
   if (step) {
     backgroundFrame?.(marbleTime);
+    paintAtmospheres?.(marbleTime);
     if (scrolling) titleScroll.currentTime += step * scrollRate;
   }
   const advancing = onPlayer && desktopFrame?.(time);
-  sliders.forEach((slider) => slider.animate(delta));
+  sliders.forEach((slider) => slider.animate(delta, time));
+  paintEqualizer?.();
+  advanceTransitions(time);
   lastFrame = time;
   const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
   const animating = !reduceMotion.matches && (backgroundFrame || scrolling || marbles.some((s) => s.ready));

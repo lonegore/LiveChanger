@@ -24,7 +24,12 @@ internal sealed partial class MainForm : Form
     private bool byProcess;
     private bool keepQueue;
     private int speed;
-    private ReverbSettings reverb;
+    private EffectSettings effects;
+    private AppSettings CurrentControls => settings with
+    {
+        SpeedPercent = speed, Reverb = effects.Reverb, Bass = effects.Bass,
+        Equalizer = effects.Equalizer, EffectsBypassed = effects.Bypassed, Atmosphere = effects.Atmosphere
+    };
     private long saveControlsAt;
     private BufferLimitBehavior limit;
     private GlobalSystemMediaTransportControlsSessionManager? mediaManager;
@@ -46,15 +51,27 @@ internal sealed partial class MainForm : Form
         }
         byProcess = AudioRun.CanTryProcessLoopback && !settings.EntireComputer;
         speed = settings.SpeedPercent is >= 75 and <= 125 ? settings.SpeedPercent : 100;
-        reverb = settings.Reverb?.IsValid() == true ? settings.Reverb : new();
+        effects = new(settings.Reverb?.IsValid() == true ? settings.Reverb : new(),
+            settings.Bass?.IsValid() == true ? settings.Bass : new(), settings.EffectsBypassed,
+            settings.Equalizer?.IsValid() == true ? settings.Equalizer : new())
+        {
+            Atmosphere = settings.Atmosphere?.IsValid() == true ? settings.Atmosphere : new()
+        };
+        settings = settings with
+        {
+            SoundPresets = (settings.SoundPresets ?? []).Where(p => p?.IsValid() == true).Take(48).ToArray()
+        };
         keepQueue = settings.KeepQueueOnSkip;
         limit = settings.PreserveFullBuffer ? BufferLimitBehavior.Preserve : BufferLimitBehavior.JumpToLive;
         BuildWindow();
         Shown += async (_, _) => await LoadInterfaceAsync();
         timer.Tick += (_, _) =>
         {
-            if ((speed != settings.SpeedPercent || reverb != settings.Reverb) && Environment.TickCount64 >= saveControlsAt)
-                SaveSettings(settings with { SpeedPercent = speed, Reverb = reverb });
+            if (saveControlsAt != 0 && Environment.TickCount64 >= saveControlsAt)
+            {
+                saveControlsAt = 0;
+                SaveSettings(CurrentControls);
+            }
             if (audio is { SourceExited: false } current)
                 current.RequestVolumeRefresh();
             if (audio?.Failure is { } failure)
@@ -190,11 +207,11 @@ internal sealed partial class MainForm : Form
         if (loadingSessions)
             return;
         loadingSessions = true;
-        SendState();
         try
         {
             if (mediaManager == null)
             {
+                SendState();
                 var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
                 if (IsDisposed || Disposing)
                     return;
@@ -266,7 +283,7 @@ internal sealed partial class MainForm : Form
                 return;
             }
             audio = opened;
-            audio.Queue.ConfigureReverb(reverb);
+            audio.Queue.ConfigureEffects(effects);
             history.Clear();
             ObserveMedia(0);
             ConfigureRate();
@@ -385,11 +402,19 @@ internal sealed partial class MainForm : Form
                 if (restart && CanStart)
                     await ToggleAsync();
                 break;
-            case "reverb" when value.ValueKind == JsonValueKind.Object:
-                if (value.Deserialize<ReverbSettings>(WebJson) is { } effect && effect.IsValid() && reverb != effect)
+            case "soundPresets" when value.ValueKind == JsonValueKind.Array && value.GetArrayLength() <= 48:
+                if (value.Deserialize<SoundPreset[]>(WebJson) is { } presets && presets.All(p => p?.IsValid() == true))
+                    SaveSettings(CurrentControls with { SoundPresets = presets });
+                return;
+            case "effects" when value.ValueKind == JsonValueKind.Object:
+                if (value.Deserialize<EffectSettings>(WebJson) is { } updated && updated.IsValid() &&
+                    (effects.Reverb != updated.Reverb || effects.Bass != updated.Bass ||
+                     effects.Atmosphere != updated.Atmosphere ||
+                     effects.Bypassed != updated.Bypassed || effects.Equalizer.Enabled != updated.Equalizer.Enabled ||
+                     !effects.Equalizer.HalfDb.AsSpan().SequenceEqual(updated.Equalizer.HalfDb)))
                 {
-                    reverb = effect;
-                    audio?.Queue.ConfigureReverb(effect);
+                    effects = updated;
+                    audio?.Queue.ConfigureEffects(effects);
                     saveControlsAt = Environment.TickCount64 + 400;
                 }
                 return;
@@ -419,7 +444,7 @@ internal sealed partial class MainForm : Form
                 try { JumpToLive(); error = null; }
                 catch (Exception ex) { Stop(new($"Сброс не удался: {ex.Message}", $"Reset failed: {ex.Message}")); }
                 break;
-            case "play" when CanPlay:
+            case "play" when CanPlay && (!holdingPause || IsPlaying):
                 await PlayOrPause();
                 break;
             case "previous" when CanControl && playback!.Controls.IsPreviousEnabled:
@@ -471,6 +496,7 @@ internal sealed partial class MainForm : Form
         SyncVolumeSource();
         var current = audio;
         var meter = current?.Queue.Status;
+        var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null ? null : meter!.Value.Seconds + current.OutputSeconds;
         var diagnostic = starting ? new Notice("Открытие WASAPI…", "Opening WASAPI…") :
             current == null ? new("Захват выключен", "Capture stopped") :
@@ -487,6 +513,8 @@ internal sealed partial class MainForm : Form
         var display = heardDisplay;
         SyncCoverLookup(display);
         var controls = playback?.Controls;
+        double pace = DisplayRate(meter);
+        var buttons = TransportButtons();
         var state = new
         {
             type = "state",
@@ -519,7 +547,8 @@ internal sealed partial class MainForm : Form
                 limitBehavior = limit == BufferLimitBehavior.Preserve ? "keep" : "jump",
                 diagnostic,
                 engine = meter?.State.ToString(),
-                reverbPeak = current is { IsPaused: false } && reverb.Enabled ? current.Queue.ReverbPeak : 0,
+                reverbPeak = peaks.Reverb,
+                bassPeak = peaks.Bass,
                 paused = current?.IsPaused == true,
                 actual = meter?.Rate,
                 resets = meter?.LimitResets ?? 0
@@ -545,12 +574,13 @@ internal sealed partial class MainForm : Form
                 searching = coverRequest != null,
                 position = display?.Position ?? 0,
                 duration = display?.Duration ?? 0,
-                pace = DisplayRate(meter),
-                playing = IsPlaying,
-                canPlay = CanPlay,
+                pace,
+                playing = IsPlaying || holdingPause,
+                canPlay = CanPlay || holdingPause,
                 canSeek = CanSeek,
-                canPrevious = CanControl && controls!.IsPreviousEnabled,
-                canNext = CanControl && controls!.IsNextEnabled,
+                seekBlocked = SeekBlockedReason,
+                canPrevious = buttons.Previous,
+                canNext = buttons.Next,
                 canShuffle = CanControl && controls!.IsShuffleEnabled,
                 canRepeat = CanControl && controls!.IsRepeatEnabled,
                 shuffle = playback?.IsShuffleActive == true,
