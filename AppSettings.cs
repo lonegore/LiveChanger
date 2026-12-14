@@ -12,9 +12,11 @@ internal sealed record AppSettings
     private static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public Appearance? Appearance { get; init; }
+    public int SpeedPercent { get; init; } = 100;
     public string? OutputId { get; init; }
     public string? CableId { get; init; }
     public bool EntireComputer { get; init; }
+    public string PauseBehavior { get; init; } = "keep";
     public bool KeepQueueOnSkip { get; init; }
     public bool PreserveFullBuffer { get; init; }
     public bool OnlineArtwork { get; init; } = true;

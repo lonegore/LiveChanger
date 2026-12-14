@@ -1,7 +1,7 @@
 if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const bridge = window.chrome.webview;
-  const app = $('.app'),
-    artImage = cover.querySelector('img');
+  const app = $('.app');
+  let artImage = cover.querySelector('img');
   const alarm = $('#app-error');
   const picker = $('#player-picker'),
     pickerList = $('.picker-list');
@@ -10,7 +10,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const playlist = { position: 0, duration: 0, pace: 0, at: 0, identity: '' };
   const optionSignatures = new WeakMap();
   let state,
-    requestedSpeed = 100,
+    requestedSpeed = Number(speed.value),
     pendingSeek,
     pendingVolume,
     volumeIdentity;
@@ -348,6 +348,19 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       quickSelection = null;
       if (devices.needsProcess && !audio.source) openAudioSettings();
     }
+    const pauseBehavior = $('#pause-behavior');
+    pauseBehavior.value = audio.pauseBehavior ?? 'keep';
+    pauseBehavior.disabled = !audio.byProcess;
+    text($('#pause-note'), !audio.byProcess
+      ? bilingual('Доступно при захвате одного приложения.', 'Available when capturing a single app.')
+      : pauseBehavior.value === 'compensate'
+        ? bilingual('При паузе в LiveChanger плеер вернётся к услышанной позиции. Если перемотка недоступна, очередь сохранится.',
+            'Pausing in LiveChanger seeks back to the position you heard. If seeking is unavailable, the queue is kept.')
+        : pauseBehavior.value === 'reset'
+          ? bilingual('При паузе в LiveChanger накопленный звук будет пропущен.',
+              'Pausing in LiveChanger skips the queued audio.')
+          : bilingual('При паузе в LiveChanger накопленный звук и задержка сохранятся.',
+              'Pausing in LiveChanger keeps the queued audio and delay.'));
     $('#track-behavior').value = audio.trackBehavior;
     $('#limit-behavior').value = audio.limitBehavior;
     $('#online-artwork').value = state.onlineArtwork ? 'auto' : 'windows';
@@ -380,7 +393,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       (noPlayer ? bilingual('Выберите плеер', 'Choose a player') : bilingual('Нет трека', 'No track'));
     if (titleText.textContent !== title) {
       titleText.textContent = title;
-      for (const animation of titleText.getAnimations()) animation.currentTime = 0;
+      if (titleScroll) titleScroll.currentTime = 0;
     }
     text(
       $('.track p'),
@@ -540,34 +553,118 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     canvas.addEventListener('animationend', finish, { once: true });
     canvas.addEventListener('animationcancel', finish, { once: true });
   }
-  let previousCover, emptyTimer;
-  function applyArtwork() {
-    const available = artImage.src.startsWith('data:image/') && artImage.naturalWidth > 0;
+  // Compare the visible square crops, not the source dimensions. Two
+  // editions can have identical frames but slightly different margins.
+  function coverOffset(old, next) {
+    const size = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    function sample(image) {
+      const w = image.naturalWidth, h = image.naturalHeight, edge = Math.min(w, h);
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(image, (w - edge) / 2, (h - edge) / 2, edge, edge, 0, 0, size, size);
+      const { data } = ctx.getImageData(0, 0, size, size);
+      const gray = new Uint8Array(size * size);
+      for (let i = 0; i < gray.length; i++)
+        gray[i] = (data[4 * i] + 2 * data[4 * i + 1] + data[4 * i + 2]) >> 2;
+      return gray;
+    }
+    const a = sample(old), b = sample(next);
+    function error(x, y) {
+      let sum = 0;
+      for (let row = 16; row < size - 16; row += 4)
+        for (let col = 16; col < size - 16; col += 4) {
+          const i = row * size + col;
+          sum += Math.abs(a[i] - b[i + y * size + x]);
+        }
+      return sum / 1024;
+    }
+    const baseline = error(0, 0);
+    if (baseline < 2) return null;
+    let best = baseline, dx = 0, dy = 0;
+    for (let y = -8; y <= 8; y++)
+      for (let x = -8; x <= 8; x++) {
+        const score = error(x, y);
+        if (score < best) {
+          best = score;
+          dx = x;
+          dy = y;
+        }
+      }
+    // A different illustration or an ambiguous match should just dissolve.
+    if (best > 16 || best > baseline * 0.72) return null;
+    return [100 * dx / size, 100 * dy / size];
+  }
+
+  function blendArtwork(old, next, upgrade) {
+    const offset = upgrade && coverOffset(old, next);
+    const timing = { duration: upgrade ? 860 : 480, easing: 'ease-in-out', fill: 'both' };
+    old.className = 'outgoing';
+    const from = { opacity: 1 }, to = { opacity: 0 };
+    let aligned;
+    if (offset) {
+      // Move both pictures together, so details coincide throughout the
+      // dissolve. The untransformed HD image fills the narrow exposed edge.
+      const [x, y] = offset;
+      const zero = 'translate(0%, 0%)';
+      from.transform = zero;
+      to.transform = `translate(${x}%, ${y}%)`;
+      aligned = next.cloneNode();
+      aligned.className = 'outgoing';
+      old.before(aligned);
+      // Fade the last, nearly aligned pixels too: a skip may have already
+      // replaced the image underneath by the time this animation finishes.
+      aligned.animate([
+        { transform: `translate(${-x}%, ${-y}%)`, opacity: 1 },
+        { offset: 0.8, opacity: 1 },
+        { transform: zero, opacity: 0 },
+      ], timing);
+    }
+    const fade = old.animate([from, to], timing);
+    fade.onfinish = fade.oncancel = () => {
+      old.remove();
+      aligned?.remove();
+    };
+  }
+
+  let coverTrack, emptyTimer, loadingCover;
+  async function loadArtwork(src, track) {
+    const next = new Image();
+    loadingCover = next;
+    next.alt = '';
+    next.draggable = false;
+    next.src = src;
+    try {
+      await next.decode();
+    } catch {
+      if (loadingCover !== next || !src.startsWith('data:')) return;
+      artworkDisplayError = true;
+      showArtworkStatus(state?.media.artworkStatus);
+      if (track !== coverTrack) loadArtwork('cover-empty.svg');
+      return;
+    }
+    if (loadingCover !== next) return;
+    const old = artImage;
+    const available = src.startsWith('data:image/');
+    const upgrade = available && track === coverTrack && old.src.startsWith('data:image/') &&
+      Math.min(next.naturalWidth, next.naturalHeight) > Math.min(old.naturalWidth, old.naturalHeight);
+    coverTrack = track;
+    if (old.src !== next.src) {
+      // Keep the actual decoded thumbnail in place until the HD frame is ready.
+      artImage = next;
+      cover.prepend(next);
+      if (old.complete && old.naturalWidth && !reduceMotion.matches) blendArtwork(old, next, upgrade);
+      else old.remove();
+    }
     artworkResolution = available ? `${artImage.naturalWidth}×${artImage.naturalHeight}` : '';
     showArtworkStatus(state?.media.artworkStatus);
-    if (previousCover?.src === artImage.src) return;
+    if (old === artImage) return;
     coverTint = available ? artworkTone(artImage) : neutral;
     if (available) blurredCover(artImage);
-    if (previousCover && !reduceMotion.matches) {
-      const old = previousCover;
-      old.className = 'outgoing';
-      cover.querySelector('.outgoing')?.remove();
-      cover.append(old);
-      old.onanimationend = old.onanimationcancel = () => old.remove();
-    }
-    previousCover = artImage.cloneNode();
     app.toggleAttribute('data-art', available);
     if (theme.value === 'cover') applyTheme();
   }
-  artImage.addEventListener('load', applyArtwork);
-  artImage.addEventListener('error', () => {
-    if (artImage.src.startsWith('data:')) {
-      artworkDisplayError = true;
-      showArtworkStatus(state?.media.artworkStatus);
-      artImage.src = 'cover-empty.svg';
-    }
-  });
-  if (artImage.complete) applyArtwork();
 
   let viewportTick;
   // Post back after style, layout and paint, without waiting another refresh interval.
@@ -578,6 +675,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!viewport) return;
     const root = document.documentElement;
     root.toggleAttribute('data-sizing', viewport.sizing);
+    root.style.setProperty('--pixel', `${1 / devicePixelRatio}px`);
     root.style.setProperty('--view-w', `${viewport.width / devicePixelRatio}px`);
     root.style.setProperty('--view-h', `${viewport.height / devicePixelRatio}px`);
   }
@@ -602,12 +700,13 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     } else if (data.type === 'artwork') {
       // Windows can send the new title before its thumbnail is decoded.
       clearTimeout(emptyTimer);
+      loadingCover = null;
       artworkDisplayError = false;
       artworkResolution = '';
       showArtworkStatus(state?.media.artworkStatus);
-      if (data.artwork) artImage.src = data.artwork;
-      else if (state?.media.title) emptyTimer = setTimeout(() => (artImage.src = 'cover-empty.svg'), 1500);
-      else artImage.src = 'cover-empty.svg';
+      if (data.artwork) loadArtwork(data.artwork, JSON.stringify([state?.media.title, state?.media.artist]));
+      else if (state?.media.title) emptyTimer = setTimeout(() => loadArtwork('cover-empty.svg'), 1500);
+      else loadArtwork('cover-empty.svg');
     } else if (data.type === 'state') {
       state = data;
       playing = data.media.playing;
@@ -657,6 +756,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     '#cable': 'cable',
     '#output': 'output',
     '#session': 'session',
+    '#pause-behavior': 'pauseBehavior',
     '#track-behavior': 'trackBehavior',
     '#limit-behavior': 'limitBehavior',
     '#online-artwork': 'onlineArtwork',

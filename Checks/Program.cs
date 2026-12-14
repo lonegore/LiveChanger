@@ -54,6 +54,10 @@ switch (args.FirstOrDefault())
         CheckLimit();
         CheckAutoReset();
         CheckReset();
+        await CheckRapidSeeksAsync();
+        CheckDiscontinuities();
+        CheckSeekCapture();
+        CheckSeekWaveform();
         CheckNormalSpeed();
         CheckBoost();
         CheckMediaHistory();
@@ -359,6 +363,167 @@ static void CheckReset()
     }
     Require(Math.Abs(queue.Status.Rate - 0.85) < 0.001, "Reset changed the selected speed.");
     Console.WriteLine("New input preserved FIFO order; manual reset removed old sound and retained 0.85x");
+}
+
+static async Task CheckRapidSeeksAsync()
+{
+    var burst = new SeekBurst();
+    var sent = new List<double>();
+    burst.Request(TimeSpan.FromSeconds(110));
+    var result = burst.SendAsync(async target =>
+    {
+        sent.Add(target.TotalSeconds);
+        if (sent.Count == 1)
+        {
+            // More clicks while Windows is still processing the first command.
+            burst.Request(TimeSpan.FromSeconds(55));
+            burst.Request(TimeSpan.Zero);
+            await Task.Yield();
+            return false;
+        }
+        return true;
+    });
+    burst.Request(TimeSpan.FromSeconds(1));
+    burst.Request(TimeSpan.FromSeconds(60));
+    Require(await result && sent.SequenceEqual([60d, 0d]), "A slow player lost the final seek or replayed intermediate clicks.");
+    Console.WriteLine("Rapid seeks: only the latest target sent before and during a slow response.");
+}
+
+static void CheckDiscontinuities()
+{
+    var queue = new VarispeedQueue();
+    queue.Configure(0.85);
+    // Opposite polarities make a stale fragment or a hard cut easy to detect.
+    var input = new float[BlockFrames * 2];
+    var output = new float[input.Length];
+    float previous = 0, peakStep = 0;
+    void Render(int frames)
+    {
+        queue.Render(output.AsSpan(0, frames * 2));
+        for (int i = 0; i < frames * 2; i += 2)
+        {
+            peakStep = Math.Max(peakStep, Math.Abs(output[i] - previous));
+            previous = output[i];
+        }
+    }
+
+    for (int i = 0; i < 20; i++)
+    {
+        float level = i % 2 == 0 ? 0.6f : -0.6f;
+        Array.Fill(input, level);
+        for (int j = 0; j < 20; j++)
+        {
+            queue.Append(input, 1);
+            Render(BlockFrames);
+        }
+        Require(Math.Abs(previous - level) < 0.001f, "Wrong segment after seeking.");
+        queue.Reset(fadeOut: true);
+        Render(125);
+        queue.Reset(fadeOut: true);
+        Render(BlockFrames - 125);
+        float afterTen = previous / level;
+        Render(BlockFrames);
+        float afterTwenty = previous / level;
+        Require(afterTen is > 0.5f and < 0.75f && afterTwenty is > 0 and < 0.2f,
+            $"Expected a short, progressively quieter tail: {afterTen:F3}, {afterTwenty:F3}.");
+        Render(BlockFrames / 2);
+        Require(previous == 0 && queue.Status.Seconds == 0, "A second seek replayed the outgoing fade.");
+    }
+    // Simulate a stalled capture thread while the render callback keeps running.
+    for (int i = 0; i < 30; i++)
+    {
+        if (i < 15) queue.Append(input, 1);
+        Render(BlockFrames);
+    }
+    Require(queue.Status.State == QueueState.Refilling && previous == 0 && peakStep < 0.005f,
+        $"Abrupt cut at seek or starvation: {peakStep:F5}.");
+    Console.WriteLine($"Seeks and delayed capture: max sample step {peakStep:F5} at amplitude 0.6.");
+}
+
+static void CheckSeekCapture()
+{
+    // The source can splice audio inside a packet, well before or after the
+    // Windows reply. The outgoing reset fade alone cannot cover these cuts.
+    var queue = new VarispeedQueue();
+    var input = new float[BlockFrames * 2];
+    var output = new float[input.Length];
+    float peak = 0;
+    foreach (double speed in new[] { 0.75, 0.85, 1, 1.25 })
+    foreach (bool keep in new[] { false, true })
+    {
+        queue.Reset();
+        queue.Configure(speed);
+        long start = queue.Status.First;
+        float left = 0, right = 0;
+        for (int block = 0; block < 160; block++)
+        {
+            if (block == 40) queue.SetSeeking(true);
+            if (block == 50)
+            {
+                queue.SetSeeking(false);
+                if (!keep) queue.Reset(fadeOut: true);
+            }
+            for (int i = 0; i < BlockFrames; i++)
+            {
+                int frame = block * BlockFrames + i;
+                input[2 * i] = frame < 43 * BlockFrames ? 0.6f : frame < 52 * BlockFrames + 127 ? -0.6f : 0.6f;
+                input[2 * i + 1] = frame < 61 * BlockFrames - 1 ? -0.4f : frame < 72 * BlockFrames + 1 ? 0 : 0.4f;
+            }
+            queue.Append(input, 1);
+            queue.Render(output);
+            for (int i = 0; i < output.Length; i += 2)
+            {
+                peak = Math.Max(peak, Math.Max(Math.Abs(output[i] - left), Math.Abs(output[i + 1] - right)));
+                left = output[i];
+                right = output[i + 1];
+            }
+        }
+        Require(Math.Abs(left - 0.6f) < 0.001f && Math.Abs(right - 0.4f) < 0.001f &&
+            queue.Status.First == start + (keep ? 0 : 50 * BlockFrames), "Lost audio or reset the wrong queue after a seek.");
+    }
+    Require(peak < 0.01f, $"Abrupt splice in captured audio around a seek: {peak:F5}.");
+    Console.WriteLine($"Early/late seek capture, silence and both queue policies: max sample step {peak:F5}.");
+}
+
+static void CheckSeekWaveform()
+{
+    // Repeated seek requests must not duck continuous music while the player
+    // is still responding. Compare the output against an unguarded reference.
+    var reference = new VarispeedQueue();
+    var guarded = new VarispeedQueue();
+    var input = new short[BlockFrames * 2];
+    var expected = new float[input.Length];
+    var actual = new float[input.Length];
+    const int cut = 2 * Rate + 17;
+    float last = 0, lastExpected = 0, peak = 0, original = 0;
+    for (int block = 0; block < 260; block++)
+    {
+        if (block % 17 == 0) guarded.SetSeeking(true);
+        if (block % 17 == 4) guarded.SetSeeking(false);
+        for (int i = 0; i < BlockFrames; i++)
+        {
+            int frame = block * BlockFrames + i;
+            double t = (frame - cut) * 2 * Math.PI / Rate;
+            double sample = 0.41 * Math.Cos(110 * t) + 0.18 * Math.Sin(660 * t) + 0.05 * Math.Sin(5400 * t);
+            input[2 * i] = input[2 * i + 1] = (short)(sample * (frame < cut ? 32000 : -32000));
+        }
+        reference.Append(input);
+        guarded.Append(input.AsSpan(0, 34));
+        guarded.Append(input.AsSpan(34));
+        reference.Render(expected);
+        guarded.Render(actual);
+        if (block < 204 || block > 208)
+            Require(actual.AsSpan().SequenceEqual(expected), "Seek protection changed continuous PCM audio.");
+        for (int i = 0; i < actual.Length; i += 2)
+        {
+            original = Math.Max(original, Math.Abs(expected[i] - lastExpected));
+            peak = Math.Max(peak, Math.Abs(actual[i] - last));
+            last = actual[i];
+            lastExpected = expected[i];
+        }
+    }
+    Require(original > 0.5f && peak < 0.08f, $"Unsmoothed PCM cut: {original:F4} -> {peak:F4}.");
+    Console.WriteLine($"Repeated seeks: PCM waveform peak step {original:F4} -> {peak:F4}, continuous sections unchanged.");
 }
 
 static void CheckNormalSpeed()

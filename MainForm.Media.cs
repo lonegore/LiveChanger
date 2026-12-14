@@ -22,6 +22,7 @@ internal sealed partial class MainForm
     private int metadataRetries;
     private long metadataRetryAt = long.MaxValue;
     private bool pauseObserved;
+    private SeekBurst? pendingSeek;
     private TrackInfo? lookupTrack;
     private CancellationTokenSource? coverRequest;
     private CatalogCover? catalogCover;
@@ -257,12 +258,12 @@ internal sealed partial class MainForm
             bool wasPlaying = playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             playback = session.GetPlaybackInfo();
             bool playing = playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            if (!mediaBusy && audio is { IsPaused: true } current)
+            if (audio is { IsPaused: true } current)
             {
                 if (playback?.PlaybackStatus is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused or
                     GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped)
                     pauseObserved = true;
-                if (pauseObserved && playing)
+                if (!mediaBusy && pauseObserved && playing)
                 {
                     current.SetPaused(false);
                     pauseObserved = false;
@@ -338,7 +339,8 @@ internal sealed partial class MainForm
     private double pausedFrame;
 
     private bool IsPlaying => playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-    private bool CanControl => playback?.Controls != null && !mediaBusy && !loadingSessions;
+    private bool CanAcceptMediaCommand => !mediaBusy || pendingSeek != null;
+    private bool CanControl => playback?.Controls != null && CanAcceptMediaCommand && !loadingSessions;
     private bool CanPlay => CanControl && (playback!.Controls.IsPlayPauseToggleEnabled ||
         (IsPlaying ? playback.Controls.IsPauseEnabled : playback.Controls.IsPlayEnabled));
     private bool CanSeek => CanControl && playback!.Controls.IsPlaybackPositionEnabled &&
@@ -356,13 +358,76 @@ internal sealed partial class MainForm
             session.TryTogglePlayPauseAsync().AsTask(), pause: playing);
     }
 
+    private async Task PauseAudioAsync(AudioRun current, GlobalSystemMediaTransportControlsSession session,
+        string behavior)
+    {
+        // Freeze at the frame reaching the speakers, including device latency.
+        // The source can already be on the next track, even at the same speed.
+        pausedFrame = HeardFrame(current, current.Queue.Status);
+        current.SetPaused(true);
+        pauseObserved = false;
+        if (behavior == "reset")
+        {
+            JumpToLive();
+            return;
+        }
+        if (behavior != "compensate") return;
+
+        ObserveMedia();
+        PaintMedia();
+        if (heardDisplay is not { Duration: > 0 } heard || liveDisplay?.Track != heard.Track ||
+            track != heard.Track || metadataPending || readingTitle ||
+            playback?.Controls.IsPlaybackPositionEnabled != true)
+            return;
+
+        // A normal seek obeys the separate skip policy. Here the queue must
+        // remain intact until this player accepts the compensating seek.
+        var timeline = session.GetTimelineProperties();
+        if (timeline == null || timeline.EndTime <= timeline.StartTime) return;
+        var target = timeline.StartTime + TimeSpan.FromSeconds(heard.Position);
+        if (target > timeline.EndTime) return;
+        SendState();
+        if (!await session.TryChangePlaybackPositionAsync(target.Ticks) ||
+            IsDisposed || !Equals(session, mediaSession) || !ReferenceEquals(current, audio) ||
+            !current.IsPaused || track != heard.Track)
+            return;
+
+        JumpToLive(heard);
+    }
+
     private async Task SeekAsync(double progress)
     {
-        if (mediaSession == null || heardDisplay is not { Duration: > 0 } item || liveDisplay?.Track != item.Track)
+        if (mediaSession is not { } player || heardDisplay is not { Duration: > 0 } item || liveDisplay?.Track != item.Track)
             return;
-        double position = item.Duration * progress;
-        await MediaCommand(new("Перемотка", "Seek"), s => s.TryChangePlaybackPositionAsync(
-            ((s.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero) + TimeSpan.FromSeconds(position)).Ticks).AsTask(), true);
+        var target = TimeSpan.FromSeconds(item.Duration * progress);
+        if (pendingSeek != null)
+        {
+            pendingSeek.Request(target);
+            return;
+        }
+        // The entire burst is one media command and at most one FIFO reset.
+        var burst = pendingSeek = new SeekBurst();
+        burst.Request(target);
+        try
+        {
+            await MediaCommand(new("Перемотка", "Seek"), session => burst.SendAsync(async position =>
+            {
+                if (IsDisposed || !Equals(session, mediaSession) || liveDisplay?.Track != item.Track ||
+                    heardDisplay?.Track != item.Track)
+                    return false;
+                var start = session.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero;
+                var queue = audio?.Queue;
+                queue?.SetSeeking(true);
+                try { return await session.TryChangePlaybackPositionAsync((start + position).Ticks); }
+                finally { queue?.SetSeeking(false); }
+            }), reposition: true);
+        }
+        finally
+        {
+            pendingSeek = null;
+        }
+        if (!IsDisposed && Equals(player, mediaSession) && burst.FollowUp is { } action)
+            await HandleCommandAsync(action, default);
     }
 
     private async Task MediaCommand(Notice name, Func<GlobalSystemMediaTransportControlsSession, Task<bool>> command,
@@ -372,6 +437,7 @@ internal sealed partial class MainForm
             return;
         var current = audio;
         bool clear = reposition && !keepQueue;
+        string pauseBehavior = settings.PauseBehavior;
         error = null;
         mediaBusy = true;
         SendState();
@@ -381,20 +447,20 @@ internal sealed partial class MainForm
             if (IsDisposed || !Equals(session, mediaSession))
                 return;
             if (!accepted)
-            {
                 error = new($"Плеер не принял команду «{name.Ru}».", $"The player did not accept “{name.En}”.");
-                return;
-            }
             if (current != null && ReferenceEquals(audio, current))
             {
-                if (pause is { } shouldPause && byProcess)
+                if (accepted && pause is { } shouldPause && byProcess)
                 {
                     if (shouldPause)
-                        pausedFrame = HeardFrame(current, current.Queue.Status);
-                    current.SetPaused(shouldPause);
-                    pauseObserved = false;
+                        await PauseAudioAsync(current, session, pauseBehavior);
+                    else
+                    {
+                        current.SetPaused(false);
+                        pauseObserved = false;
+                    }
                 }
-                if (clear)
+                if ((accepted && clear) || pendingSeek?.ResetRequested == true)
                     JumpToLive();
             }
         }
@@ -411,11 +477,18 @@ internal sealed partial class MainForm
         }
     }
 
-    private void JumpToLive()
+    private void JumpToLive(MediaDisplay? compensated = null)
     {
         audio?.JumpToLive();
         if (audio is { IsPaused: true } run)
-            pausedFrame = run.Queue.Status.First;
+        {
+            long first = run.Queue.Status.First;
+            pausedFrame = first;
+            // Windows can still report the old position while paused. Pin the
+            // new queue origin until playback supplies fresh observations.
+            if (compensated is { } item)
+                history.Add(first, item.Track, item.Position, item.Duration, 0);
+        }
         ObserveMedia();
         PaintMedia();
     }

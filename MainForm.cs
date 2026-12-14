@@ -23,7 +23,8 @@ internal sealed partial class MainForm : Form
     private bool manualSource;
     private bool byProcess;
     private bool keepQueue;
-    private int speed = 100;
+    private int speed;
+    private long saveSpeedAt;
     private BufferLimitBehavior limit;
     private GlobalSystemMediaTransportControlsSessionManager? mediaManager;
     private AudioRun? audio;
@@ -43,12 +44,15 @@ internal sealed partial class MainForm : Form
                 "Could not read the settings file. Using defaults.");
         }
         byProcess = AudioRun.CanTryProcessLoopback && !settings.EntireComputer;
+        speed = settings.SpeedPercent is >= 75 and <= 125 ? settings.SpeedPercent : 100;
         keepQueue = settings.KeepQueueOnSkip;
         limit = settings.PreserveFullBuffer ? BufferLimitBehavior.Preserve : BufferLimitBehavior.JumpToLive;
         BuildWindow();
         Shown += async (_, _) => await LoadInterfaceAsync();
         timer.Tick += (_, _) =>
         {
+            if (speed != settings.SpeedPercent && Environment.TickCount64 >= saveSpeedAt)
+                SaveSettings(settings with { SpeedPercent = speed });
             if (audio is { SourceExited: false } current)
                 current.RequestVolumeRefresh();
             if (audio?.Failure is { } failure)
@@ -295,6 +299,21 @@ internal sealed partial class MainForm : Form
 
     private async Task HandleCommandAsync(string action, JsonElement value)
     {
+        // Keep controls usable during a seek without overlapping player commands.
+        // A manual reset and the seek's automatic reset share one FIFO flush.
+        if (pendingSeek is { } seek)
+        {
+            if (action == "reset" && audio != null)
+            {
+                seek.ResetRequested = true;
+                return;
+            }
+            if (action is "play" or "previous" or "next" or "shuffle" or "repeat")
+            {
+                seek.FollowUp = action;
+                return;
+            }
+        }
         string? text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         int number = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int parsed) ? parsed : -1;
         switch (action)
@@ -366,8 +385,13 @@ internal sealed partial class MainForm : Form
             case "speed" when number is >= 75 and <= 125:
                 speed = number;
                 ConfigureRate();
+                // Apply every input immediately, but write only after the slider settles.
+                saveSpeedAt = Environment.TickCount64 + 400;
                 // The input already shows the new value; the regular state tick supplies meters.
                 return;
+            case "pauseBehavior" when text is "keep" or "compensate" or "reset":
+                SaveSettings(settings with { PauseBehavior = text });
+                break;
             case "trackBehavior" when text is "jump" or "keep":
                 keepQueue = text == "keep";
                 SaveSettings(settings with { KeepQueueOnSkip = keepQueue });
@@ -472,13 +496,14 @@ internal sealed partial class MainForm : Form
                 capturing = current != null,
                 starting,
                 canStart = CanStart,
-                canReset = current != null && !mediaBusy,
+                canReset = current != null && CanAcceptMediaCommand,
                 delay,
                 queue = meter == null ? (int?)null :
                     (int)Math.Clamp(Math.Round(meter.Value.Seconds * 100 / VarispeedQueue.CapacitySeconds), 0, 100),
                 source = process == null ? null : ProcessKey(process),
                 cable = cable?.Id,
                 output = output?.Id,
+                pauseBehavior = settings.PauseBehavior is "compensate" or "reset" ? settings.PauseBehavior : "keep",
                 trackBehavior = keepQueue ? "keep" : "jump",
                 limitBehavior = limit == BufferLimitBehavior.Preserve ? "keep" : "jump",
                 diagnostic,

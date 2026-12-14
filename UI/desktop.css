@@ -236,7 +236,7 @@ html.desktop,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  animation: color-flow 0.48s ease-in-out reverse both;
+  border-radius: 0;
 }
 @keyframes color-flow {
   from {
@@ -448,9 +448,10 @@ html.desktop,
   width: 205px;
 }
 
-/* Grow with the shorter available dimension: a wide, shallow window stays usable. */
+/* Keep the header, gutters and control panel independent of vertical resizing. */
 .desktop .app {
-  --room: clamp(0px, min(var(--view-w, 100vw) - 750px, var(--view-h, 100dvh) * 1.6 - 1024px), 900px);
+  --width-room: clamp(0px, (var(--view-w, 100vw) - 1100px) * 0.875, 900px);
+  --room: var(--width-room);
   --header-height: calc(65px + var(--room) * 0.028);
   --gutter: calc(16px + var(--room) * 0.012);
 }
@@ -461,8 +462,16 @@ html.desktop,
   width: calc(24px + var(--room) * 0.011);
   height: calc(24px + var(--room) * 0.011);
 }
+@container (width <= 1100px) {
+  .desktop :is(nav, .presets) {
+    /* Odd window widths must not move each glyph by half a device pixel. */
+    --middle: calc(var(--view-w, 100vw) / 2);
+    left: calc(round(down, var(--middle), var(--pixel, 1px)) - var(--middle));
+    position: relative;
+  }
+}
 .desktop nav {
-  width: calc(clamp(210px, 33cqw + 52px, 270px) + var(--room) * 0.11);
+  width: calc(clamp(210px, 37.5cqw + 30px, 270px) + var(--room) * 0.11);
 }
 .desktop nav button {
   min-height: calc(34px + var(--room) * 0.015);
@@ -473,6 +482,8 @@ html.desktop,
   height: 1.16em;
 }
 .desktop .player:not(.compact) .stage {
+  /* The stacked layout must still fit a wide, shallow window. */
+  --room: clamp(0px, var(--view-h, 100dvh) * 1.6 - 1024px, var(--width-room));
   --cover-size: min(
     100cqw - 106px,
     100cqh - 122px - var(--expanded-height-room) * 0.818,
@@ -513,39 +524,96 @@ html.desktop,
   font-size: calc(11px + var(--room) * 0.007);
   grid-template-columns: 3.4em minmax(0, 1fr) 3.4em;
 }
+.desktop .player.compact {
+  grid-template-columns: minmax(0, 1fr);
+}
 .desktop .player.compact .stage {
-  --compact-size: min(32cqw, (var(--view-h, 100dvh) - 172px) * 0.52, 208px + var(--room) * 0.18);
-  grid-template-columns: var(--compact-size) minmax(0, calc(505px + var(--room) * 0.21));
-  grid-template-rows: auto calc(clamp(36px, 8cqw, 43px) + var(--room) * 0.033) 29px;
-  justify-content: center;
-  padding-inline: clamp(12px, 9cqw - 14px, 47px);
-  column-gap: calc(clamp(12px, 7cqw - 20px, 28px) + var(--room) * 0.024);
+  /* Lay out text and SVGs at their native resolution. On narrow windows
+     surrender margins and artwork space before the six controls (258px). */
+  --room: clamp(0px, (var(--view-h, 100dvh) - 580px) * 2.25, var(--width-room));
+  --cover-size: calc(208px + var(--room) * 0.18);
+  --inset: clamp(0px, (var(--view-w, 100vw) - 480px) / 3, 47px);
+  --gap: calc(28px + var(--room) * 0.024);
+  --rail: calc(506px + var(--room) * 0.22);
+  --play-size: calc(43px + var(--room) * 0.033);
+  --time-size: calc(29px + var(--room) * 0.018);
+  --space: calc((100% - var(--cover-size) - var(--gap) - var(--rail)) / 2);
+  align-self: start;
+  height: 100%;
+  padding-inline: max(var(--inset), var(--space));
+  grid-template-columns: min(var(--cover-size), 100% - 258px - var(--gap)) minmax(0, var(--rail));
+  grid-template-rows: calc(var(--cover-size) - 24px - var(--play-size) - var(--time-size)) var(--play-size) var(--time-size);
+  column-gap: var(--gap);
+}
+@container (width <= 1100px) {
+  .desktop .player.compact .stage {
+    /* Snap the shared origin only while the controls are fixed-size.
+       During growth a rounded offset would add a second step to scaling. */
+    height: round(down, 100%, var(--pixel, 1px) * 2);
+    /* Share each three new pixels between the margins and artwork. */
+    padding-inline-start: max(round(up, var(--inset), var(--pixel, 1px)), round(down, var(--space), var(--pixel, 1px)));
+    padding-inline-end: max(round(nearest, var(--inset), var(--pixel, 1px)), round(down, var(--space), var(--pixel, 1px)));
+  }
 }
 .desktop .player.compact .art {
   margin: 0;
   align-self: center;
 }
 .desktop .player.compact .track {
+  /* Let larger type use the free space to the right of the timeline. */
+  justify-self: start;
+  width: calc(100% + var(--room) * 0.17);
   align-self: end;
   margin: 0 0 calc(5px + var(--room) * 0.012);
 }
 .desktop .player.compact .track h1 {
-  font-size: calc(var(--compact-size) * 0.246);
-  line-height: 1.13;
+  font-size: calc(51px + var(--room) * 0.044);
+  /* Optically align the larger Onest glyphs with the artist below. */
+  position: relative;
+  left: -0.02em;
+}
+/* WebView2 rounds font ascent and descent separately as the window grows.
+   Give each line a zero-width spacer so its baseline scales continuously. */
+.desktop nav button span,
+.desktop .player.compact :is(.track h1, .track p, .progress > span) {
+  line-height: 0;
+}
+.desktop nav button span::before,
+.desktop .player.compact :is(.track h1 span, .track p, .progress > span)::before {
+  content: '';
+  display: inline-block;
+  height: 1.27em;
+  vertical-align: -0.31em;
+}
+.desktop .player.compact .track h1 span::before {
+  height: 1.13em;
+  vertical-align: -0.26em;
 }
 .desktop .player.compact .art[data-choose] ~ .track h1 {
-  font-size: min(5.9cqw, 37px + var(--room) * 0.023);
+  font-size: calc(37px + var(--room) * 0.023);
 }
 .desktop .player.compact .track p {
-  font-size: calc(var(--compact-size) * 0.106);
-  margin-top: calc(var(--compact-size) * 0.026);
+  font-size: calc(22px + var(--room) * 0.019);
+  margin-top: calc(5.4px + var(--room) * 0.005);
+}
+.desktop .app .player.compact .transport {
+  gap: calc(10px + var(--room) * 0.01);
+}
+.desktop .player.compact .transport .round {
+  width: calc(33px + var(--room) * 0.023);
 }
 .desktop .player.compact .transport .play {
-  width: calc(clamp(36px, 8cqw, 43px) + var(--room) * 0.033);
+  width: var(--play-size);
   height: auto;
 }
 .desktop .player.compact .volume-popup {
-  top: calc(100% + 48px + var(--room) * 0.012);
+  top: calc(100% + var(--time-size) + 19px);
+}
+@container (max-height: 340px) {
+  .desktop .player.compact .volume-popup {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
 }
 .desktop .audio {
   grid-template-rows: calc(25px + var(--room) * 0.013) 36px;

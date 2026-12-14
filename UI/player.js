@@ -194,6 +194,7 @@ function showRate() {
     button.setAttribute('aria-pressed', selected);
   }
 }
+if (window.savedSpeed != null) speed.value = window.savedSpeed;
 const speedSlider = makeSlider(speed, () => {
   showRate();
   desktopCommand?.('speed', Number(speed.value));
@@ -330,16 +331,46 @@ speedSlider.enableWheel($('.speed-meter'));
 
 const titleLine = $('.track h1'),
   titleText = titleLine.firstElementChild;
-// Measure the untransformed line, even when a font or player layout changes.
-const titleFit = new ResizeObserver(() => {
-  const distance = titleText.offsetWidth - titleLine.clientWidth;
+let titleScroll, scrollDistance = 0;
+function syncTitleMotion() {
+  if (!titleScroll) return;
+  if (minimized || document.hidden || !player.classList.contains('active')) titleScroll.pause();
+  else titleScroll.play();
+}
+function fitTitle() {
+  // Measure the layout, not the temporary transform during a cover transition.
+  const width = (node) => parseFloat(getComputedStyle(node).width);
+  const distance = reduceMotion.matches ? 0 : Math.max(0, Math.ceil(width(titleText) - width(titleLine)));
+  if (distance === scrollDistance) return;
+  scrollDistance = distance;
   titleLine.toggleAttribute('data-scroll', distance > 0);
-  if (distance <= 0) return;
-  titleText.style.setProperty('--shift', `${-distance}px`);
-  titleText.style.setProperty('--duration', `${Math.max(3, distance / 32 + 2)}s`);
-});
+  if (!distance) {
+    titleScroll?.cancel();
+    titleScroll = null;
+    return;
+  }
+  // Supply concrete endpoints to the compositor. A CSS variable in a running
+  // transform animation can keep the previous song's distance on screen.
+  const duration = 1200 + distance * 1000 / 32;
+  const hold = 600 / duration;
+  const frames = [
+    { transform: 'translateX(0)' },
+    { transform: 'translateX(0)', offset: hold },
+    { transform: `translateX(-${distance}px)`, offset: 1 - hold },
+    { transform: `translateX(-${distance}px)` },
+  ];
+  // Keep the iteration and direction on resize, even after many loops.
+  if (titleScroll) titleScroll.effect.setKeyframes(frames);
+  else {
+    titleScroll = titleText.animate(frames, { duration: 1000, iterations: Infinity, direction: 'alternate' });
+    syncTitleMotion();
+  }
+  titleScroll.updatePlaybackRate(1000 / duration);
+}
+const titleFit = new ResizeObserver(fitTitle);
 titleFit.observe(titleLine);
 titleFit.observe(titleText);
+reduceMotion.addEventListener('change', fitTitle);
 
 function setVolumePopup(open) {
   volumeToggle.setAttribute('aria-expanded', open);
@@ -409,7 +440,7 @@ function hintText(node) {
   return node.dataset.hint || node.getAttribute('aria-label');
 }
 function scheduleHint(event) {
-  const node = event.target.closest('button, [data-hint], #online-artwork, .track h1, .track p');
+  const node = event.target.closest('button, [data-hint], select[aria-describedby], .track h1, .track p');
   if (node === hintTarget || event.pointerType === 'touch') return;
   hideHint();
   if (!node || node.closest('header') || (event.type === 'focusin' && !node.matches(':focus-visible'))) return;
@@ -507,6 +538,7 @@ $$('[role=tab]').forEach(
       config.setAttribute('aria-hidden', !isConfig);
       player.classList.toggle('active', !isConfig);
       player.setAttribute('aria-hidden', isConfig);
+      syncTitleMotion();
     }),
 );
 function setCompact(compact) {
@@ -540,17 +572,20 @@ function layoutFrames(item, first, last, compact) {
   const line = item.matches('.track > *');
   const rail = item.matches('.painted-slider');
   const scale = art ? first.width / last.width : line ? first.fontSize / last.fontSize : 1;
+  // In a shallow window the stacked cover can be the smaller one. Grow it
+  // only after it has cleared the title, and do the reverse on the way back.
+  const shrinkAcross = art && (compact ? first.width >= last.width : first.width <= last.width);
   return Array.from({ length: 33 }, (_, index) => {
     const step = index / 32;
     const across = compact ? (1 - step) ** 3 : 1 - step ** 3;
     const vertical = compact ? 1 - step ** 4 : (1 - step) ** 4;
     // Pace the whole group by distance travelled on both axes, including the bend.
     const offset = (1 - across) * 0.58 + (1 - vertical) * 0.42;
-    const arc = (art ? -22 : 28) * Math.sin(Math.PI * step) ** 2;
-    const x = (first.left - last.left) * across + arc;
+    const bend = Math.sin(Math.PI * step) ** 2;
+    const x = (first.left - last.left) * across + (art ? -22 : 28) * bend;
     const leading = line ? (first.height - last.height * scale) / 2 : 0;
-    const y = (first.top - last.top + leading) * vertical;
-    const size = 1 + (scale - 1) * (art ? across : vertical);
+    const y = (first.top - last.top + leading) * vertical - (art ? 5 * bend : 0);
+    const size = 1 + (scale - 1) * (shrinkAcross ? across : vertical);
     const width = rail ? 1 + (first.width / last.width - 1) * across : size;
     const frame = { offset, transform: `translate(${x}px, ${y}px) scale(${width}, ${size})`, transformOrigin: 'top left' };
     if (line && first.clipped && first.width < last.width * scale - 2) {
@@ -609,6 +644,7 @@ function visibilityChanged() {
   clearTimeout(wakeTimer);
   frameId = wakeTimer = due = lastFrame = 0;
   document.documentElement.toggleAttribute('data-sleeping', minimized || document.hidden);
+  syncTitleMotion();
   wakeFrame();
 }
 document.addEventListener('visibilitychange', visibilityChanged);

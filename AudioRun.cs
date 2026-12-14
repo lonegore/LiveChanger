@@ -169,11 +169,11 @@ internal sealed class AudioRun : IDisposable
 
     public void JumpToLive()
     {
-        // Stop flushes frames already submitted to the render endpoint as well.
-        player.Stop();
-        Queue.Reset();
-        if (Failure == null && !IsPaused)
-            player.Play();
+        // A running endpoint must drain continuously. Only a paused endpoint
+        // needs a flush so its pending frames won't play upon resume.
+        if (IsPaused)
+            player.Stop();
+        Queue.Reset(fadeOut: !IsPaused);
     }
 
     public void SetPaused(bool paused)

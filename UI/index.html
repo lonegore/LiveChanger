@@ -357,6 +357,15 @@
               <h2 data-en="Player and queue">Плеер и очередь</h2>
               <div class="fields">
                 <label class="field">
+                  <span data-en="On pause">При паузе</span>
+                  <select id="pause-behavior" aria-describedby="pause-note">
+                    <option value="keep" data-en="Keep the queue">Сохранить очередь</option>
+                    <option value="compensate" data-en="Reset and seek back">Сбросить с компенсацией</option>
+                    <option value="reset" data-en="Reset the queue">Сбросить очередь</option>
+                  </select>
+                </label>
+                <p id="pause-note" hidden></p>
+                <label class="field">
                   <span data-en="Skip and seek">Переход и перемотка</span>
                   <select id="track-behavior">
                     <option value="jump" data-en="Jump to live">Сразу к новому</option>

@@ -55,8 +55,8 @@ internal sealed partial class MainForm
         base.OnFormClosing(e);
         if (e.Cancel) return;
         var normal = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-        if (normal.Width <= 0 || normal.Height <= 0) return;
-        SaveSettings(settings with
+        var updated = settings with { SpeedPercent = speed };
+        SaveSettings(normal.Width <= 0 || normal.Height <= 0 ? updated : updated with
         {
             WindowWidth = (int)Math.Round(normal.Width * 96d / DeviceDpi),
             WindowHeight = (int)Math.Round(normal.Height * 96d / DeviceDpi),
@@ -396,12 +396,10 @@ internal sealed partial class MainForm
                 if (!pageReady && !IsDisposed && !Disposing)
                     InterfaceFailed($"Интерфейс {AppName} не загрузился. Перезапустите приложение или обновите WebView2 Runtime.");
             };
-            if (settings.Appearance != null)
-            {
-                string appearance = JsonSerializer.Serialize(settings.Appearance, WebJson);
-                await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.savedAppearance = {appearance};");
-                if (IsDisposed || Disposing) return;
-            }
+            string appearance = JsonSerializer.Serialize(settings.Appearance, WebJson);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                $"window.savedAppearance = {appearance}; window.savedSpeed = {speed};");
+            if (IsDisposed || Disposing) return;
             core.Navigate(Page);
         }
         catch (WebView2RuntimeNotFoundException)

@@ -486,17 +486,6 @@ nav .icon {
     text-overflow: clip;
     mask-image: linear-gradient(to right, transparent, black var(--edge), black calc(100% - var(--edge)), transparent);
   }
-  .track h1[data-scroll] span {
-    animation: title-scroll var(--duration) linear infinite alternate;
-  }
-  [data-sleeping] .track h1 span,
-  .player:not(.active) .track h1 span {
-    animation-play-state: paused;
-  }
-  @keyframes title-scroll {
-    0%, 12% { transform: translateX(0); }
-    88%, 100% { transform: translateX(var(--shift)); }
-  }
 }
 h1,
 p {

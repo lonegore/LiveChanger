@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LiveChanger</AssemblyName>
     <RootNamespace>LiveChanger</RootNamespace>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>LiveChanger</Product>

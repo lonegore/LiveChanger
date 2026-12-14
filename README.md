@@ -25,7 +25,7 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 
 If you select a player before playback starts, play music on this computer. LiveChanger will detect its audio automatically. If several processes match, choose one in **Settings → Audio → Audio process**.
 
-Use **−** and **+** beside the speed value to adjust it in **0.01×** steps. Right-click any of the three presets below the slider to set its value from **0.75 to 1.25**. Click **Save**, then click the button to use that speed. LiveChanger remembers the presets and starts at normal speed.
+Use **−** and **+** beside the speed value to adjust it in **0.01×** steps. Right-click any of the three presets below the slider to set its value from **0.75 to 1.25**. Click **Save**, then click the button to use that speed. LiveChanger remembers both your presets and the last speed you selected.
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
@@ -50,6 +50,7 @@ The original player keeps sending one second of audio every second. At 0.85× yo
 - **Clear delay** skips the queued audio and jumps to what’s playing now without changing your speed setting.
 - **Above 1×**, LiveChanger uses queued audio. As it runs out, playback eases back to 1×. It can't play audio that hasn't arrived yet.
 - **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
+- **On pause** applies when you pause a single app from LiveChanger. **Keep the queue** is the default. **Reset and seek back** asks the player to return to the position you heard before clearing the queue. If the track has changed or the player rejects the seek, the queue is kept. **Reset the queue** skips the queued audio.
 - **Skip and seek** applies to commands issued in LiveChanger. By default they jump to live audio. Choose **Keep playing the queue** to finish the backlog. Automatic track changes and skips in another app do not trigger a reset.
 
 ![Compact player with the artwork beside the controls](docs/screenshots/1.0.3/compact-en.png)

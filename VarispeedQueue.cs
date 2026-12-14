@@ -18,11 +18,16 @@ internal sealed class VarispeedQueue : IWaveProvider
     private const int BoostFrames = SampleRate / 4;
     private const int LowFrames = SampleRate * 85 / 1000;
     private const int FadeFrames = SampleRate / 100;
+    private const int OutgoingFrames = SampleRate * 25 / 1000;
+    private const int SpliceOutFrames = SampleRate * 15 / 1000;
+    private const int SpliceFrames = SampleRate / 200;
     private const double RateStep = 1.0 / (SampleRate * 0.40);
     internal static readonly WaveFormat CaptureFormat = new(SampleRate, 16, Channels);
 
     private readonly object gate = new();
     private readonly float[] ring = new float[CapacitySeconds * SampleRate * Channels];
+    private readonly float[] tail = new float[OutgoingFrames * Channels];
+    private int tailIndex = OutgoingFrames * Channels;
     private readonly int frameCapacity = CapacitySeconds * SampleRate;
     private const int LimitFrames = (CapacitySeconds - 2) * SampleRate;
     private long written;
@@ -39,6 +44,7 @@ internal sealed class VarispeedQueue : IWaveProvider
     private bool prepareBoost;
     private bool limiting;
     private bool inputPaused;
+    private long protectUntil;
 
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
 
@@ -92,7 +98,7 @@ internal sealed class VarispeedQueue : IWaveProvider
                 if (writeSample == ring.Length)
                     writeSample = 0;
             }
-            written += frames;
+            CommitInput(frames);
         }
     }
 
@@ -110,8 +116,74 @@ internal sealed class VarispeedQueue : IWaveProvider
                 if (writeSample == ring.Length)
                     writeSample = 0;
             }
-            written += frames;
+            CommitInput(frames);
         }
+    }
+
+    // A seek acknowledgement is not an audio timestamp. The actual splice
+    // may arrive before the reply or several capture packets after the reset.
+    public void SetSeeking(bool seeking)
+    {
+        lock (gate)
+            protectUntil = seeking ? long.MaxValue : written + SampleRate / 2;
+    }
+
+    private void CommitInput(int frames)
+    {
+        long start = written;
+        written += frames;
+        if (start - SpliceFrames >= protectUntil || protectUntil == 0) return;
+
+        // Use the existing FIFO as lookahead. Scan each boundary once, even
+        // across capture callbacks, without touching the resampler's history.
+        long editable = gain == 0 ? cursor : cursor + SincInterpolator.HalfWidth;
+        long from = Math.Max(Math.Max(first + 1, editable), start - SpliceFrames);
+        long end = Math.Min(written - SpliceFrames, protectUntil);
+        for (long frame = from; frame < end; frame++)
+        {
+            if (!IsSplice(frame, 0) && !IsSplice(frame, 1)) continue;
+            // Use more of the queued audio for the fade-out without adding
+            // lookahead or softening the attack of the new section further.
+            int before = (int)Math.Min(SpliceOutFrames, frame - editable);
+            for (int i = 0; i < before; i++)
+                Taper(frame - i - 1, (float)i / before);
+            for (int i = 0; i < SpliceFrames; i++)
+                Taper(frame + i, (float)i / SpliceFrames);
+        }
+    }
+
+    private bool IsSplice(long frame, int channel)
+    {
+        float At(long n) => ring[(int)(n % frameCapacity) * Channels + channel];
+        float left = At(frame - 1), right = At(frame);
+        float step = Math.Abs(right - left);
+        if (step < 0.01f) return false;
+
+        // Only isolated jumps or a hard cut to/from digital silence. A loud
+        // but continuous waveform has comparable slopes on either side.
+        bool silentLeft = left == 0, silentRight = right == 0;
+        bool isolated = true;
+        for (int i = 1; i <= 16; i++)
+        {
+            float a = At(Math.Max(first, frame - 1 - i)), b = At(frame + i);
+            silentLeft &= a == 0;
+            silentRight &= b == 0;
+            isolated &= Math.Max(Math.Abs(a - left), Math.Abs(b - right)) * 3 < step;
+            if (!isolated && !silentLeft && !silentRight) return false;
+            left = a;
+            right = b;
+        }
+        return true;
+    }
+
+    private static float SmoothGain(float t) => t * t * (3 - 2 * t);
+
+    private void Taper(long frame, float t)
+    {
+        int index = (int)(frame % frameCapacity) * Channels;
+        float level = SmoothGain(t);
+        ring[index] *= level;
+        ring[index + 1] *= level;
     }
 
     private int GetWriteIndex(int frames)
@@ -122,10 +194,27 @@ internal sealed class VarispeedQueue : IWaveProvider
         return (int)(written % frameCapacity) * Channels;
     }
 
-    public void Reset()
+    public void Reset(bool fadeOut = false)
     {
         lock (gate)
+        {
+            if (!fadeOut)
+                tailIndex = tail.Length;
+            else if (gain > 0)
+            {
+                // Fade the next 25 ms at the current phase while the new
+                // queue fills. Repeated seeks must not restart this tail.
+                int frames = Math.Clamp((int)((Available - SincInterpolator.HalfWidth) / rate), 0, OutgoingFrames);
+                tailIndex = tail.Length - frames * Channels;
+                float startGain = gain;
+                for (int i = 0; i < frames; i++)
+                {
+                    gain = startGain * SmoothGain((float)(frames - i - 1) / frames);
+                    ReadAndAdvance(tail.AsSpan(tailIndex + i * Channels));
+                }
+            }
             ResetTimeline();
+        }
     }
 
     private void ResetTimeline()
@@ -149,6 +238,14 @@ internal sealed class VarispeedQueue : IWaveProvider
     {
         lock (gate)
         {
+            if (tailIndex < tail.Length)
+            {
+                int count = Math.Min(output.Length, tail.Length - tailIndex);
+                tail.AsSpan(tailIndex, count).CopyTo(output);
+                tailIndex += count;
+                output = output[count..];
+                if (output.IsEmpty) return;
+            }
             double target = SelectRate();
             if (state is QueueState.Starting or QueueState.Refilling)
             {
@@ -160,7 +257,8 @@ internal sealed class VarispeedQueue : IWaveProvider
             float gainStep = (jump ? -1f : 1f) / FadeFrames;
             for (int i = 0; i < output.Length; i += Channels)
             {
-                if (written - cursor <= SincInterpolator.HalfWidth)
+                long remaining = written - cursor - SincInterpolator.HalfWidth;
+                if (remaining <= 0)
                 {
                     // Hardware starvation is possible (for example after a device pause).
                     // Resume at the same cursor once fresh input is available.
@@ -172,11 +270,11 @@ internal sealed class VarispeedQueue : IWaveProvider
 
                 rate += Math.Clamp(target - rate, -RateStep, RateStep);
                 gain = Math.Clamp(gain + gainStep, 0, 1);
-                ReadFrame(output[i..]);
-                fraction += rate;
-                int step = (int)fraction;
-                cursor += step;
-                fraction -= step;
+                // A delayed capture callback can drain the reserve under load.
+                // Ease into silence instead of cutting the last sample to zero.
+                if (!jump && remaining < FadeFrames / 2)
+                    gain = Math.Min(gain, remaining / (FadeFrames / 2f));
+                ReadAndAdvance(output[i..]);
 
                 if (jump && gain <= 0)
                 {
@@ -249,7 +347,7 @@ internal sealed class VarispeedQueue : IWaveProvider
     private static double FollowClock(double available, double anchor, double maxCorrection) =>
         1 + Math.Clamp((available - anchor) / SampleRate * 0.08, -maxCorrection, maxCorrection);
 
-    private void ReadFrame(Span<float> output)
+    private void ReadAndAdvance(Span<float> output)
     {
         ReadOnlySpan<float> coefficients = SincInterpolator.At(fraction, rate);
         long start = cursor - SincInterpolator.HalfWidth + 1;
@@ -268,5 +366,9 @@ internal sealed class VarispeedQueue : IWaveProvider
         }
         output[0] = left * gain;
         output[1] = right * gain;
+        fraction += rate;
+        int step = (int)fraction;
+        cursor += step;
+        fraction -= step;
     }
 }
