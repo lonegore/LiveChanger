@@ -54,6 +54,8 @@ switch (args.FirstOrDefault())
         CheckLimit();
         CheckAutoReset();
         CheckReset();
+        CheckReverb();
+        CheckReverbQueue();
         await CheckRapidSeeksAsync();
         CheckDiscontinuities();
         CheckSeekCapture();
@@ -67,6 +69,111 @@ switch (args.FirstOrDefault())
         break;
     default:
         throw new ArgumentException("Expected devices, media, volume <output>, wasapi <input> <output> [monitors...], long <input> <output>, or no arguments.");
+}
+
+static void CheckReverb()
+{
+    static (double Early, double Late, double Treble) Impulse(int decay, int brightness)
+    {
+        var effect = new StereoReverb();
+        effect.Configure(new(true, 100, decay, brightness));
+        double early = 0, late = 0, treble = 0, spread = 0, rightEnergy = 0;
+        float previous = 0;
+        for (int i = -Rate / 10; i < Rate; i++)
+        {
+            float left = i == 0 ? 0.6f : 0, right = 0;
+            effect.Process(ref left, ref right);
+            if (i == 0)
+            {
+                Require(left > 0.2f, "Reverb delayed the direct signal.");
+                Require(effect.ReturnPeak == 0, "Dry sound reached the reflections meter.");
+            }
+            if (i == Rate / 12) Require(effect.ReturnPeak > 0, "Missing reflections on the meter.");
+            if (i <= 0) continue;
+            double energy = left * left + right * right;
+            if (i < Rate / 4) early += energy;
+            if (i > Rate / 2) late += energy;
+            spread += (left - right) * (left - right);
+            rightEnergy += right * right;
+            treble += (left - previous) * (left - previous);
+            previous = left;
+        }
+        Require(early > 0.0001 && rightEnergy > 0.00001 && spread > 0.00001, "Missing stereo reflections.");
+        return (early, late, treble);
+    }
+
+    var shortTail = Impulse(4, 55);
+    var longTail = Impulse(60, 55);
+    var dark = Impulse(22, 0);
+    var bright = Impulse(22, 100);
+    Require(longTail.Late > shortTail.Late * 100 && longTail.Late < longTail.Early,
+        "Decay setting failed to control the tail.");
+    Require(bright.Treble / bright.Early > 2 * dark.Treble / dark.Early, "Brightness failed to change the reflections.");
+
+    var effect = new StereoReverb();
+    effect.Configure(new(true, 100, 60, 100));
+    var noise = new Random(42);
+    float peak = 0;
+    for (int i = 0; i < Rate * 14; i++)
+    {
+        float left = i < Rate * 6 ? noise.NextSingle() * 2 - 1 : 0;
+        float right = -left;
+        effect.Process(ref left, ref right);
+        peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
+        if (i > Rate * 13) Require(Math.Abs(left) < 0.001f && Math.Abs(right) < 0.001f, "Reverb did not decay.");
+    }
+    Require(peak is > 0.9f and <= 1, "Unbounded or invalid reverb output.");
+    Require(effect.ReturnPeak < 0.001f, "Meter did not settle after the tail.");
+    Console.WriteLine($"Reverb: stereo impulse, decay, brightness, full-scale input and silence OK; peak {peak:F4}.");
+}
+
+static void CheckReverbQueue()
+{
+    var dry = new VarispeedQueue();
+    var wet = new VarispeedQueue();
+    dry.Configure(0.85);
+    wet.Configure(0.85);
+    var input = new short[BlockFrames * 2];
+    var reference = new float[input.Length];
+    var output = new float[input.Length];
+    float previous = 0, maxStep = 0;
+    for (int block = 0; block < 400; block++)
+    {
+        if (block == 100) wet.ConfigureReverb(new(true, 100, 60, 100));
+        if (block is >= 150 and < 230)
+            wet.ConfigureReverb(block % 2 == 0 ? new(true, 5, 4, 0) : new(true, 100, 60, 100));
+        if (block == 240) wet.ConfigureReverb(new());
+        if (block == 260) wet.ConfigureReverb(new(true, 0));
+        if (block == 300) wet.ConfigureReverb(new(true));
+        FillTone(input, block * BlockFrames, 220);
+        dry.Append(input);
+        wet.Append(input);
+        dry.Render(reference);
+        wet.Render(output);
+        Require(dry.Status == wet.Status, "Effects moved the FIFO or changed the playback rate.");
+        bool identical = MemoryMarshal.AsBytes(output.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(reference.AsSpan()));
+        if (block < 100 || block is >= 245 and < 300) Require(identical, "Bypass changed dry samples.");
+        if (block is 110 or 310) Require(!identical, "Effect did not reach queued audio immediately.");
+        for (int i = 0; i < output.Length; i += 2)
+        {
+            maxStep = Math.Max(maxStep, Math.Abs(output[i] - previous));
+            previous = output[i];
+        }
+    }
+    Require(maxStep < 0.05f && wet.Status.Seconds > 0.6, "Abrupt step while automating reverb.");
+    wet.Reset(fadeOut: true);
+    Require(wet.ReverbPeak == 0, "Old reflections remained on the meter after seeking.");
+    wet.Render(output);
+    Require(Math.Abs(output[0] - previous) < 0.05f, "Seek cut the reverb abruptly.");
+    wet.Reset(fadeOut: true);
+    Array.Clear(input);
+    for (int block = 0; block < 100; block++)
+    {
+        wet.Append(input);
+        wet.Render(output);
+        if (block >= 2) Require(output.All(sample => sample == 0), "Old reflections after a seek.");
+    }
+    Console.WriteLine($"Reverb at 0.85x: bit-exact bypass, FIFO intact, peak sample step {maxStep:F5}, seek tail cleared.");
 }
 
 static void CheckUpdates()

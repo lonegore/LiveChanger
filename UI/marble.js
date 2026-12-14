@@ -32,22 +32,84 @@ function artworkTone(image) {
   return rgb.map((value) => Math.round(147 + span * ((value - low) / (high - low) - 0.5)));
 }
 
+// Rasterize the extended sheet once. Each panel is a window onto the same
+// drawing, with the original 600 x 128 area centred on the navigation bar.
+const navigationGlass = $('nav .glass-layer');
+const stoneSheet = new Image();
+stoneSheet.src = 'marble.svg';
+const stoneTexture = stoneSheet.decode().then(() => rasterize(stoneSheet, stoneSheet.naturalWidth));
+
+function rasterize(image, width) {
+  const surface = document.createElement('canvas');
+  surface.width = width;
+  surface.height = Math.round(width * image.naturalHeight / image.naturalWidth);
+  surface.getContext('2d').drawImage(image, 0, 0, width, surface.height);
+  return surface;
+}
+
+function stoneWindow(layer) {
+  const nav = navigationGlass.getBoundingClientRect();
+  const box = layer === navigationGlass ? nav : layer.getBoundingClientRect();
+  const scale = Math.max((nav.width + 18) / 600, (nav.height + 10) / 128);
+  return {
+    width: box.width + 18,
+    height: box.height + 10,
+    x: box.left + box.width / 2 - nav.left - nav.width / 2,
+    y: box.top + box.height / 2 - nav.top - nav.height / 2,
+    scale,
+  };
+}
+
+// Without WebGL, draw the front layer of the same sheet on the shared clock.
+function flatMarble(layer, canvas, view, card) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  let stone;
+  stoneTexture.then((source) => {
+    stone = source;
+    canvas.className = 'flat-stone';
+    layer.append(canvas);
+    wakeFrame();
+  }).catch((error) => console.warn('LiveChanger marble:', error));
+  const resize = new ResizeObserver(wakeFrame);
+  resize.observe(layer);
+  return {
+    get ready() { return !!stone; },
+    tint() {},
+    paint(time, tick) {
+      if (!stone || (view && !view.classList.contains('active')) || (card && !card.classList.contains('active'))) return;
+      const { width, height, x, y, scale } = stoneWindow(layer);
+      if (canvas.width !== Math.round(width)) canvas.width = Math.round(width);
+      if (canvas.height !== Math.round(height)) canvas.height = Math.round(height);
+      const angle = tick * 2 * Math.PI / 9600;
+      const ratio = (0.89 + Math.sin(angle) * 0.024) / scale;
+      const sx = stone.width / 2 + (x - width / 2) * ratio + Math.cos(angle) * 600 * 0.038;
+      const sy = stone.height / 2 + (y - height / 2) * ratio + Math.sin(angle) * 128 * 0.038;
+      ctx.drawImage(stone, sx, sy, width * ratio, height * ratio, 0, 0, canvas.width, canvas.height);
+    },
+  };
+}
+
 function startMarble(panel) {
   const layer = panel.querySelector('.glass-layer');
-  const wide = panel.classList.contains('audio');
+  const audio = panel.classList.contains('audio');
+  const wide = audio || panel.classList.contains('effect-island') || panel.classList.contains('reverb-banner');
+  const view = panel.closest('.view');
+  const card = panel.closest('.effect-panel');
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
-  if (!gl) return null;
+  if (!gl) return audio ? null : flatMarble(layer, canvas, view, card);
   const vertexSource = `
     attribute vec2 point;
     uniform vec2 crop;
+    uniform vec2 offset;
     uniform vec2 orbit;
     uniform vec2 travel;
     varying vec2 front, back;
     varying float across;
     void main() {
       gl_Position = vec4(point, 0.0, 1.0);
-      vec2 local = vec2(point.x, -point.y) * crop;
+      vec2 local = vec2(point.x, -point.y) * crop + offset;
       front = 0.5 + local * (0.445 + orbit.y * 0.012) + orbit * travel * 0.038;
       back = 0.5 - local * 0.37 + vec2(orbit.y, -orbit.x) * travel * 0.11;
       across = 0.56 + 0.5 * point.x - 0.06 * point.y;
@@ -101,27 +163,26 @@ function startMarble(panel) {
   gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 0, 0);
 
   const u = Object.fromEntries(
-    ['crop', 'tint', 'orbit', 'travel', 'sweep'].map((name) => [name, gl.getUniformLocation(program, name)]),
+    ['crop', 'offset', 'tint', 'orbit', 'travel', 'sweep'].map((name) => [name, gl.getUniformLocation(program, name)]),
   );
-  // The wide drawing spans four times as much stone at the same vein spacing.
-  gl.uniform2f(u.travel, wide ? 0.25 : 1, 1);
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const grainWidth = wide ? Math.min(3840, gl.getParameter(gl.MAX_TEXTURE_SIZE)) : 640,
-    grainHeight = wide ? Math.round(grainWidth * 128 / 2400) : 137;
-  const grain = new Image();
-  grain.src = wide ? 'marble-wide.svg' : 'marble.svg';
+  let textureSource = stoneTexture;
+  if (audio) {
+    const grain = new Image();
+    grain.src = 'marble-wide.svg';
+    textureSource = grain.decode().then(() => rasterize(grain, Math.min(3840, gl.getParameter(gl.MAX_TEXTURE_SIZE))));
+  }
 
   const tone = [0.57, 0.57, 0.59];
   let from = [...tone],
     target = [...tone],
-    tintStart = 0,
-    last = 0,
-    tick = 0;
+    tintStart = 0;
+  const period = audio ? 18800 : 9600;
   let ready = false,
     dirty = true;
   const resize = new ResizeObserver(() => {
@@ -129,22 +190,23 @@ function startMarble(panel) {
     wakeFrame();
   });
   let sweepStart = -1000,
-    towardSettings = false;
-  if (!wide) {
+    towardRight = false;
+  if (panel.classList.contains('tab-strip')) {
+    // Capture runs before the button's click handler updates the selection.
     panel.addEventListener('click', (event) => {
-      const tab = event.target.closest('[role=tab]');
-      if (!tab || reduceMotion.matches || tab.matches('[aria-selected=true]')) return;
+      const tab = event.target.closest('button');
+      if (!tab || reduceMotion.matches || tab.matches('.nav-edge, [aria-selected=true], [aria-pressed=true]')) return;
       sweepStart = performance.now();
-      towardSettings = tab.dataset.view === 'config';
+      const box = tab.getBoundingClientRect();
+      const strip = panel.getBoundingClientRect();
+      towardRight = box.left + box.width / 2 > strip.left + strip.width / 2 + 1;
     }, { capture: true });
   }
-  function paint(time) {
-    if (!ready || (reduceMotion.matches && !dirty)) return;
-    if (wide && !player.classList.contains('active')) return;
+  function paint(time, tick) {
+    if (!ready || (audio && reduceMotion.matches && !dirty)) return;
+    if (view && !view.classList.contains('active')) return;
+    if (card && !card.classList.contains('active')) return;
     dirty = false;
-    const delta = Math.min(100, time - (last || time));
-    last = time;
-    if (!reduceMotion.matches) tick += delta;
     // Grow the speed panel in blocks so a window drag doesn't reallocate on every pixel.
     const width = wide
       ? Math.min(4096, Math.ceil(canvas.clientWidth * devicePixelRatio / 128) * 128)
@@ -157,33 +219,38 @@ function startMarble(panel) {
       canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
-    const ratio = canvas.clientWidth / canvas.clientHeight / (grainWidth / grainHeight);
-    gl.uniform2f(u.crop, Math.min(1, ratio), Math.min(1, 1 / ratio));
+    if (audio) {
+      const ratio = canvas.clientWidth / canvas.clientHeight / (3840 / 205);
+      gl.uniform2f(u.crop, Math.min(1, ratio), Math.min(1, 1 / ratio));
+    } else {
+      const box = stoneWindow(layer);
+      const w = box.scale * stoneSheet.naturalWidth, h = box.scale * stoneSheet.naturalHeight;
+      gl.uniform2f(u.crop, box.width / w, box.height / h);
+      gl.uniform2f(u.offset, (2 * box.x) / w, (2 * box.y) / h);
+    }
     const blend = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (time - tintStart) / 1250));
     const weight = blend * blend * (3 - 2 * blend);
     for (let i = 0; i < tone.length; i++) tone[i] = from[i] + (target[i] - from[i]) * weight;
     gl.uniform3fv(u.tint, tone);
-    const angle = (tick * 2 * Math.PI) / (wide ? 18800 : 9600);
+    const angle = (tick * 2 * Math.PI) / period;
     gl.uniform2f(u.orbit, Math.cos(angle), Math.sin(angle));
     const progress = Math.max(0, Math.min(1, (time - sweepStart) / 570));
     gl.uniform2f(
       u.sweep,
-      -0.08 + 1.28 * (towardSettings ? progress : 1 - progress),
+      -0.08 + 1.28 * (towardRight ? progress : 1 - progress),
       Math.sin(Math.PI * progress),
     );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  grain.onload = () => {
-    const surface = document.createElement('canvas');
-    surface.width = grainWidth;
-    surface.height = grainHeight;
-    surface.getContext('2d').drawImage(grain, 0, 0, grainWidth, grainHeight);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, surface);
+  textureSource.then((source) => {
+    if (audio) gl.uniform2f(u.travel, 0.25, 1);
+    else gl.uniform2f(u.travel, 600 / source.width, 128 / source.height);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     layer.append(canvas);
     ready = true;
     resize.observe(layer);
     wakeFrame();
-  };
+  }).catch((error) => console.warn('LiveChanger marble:', error));
   canvas.addEventListener('webglcontextlost', () => {
     ready = false;
     resize.disconnect();

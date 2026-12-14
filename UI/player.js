@@ -1,7 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const player = $('#player'),
-  config = $('#config'),
   cover = $('.cover'),
   artwork = $('.art');
 const volumeHover = $('.volume-hover'),
@@ -21,6 +20,7 @@ let playing = false,
 const transitionItems = ['.art', '.track h1', '.track p', '.transport', '#elapsed', '.progress .painted-slider', '#duration'].map($);
 let coverAnimations = [];
 let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame;
+let reflections;
 const appearance = window.savedAppearance ?? {};
 const marbles = [];
 
@@ -38,16 +38,11 @@ function makeSlider(input, onValue, onCommit) {
 
   function draw() {
     const position = `${(vertical ? 1 - painted : painted) * 100}%`;
-    const x = vertical ? '50%' : position,
-      y = vertical ? position : '50%';
-    fill.setAttribute('x2', x);
-    fill.setAttribute('y2', y);
-    fill.dataset.empty = painted === 0;
-    thumb.setAttribute('cx', x);
-    thumb.setAttribute('cy', y);
-    glow.setAttribute('cx', x);
-    glow.setAttribute('cy', y);
-    if (input === speed) speedTip.style.setProperty('--position', x);
+    fill.setAttribute(vertical ? 'y2' : 'x2', position);
+    fill.toggleAttribute('data-empty', painted === 0);
+    thumb.setAttribute(vertical ? 'cy' : 'cx', position);
+    glow.setAttribute(vertical ? 'cy' : 'cx', position);
+    if (input === speed) speedTip.style.setProperty('--position', position);
   }
 
   function orient(turnVertical) {
@@ -58,6 +53,9 @@ function makeSlider(input, onValue, onCommit) {
     }
     track.setAttribute('x2', vertical ? '50%' : '100%');
     track.setAttribute('y2', vertical ? '0%' : '50%');
+    fill.setAttribute(vertical ? 'x2' : 'y2', '50%');
+    thumb.setAttribute(vertical ? 'cx' : 'cy', '50%');
+    glow.setAttribute(vertical ? 'cx' : 'cy', '50%');
     draw();
   }
 
@@ -296,8 +294,9 @@ for (const type of ['pointerdown', 'focusin'])
 editor.onkeydown = (event) => {
   if (event.key === 'Escape') closeEditor(true);
 };
-for (const panel of $$('nav, .audio')) {
+for (const panel of $$('.tab-strip, .audio, .reverb-banner')) {
   const glass = panel.querySelector('.glass-layer');
+  const stone = panel.classList.contains('audio') ? panel : panel.closest('.app');
   function moveGlint(event) {
     if (reduceMotion.matches || event.pointerType === 'touch') return;
     const rect = panel.getBoundingClientRect();
@@ -305,8 +304,8 @@ for (const panel of $$('nav, .audio')) {
     const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
     panel.style.setProperty('--glint-x', `${x}px`);
     panel.style.setProperty('--glint-y', `${y}px`);
-    panel.style.setProperty('--vein-x', `${(x / rect.width - 0.5) * 16}px`);
-    panel.style.setProperty('--vein-y', `${(y / rect.height - 0.5) * 8}px`);
+    stone.style.setProperty('--vein-x', `${(x / rect.width - 0.5) * 16}px`);
+    stone.style.setProperty('--vein-y', `${(y / rect.height - 0.5) * 8}px`);
     if (!panel.hasAttribute('data-glint')) {
       // Commit the new position while invisible, even during a previous fade-out.
       panel.dataset.glint = 'enter';
@@ -316,7 +315,11 @@ for (const panel of $$('nav, .audio')) {
   }
   panel.addEventListener('pointerenter', moveGlint);
   panel.addEventListener('pointermove', moveGlint);
-  panel.addEventListener('pointerleave', () => panel.removeAttribute('data-glint'));
+  panel.addEventListener('pointerleave', () => {
+    panel.removeAttribute('data-glint');
+    stone.style.removeProperty('--vein-x');
+    stone.style.removeProperty('--vein-y');
+  });
 }
 const seekSlider = makeSlider(
   seek,
@@ -438,7 +441,7 @@ function hintText(node) {
   return node.dataset.hint || node.getAttribute('aria-label');
 }
 function scheduleHint(event) {
-  const node = event.target.closest('button, [data-hint], select[aria-describedby], .track h1, .track p');
+  const node = event.target.closest('button, [data-hint], select[aria-describedby], .effect-knob input, .track h1, .track p');
   if (node === hintTarget || event.pointerType === 'touch') return;
   hideHint();
   if (!node || node.closest('header') || (event.type === 'focusin' && !node.matches(':focus-visible'))) return;
@@ -525,18 +528,72 @@ scrollBar.onwheel = (event) => {
   settingsList.scrollTop += event.deltaY * [1, 16, settingsList.clientHeight][event.deltaMode];
 };
 
-$$('[role=tab]').forEach(
+const nav = $('nav'), navWindow = $('.nav-window'), navTrack = $('.nav-track');
+const tabs = $$('nav [role=tab]');
+const leftEdge = $('#nav-left'), rightEdge = $('#nav-right');
+let navOffset = 0, navLimit = 0;
+function moveTabs(offset, smooth = true) {
+  navOffset = Math.max(0, Math.min(navLimit, offset));
+  navWindow.toggleAttribute('data-sliding', smooth);
+  navWindow.style.setProperty('--offset', `${-navOffset}px`);
+  // Keep the fade outside the viewport when the corresponding edge is clear.
+  const left = leftEdge.toggleAttribute('data-show', navOffset > 10);
+  const right = rightEdge.toggleAttribute('data-show', navLimit - navOffset > 10);
+  navWindow.style.setProperty('--left', left ? '0px' : '36px');
+  navWindow.style.setProperty('--right', right ? '0px' : '36px');
+}
+function revealTab(tab, smooth = true) {
+  const center = tab.offsetLeft + tab.offsetWidth / 2;
+  moveTabs(Math.round(center - navWindow.clientWidth / 2), smooth);
+}
+new ResizeObserver(() => {
+  const limit = navTrack.clientWidth - navWindow.clientWidth;
+  if (navLimit === limit) return;
+  navLimit = limit;
+  navWindow.toggleAttribute('data-overflow', limit > 0);
+  revealTab($('nav [aria-selected=true]'), false);
+}).observe(navWindow);
+function pageTabs(direction) {
+  // Stop in the middle if the center label would otherwise be cropped at both ends.
+  const middle = Math.round(navLimit / 2);
+  const step = navWindow.clientWidth < tabs[1].offsetLeft + tabs[1].offsetWidth + 32 &&
+    (middle - navOffset) * direction > 0;
+  moveTabs(step ? middle : direction > 0 ? navLimit : 0);
+}
+leftEdge.onclick = () => pageTabs(-1);
+rightEdge.onclick = () => pageTabs(1);
+nav.onwheel = (event) => {
+  if (!navLimit || event.ctrlKey) return;
+  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+  event.preventDefault();
+  // Accumulate against the destination, even if the previous glide is still in flight.
+  if (event.deltaMode || Math.abs(delta) >= 50) pageTabs(Math.sign(delta));
+  else moveTabs(navOffset + delta);
+};
+nav.onkeydown = (event) => {
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  tabs[(next + tabs.length) % tabs.length].focus({ preventScroll: true });
+};
+tabs.forEach((tab) => tab.addEventListener('focus', () => {
+  if (navLimit && tab.matches(':focus-visible')) revealTab(tab);
+}));
+tabs.forEach(
   (tab) =>
     (tab.onclick = () => {
+      if (navLimit) revealTab(tab);
       if (tab.getAttribute('aria-selected') === 'true') return;
       interactiveFrames(580);
-      $$('[role=tab]').forEach((item) => item.setAttribute('aria-selected', item === tab));
-      const isConfig = tab.dataset.view === 'config';
+      tabs.forEach((item) => item.setAttribute('aria-selected', item === tab));
       setVolumePopup(false);
-      config.classList.toggle('active', isConfig);
-      config.setAttribute('aria-hidden', !isConfig);
-      player.classList.toggle('active', !isConfig);
-      player.setAttribute('aria-hidden', isConfig);
+      for (const view of $$('.view')) {
+        const selected = view.id === tab.dataset.view;
+        view.classList.toggle('active', selected);
+        view.setAttribute('aria-hidden', !selected);
+      }
     }),
 );
 function setCompact(compact) {
@@ -662,7 +719,9 @@ function frame(time) {
   const scrolling = onPlayer && titleScroll;
   const step = reduceMotion.matches ? 0 : Math.min(100, delta);
   marbleTime += step;
-  marbles.forEach((surface) => surface.paint(time));
+  // Measure visible panels before updating animated styles and slider geometry.
+  marbles.forEach((surface) => surface.paint(time, marbleTime));
+  const rippling = reflections?.paint(delta);
   if (step) {
     backgroundFrame?.(marbleTime);
     if (scrolling) titleScroll.currentTime += step * scrollRate;
@@ -672,7 +731,7 @@ function frame(time) {
   lastFrame = time;
   const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
   const animating = !reduceMotion.matches && (backgroundFrame || scrolling || marbles.some((s) => s.ready));
-  if (interacting || advancing || animating || sliders.some((s) => s.moving)) {
+  if (interacting || advancing || rippling || animating || sliders.some((s) => s.moving)) {
     const period = interacting ? interactivePeriod : framePeriod;
     due = (due && time - due < period ? due : time) + period;
     wakeTimer = setTimeout(

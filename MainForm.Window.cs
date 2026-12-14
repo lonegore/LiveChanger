@@ -55,7 +55,7 @@ internal sealed partial class MainForm
         base.OnFormClosing(e);
         if (e.Cancel) return;
         var normal = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-        var updated = settings with { SpeedPercent = speed };
+        var updated = settings with { SpeedPercent = speed, Reverb = reverb };
         SaveSettings(normal.Width <= 0 || normal.Height <= 0 ? updated : updated with
         {
             WindowWidth = (int)Math.Round(normal.Width * 96d / DeviceDpi),
@@ -397,8 +397,9 @@ internal sealed partial class MainForm
                     InterfaceFailed($"Интерфейс {AppName} не загрузился. Перезапустите приложение или обновите WebView2 Runtime.");
             };
             string appearance = JsonSerializer.Serialize(settings.Appearance, WebJson);
+            string effect = JsonSerializer.Serialize(reverb, WebJson);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                $"window.savedAppearance = {appearance}; window.savedSpeed = {speed};");
+                $"window.savedAppearance = {appearance}; window.savedSpeed = {speed}; window.savedReverb = {effect};");
             if (IsDisposed || Disposing) return;
             core.Navigate(Page);
         }

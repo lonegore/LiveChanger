@@ -1,17 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="256" viewBox="0 0 600 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1408" viewBox="-420 -640 1440 1408">
   <defs>
-    <linearGradient id="stone" x2="1" y2="1"><stop stop-color="#19191b"/><stop offset=".45" stop-color="#363639"/><stop offset="1" stop-color="#19191c"/></linearGradient>
-    <filter id="bend" x="-.2" y="-.6" width="1.4" height="2.2">
+    <!-- Extend the original 600 x 128 navigation stone on every side. -->
+    <linearGradient id="stone" gradientUnits="userSpaceOnUse" gradientTransform="scale(600 128)" spreadMethod="reflect" x2="1" y2="1"><stop stop-color="#19191b"/><stop offset=".45" stop-color="#363639"/><stop offset="1" stop-color="#19191c"/></linearGradient>
+    <filter id="bend" filterUnits="userSpaceOnUse" x="-445" y="-665" width="1490" height="1458">
       <feTurbulence type="fractalNoise" baseFrequency=".011 .022" numOctaves="2" seed="41" result="currents"/>
       <feDisplacementMap in="SourceGraphic" in2="currents" scale="34" xChannelSelector="R" yChannelSelector="G"/>
       <feGaussianBlur stdDeviation="1.15"/>
     </filter>
-    <filter id="mist"><feGaussianBlur stdDeviation="2.4"/></filter>
+    <filter id="mist" filterUnits="userSpaceOnUse" x="-450" y="-670" width="1500" height="1468"><feGaussianBlur stdDeviation="2.4"/></filter>
+    <path id="vein" d="
+      M-570 358C-391 247 -212 236 -50 151C123 60 136 120 237 42S383-7 468-12C654-23 831-186 1170-278
+      M-570 416C-394 288 -258 264 -80 181C74 109 155 150 272 63S434 21 569-40C747-120 942-110 1170-234
+      M-570 470C-372 319 -78 286 114 166c115-72 225-1 343-68S605 66 678-5C805-129 989-83 1170-197
+      M-570 559C-290 396 81 276 245 172c129-82 267-35 365-128S946-7 1170-135"/>
+    <path id="thread" d="
+      M-570 322C-391 198 -192 180 -55 122C77 66 164 82 238 15S407-47 463-57C678-95 895-180 1170-301
+      M-570 441C-329 308 -106 279 59 164c111-77 176-21 274-93S509 0 626-40S904-150 1170-213
+      M-570 523C-288 365 71 261 219 162c115-77 245-25 379-133S982-49 1170-171"/>
+    <g id="rows">
+      <use href="#vein" x="-70" y="-916"/><use href="#vein" x="125" y="-625"/>
+      <use href="#vein" x="-116" y="-423"/><use href="#vein" x="65" y="-201"/>
+      <use href="#vein"/>
+      <use href="#vein" x="-96" y="201"/><use href="#vein" x="112" y="519"/>
+      <use href="#vein" x="-74" y="682"/><use href="#vein" x="55" y="965"/>
+    </g>
   </defs>
-  <rect width="600" height="128" fill="url(#stone)"/>
+  <rect x="-420" y="-640" width="1440" height="1408" fill="url(#stone)"/>
   <g fill="none" filter="url(#bend)">
-    <path d="M-50 151C123 60 136 120 237 42S383-7 468-12M-80 181C74 109 155 150 272 63S434 21 569-40M114 166c115-72 225-1 343-68S605 66 678-5M245 172c129-82 267-35 365-128" stroke="#b1b1b4" stroke-width="17" opacity=".18" filter="url(#mist)"/>
-    <path d="M-50 151C123 60 136 120 237 42S383-7 468-12M-80 181C74 109 155 150 272 63S434 21 569-40M114 166c115-72 225-1 343-68S605 66 678-5M245 172c129-82 267-35 365-128" stroke="#c9c9cc" stroke-width="1.4" opacity=".39"/>
-    <path d="M-55 122C77 66 164 82 238 15S407-47 463-57M59 164c111-77 176-21 274-93S509 0 626-40m-407 202c115-77 245-25 379-133" stroke="#89898c" stroke-width="1.6" opacity=".51"/>
+    <use href="#rows" stroke="#b1b1b4" stroke-width="17" opacity=".18" filter="url(#mist)"/>
+    <use href="#rows" stroke="#c9c9cc" stroke-width="1.4" opacity=".39"/>
+    <g stroke="#89898c" stroke-width="1.6" opacity=".51">
+      <use href="#thread" x="-70" y="-916"/><use href="#thread" x="125" y="-625"/>
+      <use href="#thread" x="-116" y="-423"/><use href="#thread" x="65" y="-201"/>
+      <use href="#thread"/>
+      <use href="#thread" x="-96" y="201"/><use href="#thread" x="112" y="519"/>
+      <use href="#thread" x="-74" y="682"/><use href="#thread" x="55" y="965"/>
+    </g>
   </g>
 </svg>

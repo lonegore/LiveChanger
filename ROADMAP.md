@@ -6,9 +6,10 @@ The goal is to let listeners choose between adjusting audio from another app in 
 
 The milestones follow the planned development order. Version numbers are tentative. A check mark means the feature has shipped in a stable release.
 
-## 1.1.0 · Sound and effects
+## 1.1.x · Sound and effects
 
-- [ ] Add adjustable reverb, an equalizer and Bass Boost.
+- [x] Add adjustable stereo reverb with Simple and Advanced controls (1.1.0).
+- [ ] Add an equalizer and Bass Boost.
 - [ ] Include Slowed, Speed Up, Slowed + Reverb and Nightcore presets.
 - [ ] Let listeners save their own combinations of effects.
 

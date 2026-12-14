@@ -20,6 +20,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const text = (node, value) => {
     if (node.textContent !== value) node.textContent = value;
   };
+  const icon = (button, href) => {
+    const use = button.querySelector('use');
+    if (use.getAttribute('href') !== href) use.setAttribute('href', href);
+  };
   const localized = (note) => (note ? bilingual(note.ru, note.en) : '');
   let visibleError = '',
     dismissTimer,
@@ -225,7 +229,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       ? bilingual('Восстановить размер', 'Restore down')
       : bilingual('Развернуть окно', 'Maximize window');
     button.setAttribute('aria-label', label);
-    button.querySelector('use').setAttribute('href', maximized ? '#restore' : '#maximize');
+    icon(button, maximized ? '#restore' : '#maximize');
   }
 
   function showVolume() {
@@ -376,6 +380,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#reset').disabled = !audio.canReset;
     text($('#delay'), `${audio.delay == null ? '0' : audio.delay.toFixed(1)} ${bilingual('с', 's')}`);
     text($('#queue'), `${audio.queue ?? 0}%`);
+    text($('#effect-status'), audio.capturing
+      ? audio.paused ? bilingual('Пауза', 'Paused') : bilingual('Захват включён', 'Capture active')
+      : bilingual('Запустите захват на вкладке «Плеер».', 'Start capture on the Player tab.'));
     text($('#diagnostic'), devices.waitingForAudio
       ? bilingual('Ожидание звука от плеера', 'Waiting for player audio')
       : localized(audio.diagnostic));
@@ -414,7 +421,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#repeat-button').disabled = !media.canRepeat;
     $('#shuffle-button').setAttribute('aria-pressed', media.shuffle);
     $('#repeat-button').setAttribute('aria-pressed', media.repeat);
-    play.querySelector('use').setAttribute('href', media.playing ? '#pause' : '#play');
+    icon(play, media.playing ? '#pause' : '#play');
     text($('#duration'), timecode(media.duration));
     showError(localized(error));
     showVolume();
@@ -478,7 +485,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   showRate();
   seek.disabled = volume.disabled = true;
   artImage.src = 'cover-empty.svg';
-  for (const panel of $$('nav, .audio')) {
+  for (const panel of $$('.tab-strip, .audio, .reverb-banner')) {
     const surface = startMarble(panel);
     if (surface) marbles.push(surface);
   }
@@ -501,6 +508,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       motion: motion.value === 'on',
       expanded: !player.classList.contains('compact'),
       speedPresets: presets.map((button) => Number(button.value)),
+      detailedReverb: $('#reverb-detailed').getAttribute('aria-pressed') === 'true',
     });
   };
   language.addEventListener('change', saveAppearance);
@@ -722,6 +730,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       else loadArtwork('cover-empty.svg');
     } else if (data.type === 'state') {
       state = data;
+      reflections.meter(data.audio.reverbPeak);
       playing = data.media.playing;
       setPosition(data.media);
       const identity = JSON.stringify([data.audio.byProcess, data.audio.source, data.devices.session]);

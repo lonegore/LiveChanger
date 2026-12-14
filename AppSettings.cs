@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace LiveChanger;
 
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
-    int[]? SpeedPresets = null);
+    int[]? SpeedPresets = null, bool DetailedReverb = false);
 
 internal sealed record AppSettings
 {
@@ -13,6 +13,7 @@ internal sealed record AppSettings
 
     public Appearance? Appearance { get; init; }
     public int SpeedPercent { get; init; } = 100;
+    public ReverbSettings Reverb { get; init; } = new();
     public string? OutputId { get; init; }
     public string? CableId { get; init; }
     public bool EntireComputer { get; init; }

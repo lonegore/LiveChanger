@@ -17,6 +17,14 @@ Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger
 
 Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
 
+Prefer the two-tab layout without effects? Download [LiveChanger 1.0.5](https://github.com/lonegore/LiveChanger/releases/tag/v1.0.5).
+
+## Stereo reverb
+
+Open **Effects → Reverb** and turn it on. Choose **Simple** for one slider or **Advanced** to adjust intensity, decay time and brightness separately. Switching modes preserves your sound and the queue. LiveChanger remembers the settings. Bass Boost, EQ and effect presets are still in development.
+
+In a narrow window, scroll over the top bar or use the arrows at its edges to reveal hidden tabs.
+
 ## Listen to one app
 
 1. Start playing music in your usual player. Leave it unmuted in the Windows mixer.

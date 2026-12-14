@@ -25,6 +25,7 @@ internal sealed class VarispeedQueue : IWaveProvider
     internal static readonly WaveFormat CaptureFormat = new(SampleRate, 16, Channels);
 
     private readonly object gate = new();
+    private readonly StereoReverb reverb = new();
     private readonly float[] ring = new float[CapacitySeconds * SampleRate * Channels];
     private readonly float[] tail = new float[OutgoingFrames * Channels];
     private int tailIndex = OutgoingFrames * Channels;
@@ -61,6 +62,17 @@ internal sealed class VarispeedQueue : IWaveProvider
             requested = speed;
             limitBehavior = behavior;
         }
+    }
+
+    public void ConfigureReverb(ReverbSettings settings)
+    {
+        lock (gate)
+            reverb.Configure(settings);
+    }
+
+    public float ReverbPeak
+    {
+        get { lock (gate) return reverb.ReturnPeak; }
     }
 
     public QueueStatus Status
@@ -219,6 +231,7 @@ internal sealed class VarispeedQueue : IWaveProvider
 
     private void ResetTimeline()
     {
+        reverb.Clear();
         first = cursor = written;
         fraction = 0;
         gain = 0;
@@ -264,6 +277,7 @@ internal sealed class VarispeedQueue : IWaveProvider
                     // Resume at the same cursor once fresh input is available.
                     state = QueueState.Refilling;
                     gain = 0;
+                    reverb.Clear();
                     output[i..].Clear();
                     break;
                 }
@@ -364,6 +378,9 @@ internal sealed class VarispeedQueue : IWaveProvider
             if (index == ring.Length)
                 index = 0;
         }
+        // Process heard time, not captured time. The same final envelope
+        // fades both the direct sound and reflections on seeks and resets.
+        if (reverb.Active) reverb.Process(ref left, ref right);
         output[0] = left * gain;
         output[1] = right * gain;
         fraction += rate;

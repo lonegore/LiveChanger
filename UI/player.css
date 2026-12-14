@@ -80,9 +80,9 @@ header {
   height: var(--header-height);
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-  gap: clamp(6px, 1.3cqw, 10px);
+  gap: 8px;
   align-items: center;
-  padding: 0 clamp(13px, 4cqw - 6px, 20px);
+  padding: 0 20px;
   position: relative;
   z-index: 3;
 }
@@ -131,7 +131,7 @@ button {
     color 0.18s,
     box-shadow 0.18s;
 }
-button:active:not(.cover, .presets button, .speed-readout button, nav button) {
+button:active:not(.cover, .presets button, .speed-readout button, .effects button, nav button) {
   scale: 0.95;
 }
 button:focus-visible,
@@ -144,7 +144,7 @@ select:focus-visible {
   justify-content: flex-end;
   gap: 6px;
 }
-nav,
+.tab-strip,
 .audio {
   position: relative;
   display: grid;
@@ -154,13 +154,65 @@ nav,
     0 2px 4px -1px #0005,
     0 8px 18px -5px #0006;
 }
-nav {
+.tab-strip {
+  --count: 3;
+  --inset: 4px;
   overflow: hidden;
   border-radius: 999px;
-  grid-template-columns: 1fr 1fr;
-  width: clamp(210px, 33cqw + 52px, 270px);
-  padding: 4px;
-  gap: 0;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  padding: var(--inset);
+}
+nav.tab-strip {
+  width: min(100cqw - 280px, 360px + var(--room, 0px) * 0.16);
+  overflow: clip;
+}
+.nav-window {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: clip;
+  border-radius: inherit;
+}
+.nav-window[data-overflow] {
+  mask-image: linear-gradient(to right, transparent 14px, black 36px, black calc(100% - 36px), transparent calc(100% - 14px));
+  mask-size: calc(100% + var(--left) + var(--right)) 100%;
+  mask-position: calc(0px - var(--left)) 0;
+  mask-repeat: no-repeat;
+}
+.nav-window[data-sliding] {
+  transition: mask-size 0.26s, mask-position 0.26s;
+}
+.nav-track {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--count), 1fr);
+  min-width: 352px;
+  border-radius: inherit;
+  --inset: 0px;
+  translate: var(--offset, 0px) 0;
+}
+.nav-window[data-sliding] .nav-track {
+  transition: translate 0.32s var(--ease);
+}
+nav .nav-edge {
+  position: absolute;
+  inset-block: var(--inset);
+  width: 26px;
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s, color 0.18s, visibility 0.18s;
+}
+#nav-left {
+  left: 0;
+}
+#nav-right {
+  right: 0;
+}
+nav .nav-edge[data-show] {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
 }
 .glass-layer {
   position: absolute;
@@ -185,10 +237,17 @@ nav {
     var(--grain, url(marble.svg)) center/cover;
   animation: marble-drift 6.4s ease-in-out infinite alternate;
 }
+.glass-layer:has(.flat-stone) {
+  background-color: var(--tone);
+}
+.glass-layer .flat-stone {
+  mix-blend-mode: luminosity;
+  opacity: 0.87;
+}
 .audio .glass-layer:empty::before {
   animation-duration: 10.7s;
 }
-nav::after,
+.tab-strip::after,
 .audio::before {
   content: '';
   position: absolute;
@@ -222,13 +281,13 @@ nav::after,
   opacity: 0;
   transition: opacity 0.35s, translate 0.15s ease-out;
 }
-nav .glass-layer::after {
+.tab-strip .glass-layer::after {
   scale: 0.65;
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-glint]:hover .glass-layer canvas,
-  [data-glint]:hover .glass-layer:empty::before {
-    translate: var(--vein-x) var(--vein-y);
+  .glass-layer canvas,
+  .glass-layer:empty::before {
+    translate: var(--vein-x, 0px) var(--vein-y, 0px);
   }
   [data-glint]:hover .glass-layer::after {
     opacity: 1;
@@ -238,12 +297,13 @@ nav .glass-layer::after {
     opacity: 0;
   }
 }
-nav::before {
+.tab-strip:not(nav)::before,
+.nav-track::before {
   position: absolute;
   content: '';
-  inset: 4px auto 4px 4px;
-  width: calc(50% - 4px);
-  border-radius: 28px;
+  inset: var(--inset) auto var(--inset) var(--inset);
+  width: calc((100% - 2 * var(--inset)) / var(--count));
+  border-radius: inherit;
   background: color-mix(in srgb, var(--bright) 21%, transparent);
   box-shadow:
     inset 0 0 0 1px #ffffff37,
@@ -251,24 +311,33 @@ nav::before {
     inset 0 -2px 4px #0001,
     0 2px 6px #0004;
   z-index: -1;
+  transform: translateX(calc(var(--selected, 0) * 100%));
   transition: transform 0.38s var(--ease);
 }
-nav:has([data-view='config'][aria-selected='true'])::before {
-  transform: translateX(100%);
+nav:has([data-view='effects'][aria-selected='true']) {
+  --selected: 1;
 }
-nav button {
+nav:has([data-view='config'][aria-selected='true']) {
+  --selected: 2;
+}
+.tab-strip button {
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 8px;
-  min-height: 34px;
-  font-size: 13px;
   font-weight: 700;
   color: var(--muted);
+  border-radius: inherit;
 }
-nav button[aria-selected='true'],
-nav button:hover {
+.tab-strip button:is([aria-selected='true'], [aria-pressed='true'], :hover) {
   color: #fff;
+}
+.tab-strip button:focus-visible {
+  outline-offset: -2px;
+}
+nav button {
+  min-height: 34px;
+  font-size: 13px;
 }
 nav .icon {
   width: 15px;
@@ -278,25 +347,29 @@ nav .icon {
   --slide: -18px;
   position: absolute;
   inset: var(--header-height) var(--gutter) var(--gutter);
+}
+.view,
+.effect-panel {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
   transform: translateX(var(--slide));
   transition:
-    opacity 0.24s ease,
+    opacity var(--fade-out, 0.24s) ease,
     transform 0.33s var(--ease),
     visibility 0.33s;
 }
 .view.config {
   --slide: 18px;
 }
-.view.active {
-  visibility: visible;
+.view.active,
+.effect-panel.active {
+  visibility: inherit;
   opacity: 1;
-  pointer-events: auto;
+  pointer-events: inherit;
   transform: none;
   transition:
-    opacity 0.31s ease,
+    opacity var(--fade-in, 0.31s) ease var(--fade-delay, 0s),
     transform 0.36s var(--ease),
     visibility 0s;
 }
@@ -672,6 +745,8 @@ h1 {
   margin: 0 0 7px;
 }
 .audio {
+  --vein-x: 0px;
+  --vein-y: 0px;
   --grain: url(marble-wide.svg);
   border-radius: calc(16px + var(--room, 0px) * 0.005);
   padding: 9px calc(16px + var(--room, 0px) * 0.008);
@@ -747,12 +822,12 @@ output {
   background: var(--bright);
   box-shadow: 0 0 6px var(--accent);
 }
-:is(.speed-meter, .progress) .slider-thumb {
+:is(.speed-meter, .progress, .effects) .slider-thumb {
   transform-box: fill-box;
   transform-origin: center;
   transition: transform 0.18s var(--ease);
 }
-:is(.speed-meter, .progress) :is([data-over-thumb], [data-dragging]) .slider-thumb {
+:is(.speed-meter, .progress, .effects) :is([data-over-thumb], [data-dragging]) .slider-thumb {
   transform: scale(1.2);
 }
 .slider-glow {
@@ -761,7 +836,7 @@ output {
   opacity: 0;
   transition: opacity 0.18s ease;
 }
-:is(.speed-meter, .progress) [data-dragging] .slider-glow {
+:is(.speed-meter, .progress, .effects) [data-dragging] .slider-glow {
   opacity: 1;
   transition-duration: 0.1s;
 }
@@ -893,7 +968,7 @@ output {
 .slider-fill {
   stroke: var(--accent);
 }
-.slider-fill[data-empty='true'] {
+.slider-fill[data-empty] {
   visibility: hidden;
 }
 .slider-thumb {

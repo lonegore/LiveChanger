@@ -24,7 +24,8 @@ internal sealed partial class MainForm : Form
     private bool byProcess;
     private bool keepQueue;
     private int speed;
-    private long saveSpeedAt;
+    private ReverbSettings reverb;
+    private long saveControlsAt;
     private BufferLimitBehavior limit;
     private GlobalSystemMediaTransportControlsSessionManager? mediaManager;
     private AudioRun? audio;
@@ -45,14 +46,15 @@ internal sealed partial class MainForm : Form
         }
         byProcess = AudioRun.CanTryProcessLoopback && !settings.EntireComputer;
         speed = settings.SpeedPercent is >= 75 and <= 125 ? settings.SpeedPercent : 100;
+        reverb = settings.Reverb?.IsValid() == true ? settings.Reverb : new();
         keepQueue = settings.KeepQueueOnSkip;
         limit = settings.PreserveFullBuffer ? BufferLimitBehavior.Preserve : BufferLimitBehavior.JumpToLive;
         BuildWindow();
         Shown += async (_, _) => await LoadInterfaceAsync();
         timer.Tick += (_, _) =>
         {
-            if (speed != settings.SpeedPercent && Environment.TickCount64 >= saveSpeedAt)
-                SaveSettings(settings with { SpeedPercent = speed });
+            if ((speed != settings.SpeedPercent || reverb != settings.Reverb) && Environment.TickCount64 >= saveControlsAt)
+                SaveSettings(settings with { SpeedPercent = speed, Reverb = reverb });
             if (audio is { SourceExited: false } current)
                 current.RequestVolumeRefresh();
             if (audio?.Failure is { } failure)
@@ -264,6 +266,7 @@ internal sealed partial class MainForm : Form
                 return;
             }
             audio = opened;
+            audio.Queue.ConfigureReverb(reverb);
             history.Clear();
             ObserveMedia(0);
             ConfigureRate();
@@ -382,11 +385,19 @@ internal sealed partial class MainForm : Form
                 if (restart && CanStart)
                     await ToggleAsync();
                 break;
+            case "reverb" when value.ValueKind == JsonValueKind.Object:
+                if (value.Deserialize<ReverbSettings>(WebJson) is { } effect && effect.IsValid() && reverb != effect)
+                {
+                    reverb = effect;
+                    audio?.Queue.ConfigureReverb(effect);
+                    saveControlsAt = Environment.TickCount64 + 400;
+                }
+                return;
             case "speed" when number is >= 75 and <= 125:
                 speed = number;
                 ConfigureRate();
                 // Apply every input immediately, but write only after the slider settles.
-                saveSpeedAt = Environment.TickCount64 + 400;
+                saveControlsAt = Environment.TickCount64 + 400;
                 // The input already shows the new value; the regular state tick supplies meters.
                 return;
             case "pauseBehavior" when text is "keep" or "compensate" or "reset":
@@ -508,6 +519,7 @@ internal sealed partial class MainForm : Form
                 limitBehavior = limit == BufferLimitBehavior.Preserve ? "keep" : "jump",
                 diagnostic,
                 engine = meter?.State.ToString(),
+                reverbPeak = current is { IsPaused: false } && reverb.Enabled ? current.Queue.ReverbPeak : 0,
                 paused = current?.IsPaused == true,
                 actual = meter?.Rate,
                 resets = meter?.LimitResets ?? 0

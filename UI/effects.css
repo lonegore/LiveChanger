@@ -1,0 +1,265 @@
+.effects {
+  --slide: 0px;
+  --grow: clamp(0px, var(--view-h, 100dvh) - 590px, var(--room));
+  --pad: calc(clamp(20px, 4cqw, 29px) + var(--grow) * 0.014);
+  container-type: size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  font-size: calc(14px + var(--grow) * 0.005);
+}
+.effect-island {
+  --count: 4;
+  margin-bottom: clamp(10px, 3cqh, 1.3em);
+  width: min(100%, 41em);
+  font-size: 0.94em;
+}
+.effect-island button {
+  gap: 0.5em;
+  height: clamp(32px, 8cqh, 2.8em);
+}
+.effect-island .icon,
+.reverb-tools .icon {
+  width: 1.22em;
+  height: 1.22em;
+}
+@container (width < 515px) {
+  .effect-island {
+    font-size: 12px;
+  }
+  .effect-island button {
+    gap: 4px;
+  }
+}
+/* Keep one stationary surface and status line while the contents change. */
+.effects::before,
+.effect-panel {
+  grid-area: 2 / 1;
+  width: min(100%, 648px + var(--grow) * 0.38);
+  border-radius: 18px;
+}
+.effects::before {
+  content: '';
+  background: color-mix(in srgb, var(--tone) 8%, #101013c9);
+  box-shadow: inset 0 0 0 1px #ffffff10, 0 8px 26px -10px #0007;
+}
+.effect-panel {
+  /* The headings share a baseline. Clear the old text before revealing the next. */
+  --fade-out: 0.1s;
+  --fade-delay: var(--fade-out);
+  --fade-in: 0.21s;
+  --slide: 18px;
+  overflow: clip;
+}
+.effect-panel:has(~ .effect-panel.active) {
+  --slide: -18px;
+}
+.reverb-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 18px 18px 0 0;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  height: clamp(78px, 23cqh, 8.4em);
+  gap: clamp(6px, 2cqh, 0.8em);
+  padding-inline: var(--pad);
+  background: linear-gradient(110deg, var(--surface), color-mix(in srgb, var(--tone) 36%, #17191e));
+  box-shadow: inset 0 1px 1px #ffffff1f, inset 0 -1px #ffffff0f;
+}
+.reverb-banner .glass-layer {
+  opacity: 0.36;
+  transition: opacity 0.46s;
+  mask-image: linear-gradient(90deg, #0006, #000);
+}
+.reverb-banner:has([aria-checked='true']) .glass-layer {
+  opacity: 0.57;
+}
+#reflections {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 62%;
+  height: 100%;
+  color: var(--accent);
+  mask-image: linear-gradient(90deg, transparent, #000 22%, #000 94%, transparent);
+  opacity: 0.42;
+  transition: opacity 0.38s;
+}
+.reverb-banner:has([aria-checked='true']) #reflections {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #reflections { cursor: pointer; }
+}
+.reverb-banner h1 {
+  font-size: 1.62em;
+}
+#reverb-toggle {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 10px;
+  position: relative;
+  align-items: center;
+  font-size: 0.93em;
+  font-weight: 670;
+  border-radius: 12px;
+}
+#reverb-toggle span {
+  grid-area: 1/2;
+  justify-self: start;
+  transition: opacity 0.22s ease-in-out 0.1s;
+}
+#reverb-toggle span:first-child {
+  color: var(--accent);
+}
+#reverb-toggle[aria-checked='true'] span:first-child,
+#reverb-toggle[aria-checked='false'] span:last-child {
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+}
+#reverb-toggle::before,
+#reverb-toggle::after {
+  content: '';
+  border-radius: 100px;
+  transition: background-color 0.32s, translate 0.36s cubic-bezier(0.35, 0, 0.2, 1), box-shadow 0.36s ease-out;
+}
+#reverb-toggle::before {
+  width: 2.92em;
+  height: 1.69em;
+  background: #ffffff27;
+  box-shadow: inset 0 0 0 1px #ffffff20;
+}
+#reverb-toggle::after {
+  position: absolute;
+  left: 0.23em;
+  width: 1.23em;
+  aspect-ratio: 1;
+  background: var(--bright);
+  box-shadow: 0 1px 4px #0005;
+}
+#reverb-toggle[aria-checked='true']::before {
+  background: var(--accent);
+}
+#reverb-toggle[aria-checked='true']::after {
+  translate: 100%;
+  background: var(--accent-ink);
+}
+#reverb-toggle:hover::before {
+  box-shadow: inset 0 0 0 1px #ffffff42, 0 0 8px var(--subtle);
+}
+#reverb-toggle:is(:active, [data-pulse])::before {
+  box-shadow: inset 0 0 0 1px #ffffff70, inset 0 0 10px #fff3, 0 0 9px color-mix(in srgb, var(--accent) 48%, transparent);
+  transition-duration: 0.32s, 0.36s, 0.13s;
+}
+.reverb-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: clamp(47px, 13.5cqh, 5em);
+  padding-inline: var(--pad);
+  font-size: 0.89em;
+  color: var(--muted);
+}
+.reverb-mode {
+  --count: 2;
+  --inset: 3px;
+  width: 14em;
+}
+.reverb-mode:has(#reverb-detailed[aria-pressed='true']) {
+  --selected: 1;
+}
+.reverb-tools button {
+  height: 2.2em;
+}
+#reverb-default {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 690;
+  border-radius: 8px;
+  margin-right: -0.5em;
+  padding-inline: 0.5em;
+}
+#reverb-default:hover {
+  color: var(--ink);
+  background: #ffffff0b;
+}
+#reverb-default:is(:active, [data-pulse]) {
+  background-color: #ffffff10;
+  box-shadow: inset 0 0 0 1px #ffffff25, 0 0 8px var(--subtle);
+}
+.reverb-controls {
+  padding: 0 var(--pad) clamp(8px, 2.4cqh, 1em);
+}
+.reverb-details {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.4s var(--ease), opacity 0.24s ease 0.09s;
+}
+.reverb-details[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-delay: 0s;
+}
+.reverb-details > div {
+  overflow: hidden;
+  margin-inline: -12px;
+  padding-inline: 12px;
+}
+.reverb-controls:has([inert]) label span:last-child,
+.reverb-controls:not(:has([inert])) label span:first-child {
+  display: none;
+}
+.effect-knob {
+  display: grid;
+  align-content: center;
+  grid-template-columns: 1fr auto;
+  height: clamp(45px, 13cqh, 4.65em);
+  gap: clamp(1px, 1.6cqh - 4px, 0.5em);
+  font-weight: 660;
+}
+.effect-knob output {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.effect-knob .painted-slider {
+  grid-column: 1/-1;
+  margin-inline: -4px;
+}
+#effect-status {
+  margin-top: clamp(8px, 3cqh, 1.3em);
+  font-size: 0.87em;
+  color: var(--muted);
+}
+.effect-preview {
+  display: grid;
+  gap: 0.7em;
+  place-items: center;
+  align-content: center;
+  text-align: center;
+}
+.effect-preview .icon {
+  width: 2.25em;
+  height: 2.25em;
+  color: var(--accent);
+}
+.effect-preview h1 {
+  font-size: 1.4em;
+}
+.effect-preview p {
+  max-width: 25em;
+  text-wrap: balance;
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.effect-preview span {
+  background: var(--subtle);
+  color: var(--accent);
+  font-size: 0.85em;
+  padding: 0.45em 0.85em;
+  border-radius: 99px;
+}
