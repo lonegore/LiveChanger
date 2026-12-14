@@ -31,12 +31,33 @@
 /* Only the active panel contributes to the surface height. */
 .effect-surface {
   position: relative;
-  overflow: clip;
   max-height: 100%;
   width: min(100%, 648px + var(--grow) * 0.38);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.effect-surface::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
   border-radius: 18px;
+  box-shadow: 0 8px 26px -10px #0007;
+  transform-origin: top;
+}
+.effect-clip,
+.effect-window {
+  overflow: clip;
+  border-radius: 18px;
+}
+.effect-window {
+  height: 100%;
   background: color-mix(in srgb, var(--tone) 8%, #101013c9);
-  box-shadow: inset 0 0 0 1px #ffffff10, 0 8px 26px -10px #0007;
+  box-shadow: inset 0 0 0 1px #ffffff10;
+}
+.effect-content {
+  position: relative;
 }
 .effect-panel:not(.active) {
   position: absolute;

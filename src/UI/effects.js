@@ -1,22 +1,37 @@
 {
   const island = $('.effect-island');
   const surface = $('.effect-surface');
-  let resize;
-  // Measure the visible edge, including an interrupted transition. Once the
-  // animation finishes, the active panel controls layout at every window size.
+  const edge = $('.effect-window');
+  const content = $('.effect-content');
+  const timing = { duration: 440, easing: 'cubic-bezier(.36, .06, .24, 1)', fill: 'both' };
+  let motion = [];
+  function endResize() {
+    for (const animation of motion) animation.cancel();
+    motion = [];
+    surface.style.height = '';
+  }
+  // Slide the rounded lower edge and counter-slide its contents. This keeps
+  // controls at native scale and avoids reflow on every display refresh.
   function resizePanel(change) {
-    const from = surface.getBoundingClientRect().height;
-    resize?.cancel();
-    resize = null;
+    const from = edge.getBoundingClientRect().bottom - surface.getBoundingClientRect().top;
+    endResize();
     change();
     const to = surface.getBoundingClientRect().height;
-    if (from !== to && !reduceMotion.matches) {
-      resize = surface.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-        duration: 440, easing: 'cubic-bezier(.36, .06, .24, 1)',
-      });
-      syncTransition(resize);
-    }
+    if (Math.abs(from - to) < 0.1 || reduceMotion.matches || !to) return;
+    const height = Math.max(from, to);
+    surface.style.height = `${height}px`;
+    const slide = (element, direction = 1) => element.animate(
+      [from, to].map(h => ({ transform: `translateY(${direction * (h - height)}px)` })), timing);
+    const move = slide(edge);
+    motion = [
+      move, slide(content, -1), slide($('#effect-status')), slide($('#resume-effects')),
+      surface.animate([from, to].map(h => ({ transform: `scaleY(${h / height})` })),
+        { ...timing, pseudoElement: '::before' }),
+    ];
+    move.onfinish = () => { if (motion[0] === move) endResize(); };
   }
+  window.addEventListener('resize', endResize);
+  reduceMotion.addEventListener('change', endResize);
   const choices = $$('.effect-island .nav-track button');
   choices.forEach((button, index) => {
     button.onclick = () => {
@@ -32,9 +47,12 @@
           panel.inert = !selected;
         }
       });
-      for (const animation of $('#effects').getAnimations({ subtree: true })) {
-        if (['color', 'transform', 'opacity', 'visibility'].includes(animation.transitionProperty))
-          syncTransition(animation);
+      // Only text needs paint throttling. Leave the highlight and panel motion
+      // on the browser timeline, like the main navigation.
+      for (const choice of choices) {
+        for (const animation of choice.getAnimations()) {
+          if (animation.transitionProperty === 'color') syncTransition(animation);
+        }
       }
     };
   });
