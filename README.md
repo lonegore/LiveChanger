@@ -1,37 +1,61 @@
-# LiveChanger
+<div align="center">
 
-[Русский](README.ru.md) · [Download for Windows](https://github.com/lonegore/LiveChanger/releases/latest) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
+<img src="src/UI/LiveChanger.svg" width="72" alt="">
 
-Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
+<h1>LiveChanger</h1>
+
+**Your music. Your speed. Your sound.**
+
+LiveChanger is a free, open-source Windows app that lets you change the speed and sound of your music as you listen.
+
+Try **Slowed + Reverb** or **Sped Up** in your usual music app or through a built-in streaming service. No need to download or edit audio files.
+
+[![Latest release](https://img.shields.io/github/v/release/lonegore/LiveChanger?label=release&color=f5b4d2)](https://github.com/lonegore/LiveChanger/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/lonegore/LiveChanger/total?color=f5b4d2)](https://github.com/lonegore/LiveChanger/releases)
+![Windows 10 and 11 x64](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-f5b4d2)
+[![MIT license](https://img.shields.io/badge/license-MIT-f5b4d2)](LICENSE)
+
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-f5b4d2?style=for-the-badge)](https://github.com/lonegore/LiveChanger/releases/latest)
+
+[Русский](README.ru.md) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
+
+</div>
 
 ![LiveChanger playing BITCH! by Мэйби Бэйби at 0.90× in compact view](docs/screenshots/1.2.1/player-en.png)
 
-## Download
+## What you can do
 
-Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger/releases/latest). Open it, drag the `LiveChanger` folder to your desktop or another writable location, then run `LiveChanger.exe` inside that folder.
+- **Choose what you hear.** Play music in LiveChanger, capture a single app or process audio from the whole computer with a virtual audio cable.
+- **Change speed from 0.75× to 1.25×.** Pitch drops as you slow a song down and rises as you speed it up. Save three favorite speeds.
+- **Shape the sound in real time.** Add reverb, boost the bass, fine-tune ten EQ bands and save a mix of effects.
+- **Follow the lyrics.** The current line stays highlighted as you change speed on supported tracks.
+- **Make the player yours.** Switch between compact and large artwork and let the cover set the colors.
 
-| Windows x64 | What you need |
+## Music services
+
+| Built-in service | Status |
 | --- | --- |
-| **Portable** | Includes .NET. Choose this if you're unsure. |
-| **Lite** | Requires the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). |
+| <img src="docs/icons/wave.svg" width="18" alt=""> **Yandex Music** | Available · Experimental |
+| <img src="docs/icons/spotify.svg" width="18" alt=""> Spotify | Planned |
+| <img src="docs/icons/soundcloud.svg" width="18" alt=""> SoundCloud | Planned |
+| <img src="docs/icons/music.svg" width="18" alt=""> Apple Music | Planned |
 
-Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
-
-## Yandex Music in LiveChanger
-
-1. Open **Services** and sign in on the Yandex Music website. Full playback and personal recommendations depend on your account, region and subscription.
-2. Start **My Vibe**, open your collection or search for a track. The speed controls are right below the site. Click the sun icon to turn **My Vibe colors** on or off. Other tabs keep your usual theme.
-3. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start** to apply speed and effects. **Direct with effects** uses the web player without building up a capture queue. To use a separate output device, stop processing and choose **Settings → Audio → Yandex Music → Capture with effects**.
+Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 
 ![Yandex Music open in Services with LiveChanger matching the pink glow of My Vibe](docs/screenshots/1.2.1/services-en.png)
 
 *The website labels in this screenshot are translated for illustration. LiveChanger’s language setting applies to the app, not the Yandex Music website.*
 
+<details>
+<summary>Catalog, alternate recordings and account access</summary>
+
 **Catalog · Beta** opens LiveChanger’s own view of Yandex Music. Scroll through liked tracks without changing pages. Use **Site** to return to the full web player.
 
 **Originals** in the catalog uses the [F_ckCensor community index](https://github.com/fcensor-data/FkCensorData). Click **FC** to switch versions for a matching song. Automatic replacement is off by default. Recordings, lyrics and artwork are fetched separately from the community repositories.
 
-The integration is experimental and depends on the Yandex web player. The sign-in profile is stored in `Data/YandexMusic` beside the application.
+The integration depends on the Yandex web player. Full playback and personal recommendations depend on your account, region and subscription. The sign-in profile is stored in `Data/YandexMusic` beside the application.
+
+</details>
 
 ## Synced lyrics
 
@@ -45,30 +69,62 @@ Click the artwork to switch between compact and large covers. Hover over the spe
 
 ## Effects and presets
 
-Open **Effects** to shape the sound as you listen. Use the **Effects** button in the player to switch between the original and processed sound without clearing the queue.
-
-- **Reverb** and **Bass** each have a single slider in **Simple** mode. Choose **Advanced** to adjust reverb intensity, decay and brightness, or bass gain, center frequency and bandwidth.
-- **Equalizer** adjusts ten bands from 32 Hz to 16 kHz. Right-click a slider to reset that band to 0 dB.
-- **Atmospheres** lets you blend two of eight scenes. Select **A** or **B**, choose a scene, then adjust the mix and depth. Drag the star on the **Map** to change the tone and sense of space. Double-click to return to the center.
-- Open **Atmospheres → Presets** to save your combination of effects. Loading a preset keeps your current playback speed.
+Try **0.85×** with a touch of **Reverb** for a Slowed + Reverb mix. Or blend two of the eight **Atmospheres** and drag the star on the sound map to change the tone and sense of space. Use the **Effects** button in the player to compare the sound with and without effects.
 
 ![Mixing two scenes in Atmospheres](docs/screenshots/1.2.1/scenes-en.jpg)
 
-## Listen to one app
+<details>
+<summary>Fine-tune effects and save presets</summary>
+
+- **Reverb** and **Bass** each have a single slider in **Simple** mode. Choose **Advanced** to adjust reverb intensity, decay and brightness, or bass gain, center frequency and bandwidth.
+- **Equalizer** adjusts ten bands from 32 Hz to 16 kHz. Right-click a slider to reset that band to 0 dB.
+- In **Atmospheres**, select **A** or **B**, choose a scene, then adjust the mix and depth. Double-click the **Map** to return the star to the center.
+- Open **Atmospheres → Presets** to save your combination of effects. Loading a preset keeps your current playback speed.
+
+</details>
+
+## Download for Windows
+
+Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger/releases/latest). Extract the `LiveChanger` folder to your desktop or another writable location, then run `LiveChanger.exe` inside that folder.
+
+| Windows 10 / 11 x64 | What you need |
+| --- | --- |
+| **Portable** | Includes .NET. Choose this if you're unsure. |
+| **Lite** | Requires the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). |
+
+Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
+
+## Quick start
+
+### Built-in player
+
+1. Open **Services**, sign in on the Yandex Music website and play a track.
+2. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start**, then move the speed slider or try **×0.9**.
+3. Open **Effects** to adjust the sound. **Direct with effects** changes playback speed without building up a capture queue. For a separate output device, stop processing and choose **Settings → Audio → Yandex Music → Capture with effects**.
+
+### Your usual music app
 
 1. Start playing music in your usual player. Leave it unmuted in the Windows mixer.
 2. In **Settings → Audio**, select **Single app** and choose the player. If it's missing, click **Refresh list** or choose **Other app…** and select an audio process.
 3. Set **Output device** to your headphones or speakers. Return to **Player**, press **Start** and choose a speed with the slider or the **×0.9**, **×1** and **×1.1** buttons. To change the source or output device later, press **Stop** first.
 
-If you select a player before playback starts, play music on this computer. LiveChanger will detect its audio automatically. If several processes match, choose one in **Settings → Audio → Audio process**.
-
 Use **−** and **+** beside the speed value to adjust it in **0.01×** steps. Right-click any of the three presets below the slider to set its value from **0.75 to 1.25**. Click **Save**, then click the button to use that speed. LiveChanger remembers both your presets and the last speed you selected.
+
+## Setup and technical details
+
+<details>
+<summary>Single app capture and Windows mixer volume</summary>
+
+If you select a player before playback starts, play music on this computer. LiveChanger will detect its audio automatically. If several processes match, choose one in **Settings → Audio → Audio process**.
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
 **Why does the Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
 
-## Listen to the entire computer
+</details>
+
+<details>
+<summary>Listen to the entire computer with a virtual audio cable</summary>
 
 This mode needs a virtual audio cable. It captures **everything routed to that cable**.
 
@@ -79,7 +135,12 @@ This mode needs a virtual audio cable. It captures **everything routed to that c
 
 To isolate one app on a system without process capture, route only that app to the cable in the Windows volume mixer.
 
-## Speed and delay during capture
+</details>
+
+<details>
+<summary>Speed, pitch and delay during capture</summary>
+
+Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz.
 
 The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. **Buffer** shows the estimated delay in seconds and the percentage of the 120-second queue in use.
 
@@ -94,21 +155,30 @@ Right-click the artwork to pick a player. Once selected, left-click the artwork 
 
 Track information and playback controls depend on what the player shares with Windows. The displayed track position is an estimate based on the queued audio. If the player briefly disappears from Windows between tracks, LiveChanger keeps the track information for queued audio. In-app volume control requires the player to expose a compatible Windows accessibility slider.
 
-## HD artwork
+</details>
+
+<details>
+<summary>HD artwork and online lookup</summary>
 
 Some players send Windows a 150×150 thumbnail. By default, LiveChanger displays it immediately and looks for a 1000×1000 cover when artwork is missing or smaller. It matches the artist and title, checks the duration when available and prefers the same album. If a match isn't available, the Windows artwork stays in place. **Settings → Diagnostics → Track artwork** shows the source and image size.
 
 Automatic search sends the artist and track title to Yandex Music and, if needed, Deezer. Audio is never uploaded. To disable online lookup, select **Settings → Appearance → HD artwork → Windows only**.
 
-## Updates and portable data
+</details>
 
-Starting with 1.0.3, opening **Settings** checks GitHub for a newer stable release. Click the version notice at the top or scroll to **Updates**. Click **Check** to check again or **Download manually** to open the release page in your browser.
+<details>
+<summary>Updates and portable data</summary>
+
+Opening **Settings** checks GitHub for a newer stable release. Click the version notice at the top or scroll to **Updates**. Click **Check** to check again or **Download manually** to open the release page in your browser.
 
 To install in place, stop audio processing and click **Update and restart**. LiveChanger downloads the same edition, verifies the ZIP against GitHub's SHA-256 digest, replaces `LiveChanger.exe` and restarts. Your settings stay in place. To upgrade manually from an earlier version, close LiveChanger and copy `LiveChanger.settings.json` to the new folder before running it.
 
 Both editions keep `LiveChanger.settings.json` beside the EXE. The WebView2 profile is in `Data/WebView2`. The temporary mixer recovery journal is `Data/volume.json`. The old WebView2 cache in `%LOCALAPPDATA%\LiveChanger` is no longer needed. Windows and .NET can still use system temporary files.
 
-## Build and test
+</details>
+
+<details>
+<summary>Build and test</summary>
 
 On Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and WebView2:
 
@@ -120,6 +190,14 @@ dotnet run --project LiveChanger.csproj -c Release --no-build
 
 With no arguments, `Checks` tests pitch, effects, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
 
-## License
+With [Node.js](https://nodejs.org/) installed, run `node Checks/recording-level.mjs` and `node Checks/lyrics.mjs` to check recording levels and synced lyrics.
 
-[MIT](LICENSE) © Ayore. See [third-party licenses](licenses/README.txt) for bundled components.
+</details>
+
+## Roadmap
+
+Local file playback, a music library and more streaming services are on the [roadmap](ROADMAP.md). [Report a bug or suggest a feature](https://github.com/lonegore/LiveChanger/issues).
+
+[MIT license](LICENSE) · [Third-party licenses](licenses/README.txt)
+
+**Created by Ayore**
