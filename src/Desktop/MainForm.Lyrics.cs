@@ -13,6 +13,18 @@ internal sealed partial class MainForm
     private long lyricsSerial;
     private sealed record LyricView(string? Status, string[]? Rows, int? Active);
 
+    private async Task SetLyricsVisibleAsync(bool visible)
+    {
+        lyricsVisible = visible;
+        if (lyricsRequest == null) return;
+        LayoutMusicSite();
+        if (visible || musicSite?.CoreWebView2 is not { } core) return;
+        // Dismiss only our temporary Vibe menu before the native view appears.
+        // The fullscreen lyrics panel stays open across tab changes.
+        try { await core.ExecuteScriptAsync("window.liveChangerCloseLyricsMenu?.()"); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+    }
+
     private static bool IsLyricsResponse(Uri url, long trackId)
     {
         if (url.IdnHost is not ("api.music.yandex.ru" or "api.music.yandex.net" or
@@ -115,6 +127,7 @@ internal sealed partial class MainForm
             }
             long deadline = Environment.TickCount64 + 7500;
             bool following = false;
+            long lostAt = 0;
             while (musicReady && musicSite?.CoreWebView2 == core &&
                    musicNavigation == navigation && !token.IsCancellationRequested &&
                    (following || Environment.TickCount64 < deadline))
@@ -134,8 +147,9 @@ internal sealed partial class MainForm
                     listening = false;
                     resolving = null;
                 }
-                if (following && (minimized || !lyricsVisible || !musicBounds.IsEmpty))
+                if (minimized || !lyricsVisible || !musicBounds.IsEmpty)
                 {
+                    lostAt = 0;
                     await Task.Delay(250, token);
                     continue;
                 }
@@ -144,21 +158,31 @@ internal sealed partial class MainForm
                 double duration = heardDisplay.Value.Duration;
                 string song = FormattableString.Invariant($"{{title:{title},duration:{duration}}}");
                 string json = await core.ExecuteScriptAsync($"window.liveChangerLyrics?.({serial},{song})");
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || heardDisplay?.Track != heard.Track) return;
                 if (cached != null && json != "null") break;
+                bool present = false;
                 if (json.Length is > 4 and <= 400000 &&
                     JsonSerializer.Deserialize<LyricView>(json, WebJson) is { } view)
                 {
-                    if (view.Status == "preview")
+                    if (view.Status is "preview" or "missing" or "unavailable")
                     {
-                        status = "preview";
+                        status = view.Status;
                         break;
                     }
+                    present = view.Status == "following";
                     if (view.Active is >= -1 and < 2000 && (following || view.Rows is { Length: > 0 and <= 2000 }))
                     {
-                        following = true;
+                        following = present = true;
                         Send(new { type = "syncLyrics", id, view.Rows, view.Active });
                     }
+                }
+                // A remount may briefly remove the scroller. A missing one
+                // must not keep an old set of lines alive for the whole song.
+                if (present) lostAt = 0;
+                else if (following)
+                {
+                    if (lostAt == 0) lostAt = Environment.TickCount64;
+                    else if (Environment.TickCount64 - lostAt >= 700) break;
                 }
                 await Task.WhenAny(ready.Task, Task.Delay(100, token));
             }
@@ -171,7 +195,10 @@ internal sealed partial class MainForm
             {
                 if (listening) core.WebResourceResponseReceived -= OnResponse;
                 if (musicSite?.CoreWebView2 == core && navigation == musicNavigation)
-                    await core.ExecuteScriptAsync($"window.liveChangerLyrics?.({serial})");
+                {
+                    string timed = text != null || cached != null ? "true" : "false";
+                    await core.ExecuteScriptAsync($"window.liveChangerLyrics?.({serial},null,{timed})");
+                }
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
             if (lyricsRequest == request)

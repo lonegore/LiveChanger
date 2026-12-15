@@ -138,7 +138,7 @@ function connectLyrics(send) {
       status = lines.length ? '' : data.status === 'preview' ? 'preview' : 'missing';
       // A quick skip back can leave the site's lyrics control disabled for
       // the entire first request. Give it one retry without changing tabs.
-      if (status === 'missing' && !retried) {
+      if (status === 'missing' && data.status !== 'unavailable' && !retried) {
         retried = true;
         retry = setTimeout(() => {
           if (!enabled || !id || id !== media.lyricsKey || !player.classList.contains('active')) return;

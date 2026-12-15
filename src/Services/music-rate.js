@@ -339,14 +339,49 @@
   const lyricMenu = '[data-test-id="VIBE_CONTEXT_MENU_SYNC_LYRICS_ITEM"]';
   const fullscreen = '[class*=FullscreenPlayerDesktop_root]';
   const scroller = '[class*=SyncLyricsScroller_root]';
-  let lyrics, openedPanel;
+  const menuEntries = '[role=menuitem], [data-test-id=VIBE_CONTEXT_MENU], ' +
+    '[data-test-id^=VIBE_CONTEXT_MENU_]:not([data-test-id=VIBE_CONTEXT_MENU_BUTTON])';
+  const menuVisible = () => [...document.querySelectorAll(menuEntries)].some(visible);
+  const normalizeTitle = value => value?.trim().toLowerCase().replace(/\s+/g, ' ');
+  const lyricTitle = bar => normalizeTitle(navigator.mediaSession?.metadata?.title ||
+    bar?.querySelector('a[href*="/track/"]')?.textContent ||
+    bar?.querySelector('[data-test-id=VIBE_PLAYERBAR_TRACK_NAME]')?.innerText);
+  const lyricRoot = () => [...document.querySelectorAll(scroller)].find(visible);
+  let lyrics, openedPanel, lastRows, snapshotTimer, dismissingMenu;
   function closeLyricsMenu() {
     const menu = lyrics?.menu;
     if (!menu) return;
     lyrics.menu = null;
-    if (menu.ariaExpanded === 'true' || document.querySelector(lyricMenu)) menu.click();
+    if (!menu.isConnected) return;
+    if (menuVisible()) {
+      menu.click();
+      return;
+    }
+    if (performance.now() - lyrics.menuAt > 300) {
+      if (menu.ariaExpanded === 'true') menu.click();
+      return;
+    }
+    // The tab can change in between the click and Music mounting the popup.
+    // Cancel dismissal on user input so we can't close a manually opened menu.
+    const observer = new MutationObserver(() => {
+      if (!menuVisible()) return;
+      stop();
+      if (menu.isConnected) menu.click();
+    });
+    const timer = setTimeout(stop, 300);
+    function stop() {
+      observer.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener('pointerdown', stop, true);
+      dismissingMenu = false;
+    }
+    dismissingMenu = true;
+    document.addEventListener('pointerdown', stop, true);
+    observer.observe(document.body, { childList: true, subtree: true });
   }
+  window.liveChangerCloseLyricsMenu = closeLyricsMenu;
   function restoreLyrics() {
+    clearTimeout(snapshotTimer);
     closeLyricsMenu();
     lyrics = null;
     if (!openedPanel) return;
@@ -361,6 +396,15 @@
       active?.click();
     }
   }
+  function rememberRows(root, title) {
+    // Music can publish the next title before replacing the previous
+    // scroller. A cleared highlight alone doesn't make these new lyrics.
+    const content = root.textContent;
+    if (!content || (lastRows && lastRows.title !== title &&
+        lastRows.root.deref() === root && lastRows.content === content)) return false;
+    lastRows = { title, root: new WeakRef(root), content };
+    return true;
+  }
   function readLines(root) {
     // Reopening an already loaded song need not produce another download.
     // Only copy its lines once, then return changes of highlight.
@@ -370,7 +414,7 @@
         lyrics.nodes[0].textContent !== lyrics.first || root.childElementCount !== lyrics.count) {
       let nodes = [...root.querySelectorAll('[class*=SyncLyricsScroller_line]')];
       if (!nodes.length) nodes = [...root.querySelectorAll('[data-test-id="SYNC_LYRICS_LINE"]')];
-      if (!nodes.length || nodes.length > 2000) return null;
+      if (!nodes.length || nodes.length > 2000 || !rememberRows(root, lyrics.title)) return null;
       lyrics.nodes = nodes;
       lyrics.first = nodes[0].textContent;
       lyrics.count = root.childElementCount;
@@ -378,46 +422,57 @@
       return { active: lyrics.active, rows: nodes.map(node => node.textContent.trim().slice(0, 1000)) };
     }
     const index = lyrics.nodes.indexOf(active);
-    if (index === lyrics.active) return null;
+    if (index === lyrics.active) return { status: 'following' };
     lyrics.active = index;
     return { active: index };
   }
-  window.liveChangerLyrics = (serial, request) => {
+  window.liveChangerLyrics = (serial, request, timed) => {
     if (!request) {
       if (!serial) restoreLyrics();
       else if (lyrics?.serial === serial) {
         closeLyricsMenu();
+        if (timed && !lyrics.nodes) {
+          // A fast LRC response can finish the reader before the site has
+          // painted any rows. Remember their owner without ongoing polling.
+          const title = lyrics.title;
+          const snapshot = () => {
+            const root = document.querySelector(scroller);
+            return root && lyricTitle(playerBar()) === title && rememberRows(root, title);
+          };
+          if (!snapshot()) snapshotTimer = setTimeout(snapshot, 500);
+        }
         lyrics = null;
       }
       return;
     }
     const bar = playerBar();
-    const link = bar?.querySelector('a[href*="/track/"]');
-    const title = navigator.mediaSession?.metadata?.title || link?.textContent ||
-      bar?.querySelector('[data-test-id=VIBE_PLAYERBAR_TRACK_NAME]')?.innerText;
-    const normalize = value => value?.trim().toLowerCase().replace(/\s+/g, ' ');
+    const title = lyricTitle(bar);
     const duration = window.liveChangerRate()?.[1] || request.duration;
-    if (!duration || normalize(title) !== normalize(request.title)) return null;
+    if (!duration || title !== normalizeTitle(request.title)) return null;
     if (lyrics?.serial !== serial) {
       // The fullscreen player stays mounted as Music advances the queue.
       // Reset only the row cache; toggling the panel here races the next song.
+      clearTimeout(snapshotTimer);
       closeLyricsMenu();
-      lyrics = { serial, retryAt: 0 };
+      lyrics = { serial, title, retryAt: 0, started: performance.now() };
     }
     const panel = document.querySelector(fullscreen);
     if (openedPanel && panel && !openedPanel.panel) openedPanel.panel = new WeakRef(panel);
-    const root = document.querySelector(scroller);
+    const root = lyricRoot();
     if (root) {
+      closeLyricsMenu();
       lyrics.retryAt = 0;
-      return readLines(root);
+      const lines = readLines(root);
+      if (lines) return lines;
+      return performance.now() - lyrics.started > 1800 ? { status: 'missing' } : null;
     }
     if (duration <= 31) return request.duration > 31 ? null : { status: 'preview' };
     if (performance.now() < lyrics.retryAt) return null;
     const controls = [...(panel || bar)?.querySelectorAll(lyricControl) || []].filter(enabled);
     if (controls.some(item => item.ariaPressed === 'true' || item.className.includes('syncLyricsButton_active')))
       return { status: 'open' };
-    const menuItem = document.querySelector(lyricMenu) || [...document.querySelectorAll('[role=menuitem]')]
-      .find(node => visible(node) && /^(показать текст песни|show lyrics)$/i.test(node.innerText.trim()));
+    const menuItem = lyrics.menu && (document.querySelector(lyricMenu) || [...document.querySelectorAll('[role=menuitem]')]
+      .find(node => visible(node) && /^(показать текст песни|show lyrics)$/i.test(node.innerText.trim())));
     const button = menuItem || controls.find(visible) || controls[0];
     if (enabled(button)) {
       if (!openedPanel?.panel?.deref()?.isConnected)
@@ -427,14 +482,20 @@
       button.click();
       return { status: 'open' };
     } else if (lyrics.menu) {
-      if (performance.now() - lyrics.menuAt > 1100) {
+      const elapsed = performance.now() - lyrics.menuAt;
+      if (elapsed > 1100 || (elapsed > 400 && menuVisible())) {
+        const populated = menuVisible();
         closeLyricsMenu();
-        lyrics.retryAt = performance.now() + 650;
+        return { status: populated ? 'unavailable' : 'missing' };
       }
+    } else if (panel) {
+      // The Vibe "…" button belongs to the page behind the fullscreen
+      // player. Never open its menu over a song without a lyrics control.
+      if (performance.now() - lyrics.started > 1500) return { status: 'missing' };
     } else {
       const menu = bar?.querySelector('[data-test-id=VIBE_CONTEXT_MENU_BUTTON]') ||
         (bar?.matches(vibeBar) && bar.querySelector('button[aria-label="Контекстное меню"],button[aria-label="Context menu" i]'));
-      if (enabled(menu) && menu.ariaExpanded !== 'true') {
+      if (!dismissingMenu && enabled(menu) && menu.ariaExpanded !== 'true' && !menuVisible()) {
         lyrics.menu = menu;
         lyrics.menuAt = performance.now();
         menu.click();

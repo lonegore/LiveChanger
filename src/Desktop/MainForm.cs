@@ -425,8 +425,7 @@ internal sealed partial class MainForm : Form
                 await ReadSyncLyricsAsync(song);
                 break;
             case "lyricsVisible":
-                lyricsVisible = value.ValueKind == JsonValueKind.True;
-                if (lyricsRequest != null) LayoutMusicSite();
+                await SetLyricsVisibleAsync(value.ValueKind == JsonValueKind.True);
                 break;
             case "musicBadges":
                 SaveSettings(settings with { ShowOriginalMatches = value.ValueKind == JsonValueKind.True });
@@ -634,12 +633,13 @@ internal sealed partial class MainForm : Form
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null ? null : meter!.Value.Seconds + current.OutputSeconds;
-        var diagnostic = directMusic ? new Notice("Яндекс Музыка без захвата", "Yandex Music without capture") :
+        var diagnostic = directMusic ? new Notice("Яндекс Музыка · Обработка включена", "Yandex Music · Processing on") :
+            DirectSelected ? new("Яндекс Музыка · Обработка выключена", "Yandex Music · Processing off") :
             starting ? new("Открытие WASAPI…", "Opening WASAPI…") :
             current == null ? new("Захват выключен", "Capture stopped") :
             byProcess ? new("Захват приложения включён, оригинал приглушён", "App capture active, original audio attenuated") :
             new("Захват выхода виртуального кабеля", "Capturing the virtual cable output");
-        if (byProcess && !AudioRun.CanTryProcessLoopback)
+        if (byProcess && !DirectSelected && !AudioRun.CanTryProcessLoopback)
             diagnostic = new("Захват по процессу недоступен на этой сборке Windows.", "App capture is unavailable on this Windows build.");
         else if (SameEndpoint)
             diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
