@@ -131,7 +131,7 @@ button {
     color 0.18s,
     box-shadow 0.18s;
 }
-button:active:not(.cover, .meters button, .speed-readout button, .effects button, nav button) {
+button:active:not(.cover, .meters button, .speed-readout button, .effects button, .tab-strip button, [role='switch']) {
   scale: 0.95;
 }
 button:focus-visible,
@@ -163,7 +163,8 @@ select:focus-visible {
   padding: var(--inset);
 }
 nav.tab-strip {
-  width: min(100cqw - 280px, 360px + var(--room, 0px) * 0.16);
+  --count: 4;
+  width: min(100cqw - 280px, 480px + var(--room, 0px) * 0.22);
   overflow: clip;
 }
 .nav-window {
@@ -186,7 +187,7 @@ nav.tab-strip {
   isolation: isolate;
   display: grid;
   grid-template-columns: repeat(var(--count), 1fr);
-  min-width: 352px;
+  min-width: 472px;
   border-radius: inherit;
   --inset: 0px;
   translate: var(--offset, 0px) 0;
@@ -289,10 +290,10 @@ nav.tab-strip {
   .glass-layer:empty::before {
     translate: var(--vein-x, 0px) var(--vein-y, 0px);
   }
-  [data-glint]:hover .glass-layer::after {
+  [data-glint]:hover > .glass-layer::after {
     opacity: 1;
   }
-  [data-glint='enter']:hover .glass-layer::after {
+  [data-glint='enter']:hover > .glass-layer::after {
     transition: none;
     opacity: 0;
   }
@@ -317,8 +318,11 @@ nav.tab-strip {
 nav:has([data-view='effects'][aria-selected='true']) {
   --selected: 1;
 }
-nav:has([data-view='config'][aria-selected='true']) {
+nav:has([data-view='services'][aria-selected='true']) {
   --selected: 2;
+}
+nav:has([data-view='config'][aria-selected='true']) {
+  --selected: 3;
 }
 .tab-strip button {
   display: flex;
@@ -349,7 +353,7 @@ nav .icon {
   inset: var(--header-height) var(--gutter) var(--gutter);
 }
 .view,
-.effect-panel {
+.effect-panel, .service-panel {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -362,15 +366,23 @@ nav .icon {
 .view.config {
   --slide: 18px;
 }
+/* Only the two secondary strips share a baseline. Start the incoming
+   slide with its fade so the fastest part of the motion is visible. */
+.view.swap-strips {
+  --fade-out: .09s;
+  --fade-delay: var(--fade-out);
+  --fade-in: .26s;
+  --slide-delay: var(--fade-out);
+}
 .view.active,
-.effect-panel.active {
+.effect-panel.active, .service-panel.active {
   visibility: inherit;
   opacity: 1;
   pointer-events: inherit;
   transform: none;
   transition:
     opacity var(--fade-in, 0.31s) ease var(--fade-delay, 0s),
-    transform 0.36s var(--ease),
+    transform calc(.36s - var(--slide-delay, 0s)) var(--ease) var(--slide-delay, 0s),
     visibility 0s;
 }
 .player {
@@ -837,12 +849,12 @@ output {
   background: var(--bright);
   box-shadow: 0 0 6px var(--accent);
 }
-:is(.speed-meter, .progress, .effects) .slider-thumb {
+:is(.speed-meter, .progress, .effects, .music-dock) .slider-thumb {
   transform-box: fill-box;
   transform-origin: center;
   transition: transform 0.18s var(--ease);
 }
-:is(.speed-meter, .progress, .effects) :is([data-over-thumb], [data-dragging]) .slider-thumb {
+:is(.speed-meter, .progress, .effects, .music-dock) :is([data-over-thumb], [data-dragging]) .slider-thumb {
   transform: scale(1.2);
 }
 .slider-glow {
@@ -851,7 +863,7 @@ output {
   opacity: 0;
   transition: opacity 0.18s ease;
 }
-:is(.speed-meter, .progress, .effects) [data-dragging] .slider-glow {
+:is(.speed-meter, .progress, .effects, .music-dock) [data-dragging] .slider-glow {
   opacity: 1;
   transition-duration: 0.1s;
 }
@@ -962,7 +974,13 @@ output {
   flex-direction: column;
 }
 .queue-meters[data-stacked] .buffer-line,
+.queue-meters:not([data-direct]) .direct-label,
+.queue-meters[data-direct] :is(.buffer-line, .buffer-stack),
 .queue-meters:not([data-stacked]) .buffer-stack { opacity: 0; }
+.queue-meters[data-stacked] .direct-label {
+  justify-content: center;
+  font-size: min(1em, 15cqw);
+}
 .painted-slider {
   position: relative;
   height: 24px;
@@ -1230,7 +1248,7 @@ output {
     padding-inline: clamp(4px, 5cqw - 20px, 9px);
   }
 }
-.config-scroll {
+.config-scroll, #music-list, .originals-scroll {
   grid-area: 2/1;
   overflow: auto;
   scrollbar-width: none;
@@ -1273,7 +1291,7 @@ output {
   letter-spacing: 0.11em;
   margin: 4px 0 7px;
 }
-.config, #scene-library {
+.config, #scene-library, .services {
   --choice-in: 0.42s cubic-bezier(0.33, 0.05, 0.3, 1);
   --choice-out: 0.68s ease-out 0.05s;
 }
@@ -1285,7 +1303,7 @@ output {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 7px 10px 7px 12px;
   margin-bottom: 8px;
   border-radius: 12px;
   color: var(--bright);
@@ -1296,6 +1314,10 @@ output {
 #capture-lock .icon {
   flex: none;
   color: var(--accent);
+}
+#settings-start {
+  margin-left: auto;
+  min-width: 6.5em;
 }
 .field {
   display: grid;
@@ -1370,20 +1392,22 @@ option {
     color: var(--ink);
     scrollbar-width: thin;
   }
+  option, .music-row {
+    transition: background-color var(--choice-out), color var(--choice-out), scale .24s var(--ease);
+  }
   option {
     min-height: 31px;
     padding: 6px 9px;
     border-radius: 9px;
     white-space: normal;
     background: transparent;
-    transition: background-color var(--choice-out), color var(--choice-out);
   }
   option + option {
     margin-top: 4px;
   }
-  option:is(:hover, :focus-visible) {
+  option:is(:hover, :focus-visible), .music-row:is(:hover, :has(:focus-visible)) {
     background-color: color-mix(in srgb, var(--accent) 11%, transparent);
-    transition: background-color var(--choice-in), color var(--choice-in);
+    transition: background-color var(--choice-in), color var(--choice-in), scale .24s var(--ease);
     color: #f3f6fa;
     outline: none;
   }
@@ -1421,10 +1445,12 @@ option {
 }
 .field .action {
   justify-self: end;
-  transition: background-color var(--choice-out);
 }
-.field .action:enabled:hover {
-  transition: background-color var(--choice-in);
+.field .action, .services .action, .music-pages button {
+  transition: background-color var(--choice-out), scale .24s var(--ease);
+}
+.field .action:enabled:hover, .services .action:enabled:hover, .music-pages button:enabled:hover {
+  transition: background-color var(--choice-in), scale .24s var(--ease);
 }
 .credits {
   display: flex;

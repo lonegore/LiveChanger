@@ -38,8 +38,8 @@ internal sealed partial class MainForm : Form
     private Notice? error;
 
     private sealed record Notice(string Ru, string En);
-    private sealed record MediaChoice(string Key, GlobalSystemMediaTransportControlsSession Session, string Name);
-    private sealed record Option(string Id, string Name);
+    private sealed record MediaChoice(string Key, GlobalSystemMediaTransportControlsSession? Session, string Name);
+    private sealed record Option(string Id, string Name, bool Embedded = false);
 
     public MainForm()
     {
@@ -59,7 +59,8 @@ internal sealed partial class MainForm : Form
         };
         settings = settings with
         {
-            SoundPresets = (settings.SoundPresets ?? []).Where(p => p?.IsValid() == true).Take(48).ToArray()
+            SoundPresets = (settings.SoundPresets ?? []).Where(p => p?.IsValid() == true).Take(48).ToArray(),
+            MusicLikes = (settings.MusicLikes ?? []).Where(id => id > 0).Distinct().Take(20000).ToArray()
         };
         keepQueue = settings.KeepQueueOnSkip;
         limit = settings.PreserveFullBuffer ? BufferLimitBehavior.Preserve : BufferLimitBehavior.JumpToLive;
@@ -78,6 +79,8 @@ internal sealed partial class MainForm : Form
                 Stop(new($"Аудиопоток остановлен: {failure.Message}", $"Audio stream stopped: {failure.Message}"));
             else if (audio?.SourceExited == true)
                 Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
+            if (directMusic && !minimized && !readingMusicClock) _ = SyncMusicAsync();
+            PollMusicTrack();
             PollMedia();
             if (!minimized && !checkingSource && Environment.TickCount64 >= nextSourceCheck &&
                 PendingPlayer is { } pending)
@@ -94,6 +97,12 @@ internal sealed partial class MainForm : Form
         FormClosed += (_, _) =>
         {
             updateRequest?.Cancel();
+            searchRequest?.Cancel();
+            accountCheck?.Cancel();
+            likeLifetime.Cancel();
+            likeLifetime.Dispose();
+            CloseLibrary();
+            CloseMusicSite();
             timer.Dispose();
             UnbindMedia();
             Stop();
@@ -134,17 +143,21 @@ internal sealed partial class MainForm : Form
 
     private static string ProcessKey(AudioProcess p) => $"{p.Id}:{p.Started.Ticks}";
 
+    private bool MatchesPlayer(AudioProcess source, MediaChoice choice) =>
+        choice.Key == MusicKey ? source.Id == musicBrowserId :
+        source.Id != musicBrowserId && source.MatchesMediaSession(choice.Name);
+
     private string? MatchMediaSession()
     {
         if (!byProcess || process == null)
             return null;
-        var matches = sessions.Where(item => process.MatchesMediaSession(item.Session.SourceAppUserModelId)).Take(2).ToArray();
+        var matches = sessions.Where(item => MatchesPlayer(process, item)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0].Key : null;
     }
 
     private AudioProcess? MatchProcess(MediaChoice session)
     {
-        var matches = processes.Where(p => p.MatchesMediaSession(session.Name)).Take(2).ToArray();
+        var matches = processes.Where(p => MatchesPlayer(p, session)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
 
@@ -152,10 +165,10 @@ internal sealed partial class MainForm : Form
     {
         get
         {
-            if (!byProcess || !Idle || manualSource || process != null || selectedSession == null)
+            if (!byProcess || !Idle || DirectSelected || manualSource || process != null || selectedSession == null)
                 return null;
             var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
-            return choice != null && !processes.Any(p => p.MatchesMediaSession(choice.Name)) ? choice : null;
+            return choice != null && !processes.Any(p => MatchesPlayer(p, choice)) ? choice : null;
         }
     }
 
@@ -224,6 +237,7 @@ internal sealed partial class MainForm : Form
                 previous.FirstOrDefault(item => Equals(item.Session, session))?.Key ??
                     (++nextSessionKey).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 session, session.SourceAppUserModelId)).ToArray();
+            IncludeMusicPlayer();
             if (!sessions.Any(item => item.Key == selectedSession))
             {
                 // A new Windows session object can still belong to the same player.
@@ -250,19 +264,28 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private bool Idle => audio == null && !starting;
+    private bool Idle => audio == null && !directMusic && !starting;
     private bool SameEndpoint => !byProcess && cable != null && cable.Id == output?.Id;
-    private bool CanStart => Idle && updatePhase != "downloading" && output != null && !SameEndpoint &&
-        (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null);
+    private bool CanStart => Idle && updatePhase != "downloading" &&
+        (DirectSelected ? musicReady : output != null && !SameEndpoint &&
+            (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null));
 
     private async Task ToggleAsync()
     {
-        if (audio != null)
+        if (audio != null || directMusic)
         {
             Stop();
             return;
         }
-        if (!CanStart || output is not { } target)
+        if (!CanStart) return;
+        if (DirectSelected)
+        {
+            error = null;
+            directMusic = true;
+            await SyncMusicAsync(speed, requirePlayer: true);
+            return;
+        }
+        if (output is not { } target)
             return;
 
         var source = byProcess ? process : null;
@@ -277,7 +300,7 @@ internal sealed partial class MainForm : Form
                 volumeGuardStarted = true;
             }
             var opened = await AudioRun.OpenAsync(source, byProcess ? null : cable, target, speed / 100.0, limit);
-            if (IsDisposed)
+            if (IsDisposed || (source != null && source != process))
             {
                 opened.Dispose();
                 return;
@@ -301,10 +324,20 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private void ConfigureRate() => audio?.Queue.Configure(speed / 100.0, limit);
+    private void ConfigureRate()
+    {
+        if (directMusic) _ = SyncMusicAsync(speed);
+        else audio?.Queue.Configure(speed / 100.0, limit);
+    }
 
     private void Stop(Notice? reason = null)
     {
+        if (directMusic)
+        {
+            directMusic = false;
+            musicClock = null;
+            _ = SyncMusicAsync(0);
+        }
         var current = audio;
         audio = null;
         history.Clear();
@@ -338,6 +371,74 @@ internal sealed partial class MainForm : Form
         int number = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int parsed) ? parsed : -1;
         switch (action)
         {
+            case "musicSearch" when value.ValueKind == JsonValueKind.Object:
+                await SearchMusicAsync(value);
+                break;
+            case "musicWave":
+                await ToggleWaveAsync();
+                break;
+            case "musicBands":
+                await ReadBandsAsync();
+                break;
+            case "musicWheel":
+                wheelRequest?.Cancel();
+                if (number >= 0) await ReadWheelAsync(number);
+                break;
+            case "musicRecommendation" when value.ValueKind == JsonValueKind.Object:
+                await ChooseWaveAsync(value);
+                break;
+            case "musicAccount":
+                await CheckMusicAccountAsync();
+                break;
+            case "musicLike" when value.ValueKind == JsonValueKind.Object:
+                await MusicLikeAsync(value);
+                break;
+            case "musicControl" when value.ValueKind == JsonValueKind.Object:
+                await MusicControlAsync(value);
+                break;
+            case "playerMusic" when value.ValueKind == JsonValueKind.Object:
+                await MusicControlAsync(value, fromPlayer: true);
+                break;
+            case "musicOriginals":
+                await UpdateOriginalsAsync(value.ValueKind == JsonValueKind.True);
+                break;
+            case "originalOptions" when value.ValueKind == JsonValueKind.Object:
+                var options = value.Deserialize<OriginalOptions>(WebJson);
+                if (options.Audio != settings.Originals.Audio) versionOverrides.Clear();
+                SaveSettings(settings with { Originals = options });
+                nextTrackCheck = nextDockCheck = 0;
+                await UpdateOriginalsAsync(false);
+                ReportTrack();
+                break;
+            case "musicVersion" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long trackId):
+                ToggleMusicVersion(trackId);
+                break;
+            case "originalLyrics":
+                await ShowLyricsAsync();
+                break;
+            case "musicBadges":
+                SaveSettings(settings with { ShowOriginalMatches = value.ValueKind == JsonValueKind.True });
+                break;
+            case "musicOpen" when number >= 0:
+                OpenMusicTrack(number);
+                break;
+            case "musicCopy" when value.ValueKind == JsonValueKind.Object:
+                CopyMusicLink(value);
+                break;
+            case "musicPlay" when value.ValueKind == JsonValueKind.Object:
+                await PickMusicAsync(value);
+                break;
+            case "musicList":
+                watchingMusic = value.ValueKind == JsonValueKind.True;
+                if (watchingMusic && !checkedMusicSession && restoreMusicBy == 0)
+                    restoreMusicBy = Environment.TickCount64 + 3500;
+                break;
+            case "musicBounds":
+                SetMusicBounds(value);
+                break;
+            case "musicSite":
+                await MusicSiteAsync(text, number);
+                break;
             case "checkUpdate":
                 await CheckUpdateAsync(automatic: text == "auto");
                 break;
@@ -357,6 +458,11 @@ internal sealed partial class MainForm : Form
                 break;
             case "onlineArtwork" when text is "auto" or "windows":
                 SaveSettings(settings with { OnlineArtwork = text == "auto" });
+                break;
+            case "musicMode" when Idle && byProcess && MusicSelected && text is "direct" or "capture":
+                error = null;
+                SaveSettings(settings with { CaptureMusic = text == "capture" });
+                SelectPlayer(MusicKey);
                 break;
             case "mode" when Idle && text is "app" or "system":
                 error = null;
@@ -391,7 +497,7 @@ internal sealed partial class MainForm : Form
             case "pickSession" when !mediaBusy && !loadingSessions && !starting:
                 if (text == selectedSession || !(byProcess && text == "manual" || sessions.Any(s => s.Key == text)))
                     break;
-                bool restart = byProcess && audio != null;
+                bool restart = byProcess && (audio != null || directMusic);
                 error = null;
                 if (restart)
                 {
@@ -415,6 +521,7 @@ internal sealed partial class MainForm : Form
                 {
                     effects = updated;
                     audio?.Queue.ConfigureEffects(effects);
+                    if (directMusic) _ = SyncMusicAsync(speed);
                     saveControlsAt = Environment.TickCount64 + 400;
                 }
                 return;
@@ -447,6 +554,11 @@ internal sealed partial class MainForm : Form
             case "play" when CanPlay && (!holdingPause || IsPlaying):
                 await PlayOrPause();
                 break;
+            case "previous" or "next" when MusicQueueSelected:
+                int target = QueueTarget(action == "next" ? 1 : -1);
+                if (CanAcceptMediaCommand && target >= 0 && target < musicQueue.Length)
+                    await PlayMusicAsync(musicQueue, target);
+                break;
             case "previous" when CanControl && playback!.Controls.IsPreviousEnabled:
                 await MediaCommand(new("Предыдущий трек", "Previous track"), s => s.TrySkipPreviousAsync().AsTask(), true);
                 break;
@@ -461,6 +573,10 @@ internal sealed partial class MainForm : Form
                 break;
             case "repeat" when CanControl && playback!.Controls.IsRepeatEnabled:
                 await RepeatAsync();
+                break;
+            case "inspectVolume" when MusicSelected:
+                nextDockCheck = 0;
+                PollMusicDock();
                 break;
             case "inspectVolume":
                 await InspectVolumeAsync();
@@ -498,7 +614,8 @@ internal sealed partial class MainForm : Form
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null ? null : meter!.Value.Seconds + current.OutputSeconds;
-        var diagnostic = starting ? new Notice("Открытие WASAPI…", "Opening WASAPI…") :
+        var diagnostic = directMusic ? new Notice("Яндекс Музыка без захвата", "Yandex Music without capture") :
+            starting ? new("Открытие WASAPI…", "Opening WASAPI…") :
             current == null ? new("Захват выключен", "Capture stopped") :
             byProcess ? new("Захват приложения включён, оригинал приглушён", "App capture active, original audio attenuated") :
             new("Захват выхода виртуального кабеля", "Capturing the virtual cable output");
@@ -508,13 +625,15 @@ internal sealed partial class MainForm : Form
             diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
         bool waitingForAudio = PendingPlayer != null;
-        bool needsProcess = byProcess && (manualSource || (choice != null && !waitingForAudio &&
+        bool needsProcess = byProcess && !DirectSelected && (manualSource || (choice != null && !waitingForAudio &&
             (process == null || MatchProcess(choice) != process)));
         var display = heardDisplay;
         SyncCoverLookup(display);
         var controls = playback?.Controls;
         double pace = DisplayRate(meter);
         var buttons = TransportButtons();
+        var music = MusicSelected ? dockState : null;
+        bool musicReadyForControls = music != null && musicReady && !SwitchingMusic;
         var state = new
         {
             type = "state",
@@ -531,6 +650,8 @@ internal sealed partial class MainForm : Form
             audio = new
             {
                 byProcess,
+                directSelected = DirectSelected,
+                directMusic,
                 idle = Idle,
                 capturing = current != null,
                 starting,
@@ -547,17 +668,18 @@ internal sealed partial class MainForm : Form
                 limitBehavior = limit == BufferLimitBehavior.Preserve ? "keep" : "jump",
                 diagnostic,
                 engine = meter?.State.ToString(),
-                reverbPeak = peaks.Reverb,
-                bassPeak = peaks.Bass,
+                reverbPeak = directMusic ? musicReverbPeak : peaks.Reverb,
+                bassPeak = directMusic ? musicBassPeak : peaks.Bass,
+                musicEffectsFailed = directMusic && musicEffectsFailed,
                 paused = current?.IsPaused == true,
-                actual = meter?.Rate,
+                actual = directMusic ? speed / 100.0 : meter?.Rate,
                 resets = meter?.LimitResets ?? 0
             },
             devices = new
             {
-                processes = processes.Select(p => new Option(ProcessKey(p), p.ToString())),
+                processes = processes.Select(p => new Option(ProcessKey(p), p.ToString(), p.Id == musicBrowserId)),
                 endpoints = endpoints.Select(e => new Option(e.Id, e.Name)),
-                sessions = sessions.Select(s => new Option(s.Key, s.Name)),
+                sessions = sessions.Select(s => new Option(s.Key, s.Name, s.Key == MusicKey)),
                 session = selectedSession,
                 manualSource,
                 waitingForAudio,
@@ -575,18 +697,30 @@ internal sealed partial class MainForm : Form
                 position = display?.Position ?? 0,
                 duration = display?.Duration ?? 0,
                 pace,
-                playing = IsPlaying || holdingPause,
+                playing = musicReadyForControls && music!.Toggle && currentTrack != 0 && !holdingPause
+                    ? trackPlaying : IsPlaying || holdingPause,
                 canPlay = CanPlay || holdingPause,
                 canSeek = CanSeek,
                 seekBlocked = SeekBlockedReason,
                 canPrevious = buttons.Previous,
                 canNext = buttons.Next,
-                canShuffle = CanControl && controls!.IsShuffleEnabled,
-                canRepeat = CanControl && controls!.IsRepeatEnabled,
-                shuffle = playback?.IsShuffleActive == true,
-                repeat = playback?.AutoRepeatMode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track
+                embedded = MusicSelected,
+                musicKey = music?.Key,
+                like = musicReadyForControls && CanRateMusic ? music!.Like : 0,
+                dislike = musicReadyForControls && CanRateMusic ? music!.Dislike : 0,
+                canShuffle = MusicSelected ? musicReadyForControls && music!.Shuffle > 0 : CanControl && controls!.IsShuffleEnabled,
+                canRepeat = MusicSelected ? musicReadyForControls && music!.Repeat > 0 : CanControl && controls!.IsRepeatEnabled,
+                shuffle = MusicSelected ? music?.Shuffle >= 2 : playback?.IsShuffleActive == true,
+                repeat = MusicSelected ? music?.Repeat >= 2 :
+                    playback?.AutoRepeatMode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track,
+                repeatOne = music?.Repeat == 3
             },
-            volume = new { phase = volumePhase, percent = volumePercent, canOpen = PlayerProcess != null },
+            volume = new
+            {
+                phase = !MusicSelected ? volumePhase : music?.Volume != null ? "ready" : music == null ? "loading" : "unavailable",
+                percent = !MusicSelected ? volumePercent : music?.Mute == 2 ? 0 : music?.Volume,
+                canOpen = !MusicSelected && PlayerProcess != null
+            },
             error
         };
         Send(state);

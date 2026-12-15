@@ -12,7 +12,7 @@ internal sealed record AtmosphereSettings(bool Enabled = false, int First = 0, i
 // their tails. The manual reverb, EQ and bass remain independently adjustable.
 internal sealed class StereoAtmosphere
 {
-    private readonly record struct Scene(float Cutoff, float Low, float Air, float Width,
+    internal readonly record struct Scene(float Cutoff, float Low, float Air, float Width,
         float Drive, float Tape, float Room, float Decay, float Brightness,
         float Water = 0, float Road = 0, float Echo = 0, float Shimmer = 0);
 
@@ -28,6 +28,8 @@ internal sealed class StereoAtmosphere
         new(4400, 1.25f, -0.14f, 0.95f, 0.62f, 0, 42, 18, 19),   // Underground
         new(13200, -.08f, .16f, 1.04f, .1f, 0, 40, 35, 62, Echo: 1) // Distant Memory
     ];
+
+    internal static IReadOnlyList<Scene> Presets => Scenes;
 
     private const float Step = 1f / (VarispeedQueue.SampleRate * 0.06f);
     private readonly StereoReverb room = new();

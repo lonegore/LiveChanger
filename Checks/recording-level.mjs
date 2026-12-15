@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+// Feed the production worklet stereo PCM in memory, without a browser,
+// network, audio device or per-machine volume settings.
+const script = readFileSync(new URL('../src/Services/music-dsp.js', import.meta.url), 'utf8');
+for (const sampleRate of [44100, 48000, 96000]) {
+  let Guard, switches = 0;
+  runInNewContext(script, {
+    sampleRate,
+    AudioWorkletProcessor: class { port = { postMessage() { switches++; } }; },
+    registerProcessor(name, ctor) { if (name === 'recording-level') Guard = ctor; },
+  });
+  let guard = new Guard();
+  const block = value => new Float32Array(128).fill(value);
+  function render(seconds, main, alt) {
+    const inputs = [[block(alt), block(-alt / 2)], [block(main), block(-main / 2)]];
+    const output = [block(0), block(0)];
+    let peak = 0;
+    for (let n = 0; n < seconds * sampleRate; n += 128) {
+      output[0].fill(0);
+      output[1].fill(0);
+      guard.process(inputs, [output]);
+      for (let i = 0; i < 128; i++) {
+        assert.ok(output[1][i] === -output[0][i] / 2, 'preserve stereo balance and polarity');
+        peak = Math.max(peak, Math.abs(output[0][i]));
+      }
+    }
+    return peak;
+  }
+  assert.equal(render(.5, 0, 1), 0, 'no reference: keep the site track');
+  assert.equal(render(.1, .002, .02), 0, 'measure before switching');
+  assert.equal(switches, 0);
+  const peak = render(.4, .002, .02);
+  assert.equal(peak, Math.fround(.002), 'match a much louder master to the float32 reference from the first audible block');
+  assert.equal(render(.4, 0, 0), 0);
+  assert.equal(render(.4, .002, .02), Math.fround(.002), 'no surge on resume');
+  assert.ok(render(1, .02, .0001) <= .0001, 'never amplify a quieter recording');
+  assert.equal(switches, 1);
+  guard = new Guard();
+  assert.equal(render(.5, .125, .125), .125, 'identical masters must switch at unity gain');
+  guard = new Guard();
+  assert.equal(render(.5, .125, .0625), .0625, 'keep the quieter master at its own level');
+
+  const start = () => new Guard({ processorOptions: { atStart: true } });
+  guard = start();
+  assert.equal(render(.25, 0, .02), 0, 'a pending intro must respect mute');
+  assert.equal(render(.04, .002, .02), Math.fround(.002), 'first syllable uses measured attenuation');
+  assert.equal(render(.25, .002, .02), Math.fround(.002), 'do not lift a genuinely quiet reference');
+  guard = start();
+  assert.equal(render(.25, .0002, .02), Math.fround(.0002), 'quiet opening stays quiet');
+  render(.15, .02, .02);
+  const voice = render(.01, .02, .02);
+  assert.ok(voice > .018 && voice <= .02, 'an early fade must not duck the following words for seconds');
+  assert.equal(render(.2, 0, 0), 0, 'mute during the opening');
+  assert.ok(render(.4, .02, .001) <= Math.fround(.001), 'no startup boost');
+  guard = start();
+  render(.08, .0002, .00001);
+  assert.ok(render(.05, .0002, .1) <= Math.fround(.0002), 'decoder noise must not let a loud attack through');
+}
+console.log('Recording level: intro, quiet reference, stereo gain, mute and resume passed.');

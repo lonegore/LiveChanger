@@ -13,22 +13,29 @@ The milestones follow the planned development order. Version numbers are tentati
 - [x] Add eight scenes, scene blending and an interactive sound map (1.1.1).
 - [x] Let listeners save their own combinations of effects (1.1.1).
 
-## 1.2.0 · Built-in audio player
+## 1.2.0 · Yandex Music
+
+- [x] Add a **Services** tab with search, My Vibe, your collection, albums and artist pages.
+- [x] Add a queue, shuffle, repeat and likes for tracks and albums.
+- [x] Change speed and apply effects during direct playback without accumulating delay.
+- [x] Integrate F_ckCensor and let listeners switch versions of individual songs.
+
+## Next · Local files
 
 - [ ] Play MP3, FLAC, WAV and OGG files directly without audio capture. Support dragging files into the window.
 - [ ] Support precise seeking and sustained playback from 0.75× to 1.25× without accumulating delay or resetting the queue when playing files.
 - [ ] Add crossfades, global keyboard shortcuts and a sleep timer.
 
-## 1.3.0 · Music library
+## Music library
 
 - [ ] Add a **Library** tab between **Player** and **Settings** with local music, albums, artists and search.
 - [ ] Add playlists, favorites, recently played tracks, listening history and statistics.
 - [ ] Remember the speed for each track and automatically apply presets to playlists.
 
-## 1.4.0 · Music services
+## Music services
 
 - [ ] Add account connections to Settings.
-- [ ] Start with a separate experimental build for Yandex Music. Test sign-in, search, liked tracks, playlists, albums and My Wave.
+- [ ] Improve the experimental Yandex Music integration, particularly library sync and playback when the web player changes.
 - [ ] Explore Spotify and SoundCloud integrations. For each service, check library access, in-app playback and support for speed and pitch changes separately.
 - [ ] Connect to personal music servers running Navidrome and Jellyfin.
 

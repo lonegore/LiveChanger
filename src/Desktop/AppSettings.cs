@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace LiveChanger;
 
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
-    int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false);
+    int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false,
+    bool ServicesCollapsed = false);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {
@@ -35,6 +36,10 @@ internal sealed record AppSettings
     public string? OutputId { get; init; }
     public string? CableId { get; init; }
     public bool EntireComputer { get; init; }
+    public bool CaptureMusic { get; init; }
+    public long[] MusicLikes { get; init; } = [];
+    public bool ShowOriginalMatches { get; init; } = true;
+    public OriginalOptions Originals { get; init; }
     public string PauseBehavior { get; init; } = "keep";
     public bool KeepQueueOnSkip { get; init; }
     public bool PreserveFullBuffer { get; init; }

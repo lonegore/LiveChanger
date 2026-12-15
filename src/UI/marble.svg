@@ -5,7 +5,7 @@
     <filter id="bend" filterUnits="userSpaceOnUse" x="-445" y="-665" width="1490" height="1458">
       <feTurbulence type="fractalNoise" baseFrequency=".011 .022" numOctaves="2" seed="41" result="currents"/>
       <feDisplacementMap in="SourceGraphic" in2="currents" scale="34" xChannelSelector="R" yChannelSelector="G"/>
-      <feGaussianBlur stdDeviation="1.15"/>
+      <feGaussianBlur stdDeviation=".85"/>
     </filter>
     <filter id="mist" filterUnits="userSpaceOnUse" x="-450" y="-670" width="1500" height="1468"><feGaussianBlur stdDeviation="2.4"/></filter>
     <path id="vein" d="

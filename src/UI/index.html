@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="player.css" />
     <link rel="stylesheet" href="effects.css" />
     <link rel="stylesheet" href="atmospheres.css" />
+    <link rel="stylesheet" href="services.css" />
   </head>
   <body>
     <svg
@@ -23,6 +24,22 @@
       </symbol>
       <symbol id="wave" viewBox="0 0 24 24">
         <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4" />
+      </symbol>
+      <symbol id="muted-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5"/></symbol>
+      <symbol id="heart" viewBox="0 0 24 24">
+        <path d="M12 21 3.8 13C-2 6.9 6.2.3 12 6.5 17.8.3 26 6.9 20.2 13Z" />
+      </symbol>
+      <symbol id="queue" viewBox="0 0 24 24">
+        <path d="M3 5h18M3 11h10M3 17h7m6-4 6 4-6 4Z" />
+      </symbol>
+      <symbol id="original" viewBox="0 0 24 24">
+        <path d="M4 10V6m4 8V3m4 17V6m4 11V4m4 9v-3M2 22 22 2" />
+      </symbol>
+      <symbol id="spotify" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" /><path d="M5.5 9q6.7-2.2 13 1M6.5 12.5q5.7-1.8 11 1M7.5 16q5-1.5 9 .8" />
+      </symbol>
+      <symbol id="soundcloud" viewBox="0 0 24 24">
+        <path d="M2 13v3m3-6v8m3-10v10m3-11a6 6 0 0 1 9 5 3 3 0 0 1-1 6h-8Z" />
       </symbol>
       <symbol id="echo" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="2.6" stroke="none" fill="currentColor" />
@@ -92,6 +109,13 @@
                   <svg class="icon"><use href="#wave" /></svg>
                   <span data-en="Effects">Эффекты</span>
                 </button>
+                <button role="tab" data-view="services" aria-selected="false">
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" />
+                    <rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" />
+                  </svg>
+                  <span data-en="Services">Сервисы</span>
+                </button>
                 <button role="tab" data-view="config" aria-selected="false">
                   <svg class="icon"><use href="#settings" /></svg>
                   <span data-en="Settings">Настройки</span>
@@ -160,6 +184,9 @@
               <p></p>
             </div>
             <div class="transport">
+              <button class="round" id="dislike-button" aria-label="Не нравится" data-en-label="Dislike" hidden disabled>
+                <svg class="icon" viewBox="0 0 24 24"><use href="#heart"/><path d="m3 2 18 20" /></svg>
+              </button>
               <button
                 class="round toggle"
                 id="shuffle-button"
@@ -191,6 +218,9 @@
                 aria-pressed="false"
               >
                 <svg class="icon"><use href="#repeat" /></svg>
+              </button>
+              <button class="round" id="like-button" aria-label="Мне нравится" data-en-label="Like" hidden disabled>
+                <svg class="icon"><use href="#heart"/></svg>
               </button>
               <div class="volume-dock">
                 <button
@@ -271,6 +301,7 @@
                     <span data-en="Buffer:">Буфер:</span>
                     <span><b class="delay">0 с</b> · <b class="queue">0%</b></span>
                   </span>
+                  <span class="direct-label" aria-hidden="true" data-en="Direct">Напрямую</span>
                 </span>
                 <span id="buffer-help" hidden data-en="Playback delay and percentage of the 120-second buffer in use.">Задержка воспроизведения и заполненность буфера на 120 секунд.</span>
                 <button id="effects-master" class="action" aria-pressed="false" aria-describedby="effects-help" data-en="Effects">Эффекты</button>
@@ -541,6 +572,307 @@
           <span id="effect-status"></span>
           <button id="resume-effects" hidden data-en="Effects bypassed · Enable">Эффекты отключены · Включить</button>
         </section>
+        <section class="view services" id="services" aria-hidden="true" role="tabpanel">
+          <div class="tab-strip effect-island" id="service-picker" role="group" aria-label="Выбор сервиса" data-en-label="Choose a service">
+            <span class="glass-layer" aria-hidden="true"></span>
+            <div class="nav-window">
+              <div class="nav-track">
+                <button aria-pressed="true" aria-controls="yandex-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#wave" /></svg>
+                  <span data-en="Yandex Music">Яндекс Музыка</span>
+                </button>
+                <button aria-pressed="false" aria-controls="spotify-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#spotify" /></svg><span>Spotify</span>
+                </button>
+                <button aria-pressed="false" aria-controls="soundcloud-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><span>SoundCloud</span>
+                </button>
+                <button aria-pressed="false" aria-controls="apple-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#music" /></svg><span>Apple Music</span>
+                </button>
+              </div>
+            </div>
+            <button class="nav-edge nav-left" tabindex="-1" aria-label="Прокрутить влево" data-en-label="Scroll left">
+              <svg class="icon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg>
+            </button>
+            <button class="nav-edge nav-right" tabindex="-1" aria-label="Прокрутить вправо" data-en-label="Scroll right">
+              <svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+            </button>
+          </div>
+          <div class="service-surface">
+          <button id="service-fold" aria-controls="service-picker" aria-expanded="true" data-hint="">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>
+          </button>
+          <div class="service-panel active" id="yandex-panel">
+          <div class="music-catalog">
+          <div class="catalog-scroll">
+            <form id="music-search" role="search">
+              <button type="button" class="action" id="music-chart" aria-label="Назад" data-en-label="Back" hidden>
+                <svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+              </button>
+              <button class="action" type="button" id="music-home" data-en="Site">Сайт</button>
+              <label>
+                <button aria-label="Найти" data-en-label="Search">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></svg>
+                </button>
+                <input id="music-query" type="search" maxlength="160" autocomplete="off" spellcheck="false"
+                  aria-label="Поиск треков и исполнителей" data-en-label="Search tracks and artists" />
+              </label>
+              <button class="action" type="button" id="music-login">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 7 0 0 1 16 0" /></svg>
+                  <span>Войти</span>
+              </button>
+            </form>
+            <div class="wave-card effect-banner">
+              <span class="glass-layer" aria-hidden="true"></span>
+              <div class="wave-heading">
+                <button id="music-wave" data-hint=""><svg class="icon"><use href="#play" /></svg></button>
+                <span><strong data-en="My Vibe">Моя волна</strong><small aria-live="polite"></small></span>
+              </div>
+              <button id="wave-gear" aria-label="Рекомендации Моей волны" data-en-label="My Vibe recommendations" aria-expanded="false" aria-controls="wave-wheel">
+                <svg class="icon" viewBox="0 0 24 24"><path d="m9.5 4 .6-2h3.8l.6 2 2 1.1 2.2-.5 2 3.4-1.6 1.7v4.6l1.6 1.7-2 3.4-2.2-.5-2 1.1-.6 2h-3.8l-.6-2-2-1.1-2.2.5-2-3.4 1.6-1.7V9.7L3.3 8l2-3.4 2.2.5Z"/><circle cx="12" cy="12" r="3.6"/></svg>
+              </button>
+              <button id="wave-reset" class="effect-banner" hidden>
+                <span class="glass-layer" aria-hidden="true"></span>
+                <span class="wave-source"></span><svg class="icon"><use href="#close"/></svg>
+              </button>
+              <svg class="wave-signal" viewBox="0 -36 300 72" preserveAspectRatio="none" aria-hidden="true">
+                <path/><path/><path/><path/><path/>
+              </svg>
+            </div>
+            <div class="music-links">
+              <button class="action" id="music-likes" data-destination="likes">
+                <svg class="icon"><use href="#heart" /></svg><span data-en="My Favorites">Мои лайки</span>
+              </button>
+              <button class="action" data-destination="playlists">
+                <svg class="icon"><use href="#layers" /></svg><span data-en="Playlists">Плейлисты</span>
+              </button>
+              <button class="action" data-destination="albums">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" /><circle cx="12" cy="12" r="2.5"/><path d="M6 12a6 6 0 0 1 6-6" /></svg>
+                <span data-en="Albums">Альбомы</span>
+              </button>
+              <button class="action" data-destination="chart">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M4 20v-6m5 6V7m6 13V3m5 17V10"/></svg>
+                <span data-en="Charts">Чарты</span>
+              </button>
+              <button class="action" id="music-originals">
+                <svg class="icon"><use href="#original" /></svg><span data-en="Originals">Оригиналы</span>
+              </button>
+            </div>
+            <div class="music-heading">
+              <div class="music-caption">
+                <button id="music-heart" data-hint="" hidden>
+                  <svg class="icon"><use href="#heart" /></svg>
+                  <svg class="icon"><use href="#play" /></svg>
+                </button>
+                <h1 id="music-title"></h1>
+              </div>
+              <div class="music-pages" hidden>
+                <div class="music-pager">
+                  <button id="music-back" aria-label="Предыдущая страница" data-en-label="Previous page">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg>
+                  </button>
+                  <span id="music-count" aria-live="polite"></span>
+                  <button id="music-retry" class="action" data-en="Can’t play · Open site" hidden>Не играет · К сайту</button>
+                  <button id="music-next" aria-label="Следующая страница" data-en-label="Next page">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+                  </button>
+                </div>
+                <button id="music-filter" aria-pressed="false" disabled>F_ckCensor</button>
+              </div>
+              <button class="action" id="music-listen" hidden>
+                <svg class="icon"><use href="#play" /></svg><span data-en="Listen">Слушать</span>
+              </button>
+              <template id="album-actions">
+                <div class="album-actions">
+                  <button class="action" id="album-like" aria-pressed="false">
+                    <svg class="icon" aria-hidden="true"><use href="#heart"/></svg><span></span>
+                  </button>
+                </div>
+              </template>
+            </div>
+            <div id="music-status" role="status" hidden>
+              <span></span>
+              <button class="action" id="music-refresh" data-en="Retry">Повторить</button>
+            </div>
+            <div id="music-results" hidden>
+              <div id="music-list" tabindex="0">
+                <div id="music-profile">
+                  <h3 hidden>
+                    <span></span>
+                    <button class="action effect-banner" id="artist-tracks">
+                      <span class="glass-layer" aria-hidden="true"></span>
+                      <span data-en="All tracks →">Все треки →</span>
+                    </button>
+                  </h3>
+                </div>
+                <div id="music-rows"></div><div id="music-related"></div>
+              </div>
+              <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
+            </div>
+          </div>
+          <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
+            <button id="copy-track" class="action" hidden>Скопировать ссылку</button>
+            <div id="wave-wheel" hidden>
+              <div class="wheel-arc">
+                <div class="wheel-stone effect-banner"><span class="glass-layer" aria-hidden="true"></span></div>
+                <div class="wheel-options"></div>
+                <button class="wheel-status" disabled></button>
+              </div>
+            </div>
+          </div>
+          <div id="originals-panel" hidden>
+            <div class="music-heading">
+              <button class="action" id="originals-back" aria-label="Назад" data-en-label="Back">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+              </button>
+              <h1 data-en="Original versions">Оригинальные версии</h1>
+              <span class="music-badge">F_ckCensor</span>
+            </div>
+            <div class="originals-scroll" tabindex="0">
+              <div class="fields">
+                <p data-en="Click FC to switch between the original and the Yandex Music version. An outline marks your selection, a solid badge means the original is playing. Choices reset when you restart or change automatic replacement.">Нажмите FC, чтобы переключиться между оригиналом и версией Яндекс Музыки. Контур означает, что оригинал выбран, заливка — что он звучит. Выбор сбрасывается при перезапуске или смене настройки автозамены.</p>
+                <div class="field">
+                  <span id="originals-audio" data-en="Replace tracks automatically">Автоматическая замена треков</span>
+                  <button role="switch" aria-checked="false" aria-labelledby="originals-audio" data-original="audio"></button>
+                </div>
+                <div class="field">
+                  <span id="originals-albums" data-en="Restore albums">Восстановление альбомов</span>
+                  <button role="switch" aria-checked="false" aria-labelledby="originals-albums" data-original="albums"></button>
+                </div>
+                <div class="field">
+                  <span id="originals-lyrics" data-en="Original lyrics">Оригинальные тексты песен</span>
+                  <button role="switch" aria-checked="false" aria-labelledby="originals-lyrics" data-original="lyrics"></button>
+                </div>
+                <div class="field">
+                  <span id="originals-info" data-en="Correct artwork and titles">Исправление обложек и названий</span>
+                  <button role="switch" aria-checked="false" aria-labelledby="originals-info" data-original="info"></button>
+                </div>
+                <div class="field">
+                  <span id="originals-mark" data-en="Show replacement badge">Показывать отметку замены</span>
+                  <button id="originals-badge" role="switch" aria-checked="true" aria-labelledby="originals-mark"></button>
+                </div>
+                <div class="field">
+                  <div aria-live="polite"><strong id="originals-count"></strong><p id="originals-updated"></p></div>
+                  <button class="action" id="originals-refresh" data-en="Refresh">Обновить</button>
+                </div>
+              </div>
+            </div>
+            <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
+          </div>
+          <div id="lyrics-panel" hidden>
+            <div class="music-heading">
+              <button class="action" id="lyrics-back" aria-label="Назад" data-en-label="Back"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg></button>
+              <h1></h1>
+              <span class="music-badge">F_ckCensor</span>
+            </div>
+            <div class="originals-scroll" tabindex="0"><div id="lyrics-lines"></div></div>
+            <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
+          </div>
+          </div>
+          <div class="service-panel placeholder" id="spotify-panel" inert>
+            <svg class="icon"><use href="#spotify" /></svg><h1>Spotify</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
+          </div>
+          <div class="service-panel placeholder" id="soundcloud-panel" inert>
+            <svg class="icon"><use href="#soundcloud" /></svg><h1>SoundCloud</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
+          </div>
+          <div class="service-panel placeholder" id="apple-panel" inert>
+            <svg class="icon"><use href="#music" /></svg><h1>Apple Music</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
+          </div>
+          </div>
+          <div class="audio music-dock">
+            <span class="glass-layer" aria-hidden="true"></span>
+            <div class="transport dock-info">
+              <div class="dock-song">
+                <img src="cover-empty.svg" alt="" draggable="false"/>
+                <div class="music-text"><strong></strong><span></span></div>
+              </div>
+              <button class="round" data-music="dislike" aria-label="Не нравится" data-en-label="Dislike" disabled>
+                <svg class="icon" viewBox="0 0 24 24"><use href="#heart"/><path d="m3 2 18 20" /></svg>
+              </button>
+              <button class="round" data-music="like" aria-label="Мне нравится" data-en-label="Like" disabled>
+                <svg class="icon"><use href="#heart"/></svg>
+              </button>
+            </div>
+            <div class="dock-center">
+              <div class="transport">
+                <button class="round" data-music="shuffle" data-hint="" aria-label="В случайном порядке" data-en-label="Shuffle" disabled><svg class="icon"><use href="#shuffle"/></svg></button>
+                <button class="round" data-music="previous" data-hint="" aria-label="Предыдущий трек" data-en-label="Previous track" disabled><svg class="icon"><use href="#prev"/></svg></button>
+                <button class="round play" data-music="toggle" data-hint="" disabled><svg class="icon"><use href="#play"/></svg></button>
+                <button class="round" data-music="next" data-hint="" aria-label="Следующий трек" data-en-label="Next track" disabled><svg class="icon"><use href="#next"/></svg></button>
+                <button class="round" data-music="repeat" data-hint="" disabled><svg class="icon"><use href="#repeat"/></svg></button>
+              </div>
+              <div class="dock-time">
+                <span id="dock-elapsed">0:00</span>
+                <div class="painted-slider">
+                  <input id="dock-seek" type="range" min="0" max="10000" value="0" step="1" aria-label="Позиция трека" data-en-label="Track position" disabled/>
+                </div>
+                <span id="dock-duration">0:00</span>
+              </div>
+            </div>
+            <div class="transport dock-tools">
+              <button class="round" id="dock-more" data-hint="" aria-label="Ещё" data-en-label="More" aria-controls="dock-actions" aria-expanded="false">
+                <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="19" cy="12" r="1.25"/></svg>
+              </button>
+              <div class="dock-volume">
+                <button class="round" data-music="mute" disabled><svg class="icon"><use href="#speaker"/></svg></button>
+                <div class="painted-slider">
+                  <input id="dock-volume" type="range" min="0" max="100" step="1" value="0" aria-label="Громкость Яндекс Музыки" data-en-label="Yandex Music volume" disabled/>
+                  <output for="dock-volume">0%</output>
+                </div>
+              </div>
+            </div>
+            <div id="dock-actions" hidden inert>
+              <button data-music="like" disabled><svg class="icon"><use href="#heart"/></svg><span data-en="Like">Мне нравится</span></button>
+              <button data-music="dislike" disabled><svg class="icon" viewBox="0 0 24 24"><use href="#heart"/><path d="m3 2 18 20" /></svg><span data-en="Dislike">Не нравится</span></button>
+              <button data-music="seed" disabled><svg class="icon"><use href="#wave"/></svg><span data-en="My Vibe by track">Моя волна по треку</span></button>
+              <button id="dock-artist"><svg class="icon"><use href="#music"/></svg><span data-en="Find artist">Найти исполнителя</span></button>
+              <button id="dock-version" hidden><svg class="icon"><use href="#original"/></svg><span></span></button>
+              <button id="dock-lyrics" hidden><svg class="icon"><use href="#original"/></svg><span data-en="Original lyrics">Текст песни</span></button>
+              <button id="dock-queue"><svg class="icon"><use href="#queue"/></svg><span data-en="Queue">Очередь</span></button>
+            </div>
+            <span id="dock-note" role="status"></span>
+          </div>
+          <div class="music-site" hidden>
+            <div class="music-tools">
+              <button class="action" id="music-return" data-en="Back">Назад</button>
+              <span id="music-host"></span>
+              <button class="action" id="music-continue" data-en="To music" hidden>К музыке</button>
+              <button class="action" id="music-reload" aria-label="Обновить страницу" data-en-label="Reload page">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8 8 0 1 0-2 6" /></svg>
+              </button>
+              <button class="action" id="music-close" aria-label="Закрыть сайт и остановить музыку" data-en-label="Close site and stop music">
+                <svg class="icon"><use href="#close" /></svg>
+              </button>
+            </div>
+            <div id="music-frame" role="status">
+              <span data-en="Opening Yandex Music…">Открываем Яндекс Музыку…</span>
+              <span data-en="Could not open the page. Try reloading." hidden>Не удалось открыть страницу. Попробуйте обновить.</span>
+            </div>
+          </div>
+          <template id="music-row">
+            <div class="music-row">
+              <div class="music-columns">
+                <button class="music-track" data-hint="">
+                <span class="music-art" aria-hidden="true">
+                  <img alt="" draggable="false" src="cover-empty.svg" />
+                  <span><svg class="icon"><use href="#play" /></svg></span>
+                </span>
+                </button>
+                <span class="music-text"><strong></strong><span></span></span>
+                <span class="music-album"></span>
+                <button class="music-badge" hidden>FC</button>
+                <button class="track-like" aria-pressed="false">
+                  <svg class="icon" aria-hidden="true"><use href="#heart"/></svg>
+                </button>
+                <span class="music-duration"></span>
+              </div>
+              <button class="music-external">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11" /></svg>
+              </button>
+            </div>
+          </template>
+        </section>
         <section class="view config" id="config" aria-hidden="true" role="tabpanel">
           <div class="config-heading">
             <h1 data-en="Settings">Настройки</h1>
@@ -591,10 +923,11 @@
             </section>
             <section class="group" id="capture-settings">
               <h2 data-en="Audio">Звук</h2>
-              <p id="capture-lock" role="status" hidden>
+              <div id="capture-lock">
                 <svg class="icon" aria-hidden="true"><use href="#lock" /></svg>
-                <span data-en="Audio capture is active. Click Stop on the Player tab to change the source or output device.">Идёт захват звука. Чтобы сменить источник или устройство вывода, нажмите «Стоп» на вкладке «Плеер».</span>
-              </p>
+                <span role="status"></span>
+                <button id="settings-start" class="action primary" aria-describedby="start-help" disabled>Старт</button>
+              </div>
               <div class="fields">
                 <label class="field">
                   <span data-en="Source">Источник</span>
@@ -607,6 +940,14 @@
                   <span data-en="Player">Плеер</span>
                   <select id="session"></select>
                 </label>
+                <label class="field">
+                  <span data-en="Yandex Music">Яндекс Музыка</span>
+                  <select id="music-mode" aria-describedby="music-mode-help">
+                    <option value="direct" data-en="Direct with effects">Напрямую с эффектами</option>
+                    <option value="capture" data-en="Capture with effects">Захват с эффектами</option>
+                  </select>
+                </label>
+                <p id="music-mode-help" hidden data-en="For the built-in player only. Direct mode applies speed and effects without a queue, using the site's audio output.">Только для встроенного плеера. В прямом режиме скорость и эффекты работают без очереди, звук выводит сам сайт.</p>
                 <label class="field" id="process-row">
                   <span data-en="Audio process">Аудиопроцесс</span>
                   <select id="process" disabled></select>
@@ -742,6 +1083,8 @@
     <script src="atmospheres.js"></script>
     <script src="effects.js"></script>
     <script src="marble.js"></script>
+    <script src="wave.js"></script>
+    <script src="services.js"></script>
     <script src="desktop.js"></script>
   </body>
 </html>

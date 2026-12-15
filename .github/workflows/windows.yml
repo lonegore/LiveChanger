@@ -25,6 +25,8 @@ jobs:
         run: dotnet build Checks -c Release -warnaserror -p:AnalysisLevel=latest-recommended -p:EnforceCodeStyleInBuild=true
       - name: Run offline audio and queue checks
         run: dotnet run --project Checks -c Release --no-build
+      - name: Check replacement recording levels
+        run: node Checks/recording-level.mjs
       - name: Package Portable and Lite
         if: github.event_name != 'pull_request'
         run: ./scripts/package.ps1

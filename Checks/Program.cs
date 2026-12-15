@@ -68,6 +68,7 @@ switch (args.FirstOrDefault())
         CheckMediaHistory();
         await CheckLateArtworkAsync();
         CheckCoverSearch();
+        CheckServices();
         CheckUpdates();
         break;
     default:
@@ -507,6 +508,69 @@ static void CheckUpdates()
     }
     catch (InvalidDataException) { }
     Console.WriteLine("Updates: stable versions, edition selection and package integrity checked offline.");
+}
+
+static void CheckServices()
+{
+    Require(YandexMusic.IsPageTitle("Яндекс Музыка — собираем музыку для вас", "")
+        && YandexMusic.IsPageTitle("Yandex Music", null)
+        && !YandexMusic.IsPageTitle("Яндекс Музыка", "Исполнитель")
+        && !YandexMusic.IsPageTitle("Yandex Music Festival", ""),
+        "Skip transient browser headings without discarding track credits.");
+    Require(YandexMusic.IsSite("https://sso.passport.yandex.ru/prepare?finish=https%3A%2F%2Fmusic.yandex.ru%2F")
+        && YandexMusic.IsSite("https://sso.ya.ru/sync")
+        && !YandexMusic.IsSite("https://sso.passport.yandex.ru.example.org/prepare")
+        && !YandexMusic.IsSite("https://sso.ya.ru:8080/sync") && !YandexMusic.IsSite("http://sso.ya.ru/sync")
+        && !YandexMusic.IsSite("https://ya.ru/"), "Allow only the HTTPS session handoff hosts used after account selection.");
+    Require(YandexMusic.IsSite(YandexMusic.Login.AbsoluteUri) && YandexMusic.IsSite(YandexMusic.Home.AbsoluteUri)
+        && !YandexMusic.IsSite("http://music.yandex.ru/") && !YandexMusic.IsSite("https://music.yandex.ru.example.org/")
+        && !YandexMusic.IsSite("https://example.org@passport.yandex.ru/") && !YandexMusic.IsSite("https://livechanger.local/")
+        && !YandexMusic.IsSite("file:///C:/"), "Keep embedded navigation within the music and sign-in sites.");
+    var index = OriginalIndex.Parse("""
+        {"sources":[{"tracks":{"42":{"__fckCensor":{"lyrics":"raw.githubusercontent.com/fcensor-data/FkCensorData/refs/heads/main/lyrics/42.lrc?v=12"}}},
+          "tracksStorages":[{"urlTemplate":"raw.githubusercontent.com/fcensor-data/FkCensorData_03/refs/heads/main/tracks/%%","trackIds":[7,{"id":8},7]},
+          {"urlTemplate":"example.org/tracks/%%","trackIds":[42]}]}]}
+        """u8.ToArray());
+    Require(index.Count == 2 && index.Recording(7) != null && index.Recording(8) != null &&
+        index.Recording(42) == null && index.Lyrics(42) != null, "Reject unknown storage and separate audio from lyrics.");
+    Require(OriginalIndex.RecordingType("ID3"u8) == "audio/mpeg" &&
+        OriginalIndex.RecordingType("\0\0\0\u000cftypiso5\0\0\0\u0010moovsounmp4a"u8) == "audio/mp4" &&
+        OriginalIndex.RecordingType("\0\0\0\u000cftypiso5\0\0\0\u0010mdatsounmp4a"u8) == null &&
+        OriginalIndex.RecordingType("\0\0\0\u000cftypiso5\0\0\0\u0014moovsounmp4a"u8) == null,
+        "Recognize extensionless MP3 and AAC/MP4 recordings and reject missing or truncated movie headers.");
+    var page = YandexMusic.Parse("""
+        {"result":{"tracks":{"total":3,"perPage":20,"results":[
+          {"id":"7","title":"Test","artists":[{"name":"A"},{"name":"B"}],"albums":[{"id":5,
+           "coverUri":"avatars.yandex.net/get-music-content/1/test/%%"}]},
+          {"id":42,"title":"Test","coverUri":"example.org/get-music-content/1/test/%%"},
+          {"id":7,"title":"Duplicate"}
+        ]}}}
+        """u8);
+    Require(page.Tracks is [{ Artist: "A, B" }, { Thumbnail: null }] &&
+        page.Tracks[0].Thumbnail?.AbsoluteUri == "https://avatars.yandex.net/get-music-content/1/test/100x100" &&
+        page.Tracks[0].Link.AbsoluteUri == "https://music.yandex.ru/album/5/track/7" &&
+        index.Match(page.Tracks) is [7], "Match by track ID and accept only trusted cover hosts.");
+    Require(YandexMusic.Parse("""{"result":{"text":"missing"}}"""u8).Tracks.Length == 0,
+        "Yandex omits the tracks section for empty results.");
+    var chart = YandexMusic.ParseChart("""
+        {"result":{"chart":{"tracks":[{"track":{"id":"3","title":"First"}},null,
+            {"track":{"id":2,"title":"Second"}},{"track":{"id":3,"title":"Repeat"}}]}}}
+        """u8, 0);
+    Require(chart.Tracks is [{ Id: 3 }, { Id: 2 }] && chart.Total == 4,
+        "Keep chart order and paging offsets when a recording is missing or repeated.");
+    var album = YandexMusic.ParseAlbum("""
+        {"result":{"id":17,"title":"Collection","volumes":[[{"id":7,"title":"A","albums":[{"id":5}],
+          "artists":[{"name":"One","id":13},{"name":"Two","id":"14"}]}],[{"id":8,"title":"B"}]]}}
+        """u8);
+    Require(album.Tracks is [{ Id: 7, Artists: [{ Id: 13 }, { Id: 14 }] }, { Id: 8 }] &&
+        album.Tracks[0].Link.AbsolutePath == "/album/17/track/7",
+        "Keep disc order, separate collaborators and the requested release even for previously published singles.");
+    var artist = YandexMusic.ParseArtist("""
+        {"result":{"artist":{"id":13,"name":"One"},"albums":[{"id":17,"title":"A","releaseDate":"2024"},
+          {"id":22,"title":"B","releaseDate":"2026"}],"similarArtists":[{"id":14,"name":"Two"}]}}
+        """u8);
+    Require(artist.Profile is { Albums: [{ Id: 22 }, { Id: 17 }], Similar: [{ Id: 14 }] },
+        "Show newest releases first even for artists without popular tracks.");
 }
 
 static void CheckCoverSearch()

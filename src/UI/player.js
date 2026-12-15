@@ -19,7 +19,7 @@ let playing = false,
   lastFrame = 0;
 const transitionItems = ['.art', '.track h1', '.track p', '.transport', '#elapsed', '.progress .painted-slider', '#duration'].map($);
 let coverAnimations = [];
-let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame;
+let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame, musicFrame;
 let reflections, bassWave, paintEqualizer, paintAtmospheres;
 const appearance = window.savedAppearance ?? {};
 const marbles = [];
@@ -204,6 +204,7 @@ const volumeSlider = makeSlider(
   volume,
   () => {
     $('#volume-value').textContent = `${volume.value}%`;
+    if (volumeSlider.dragging) desktopCommand?.('dragVolume', Number(volume.value));
   },
   (value) => desktopCommand?.('volume', value),
 );
@@ -340,18 +341,27 @@ for (const type of ['pointerdown', 'focusin'])
 editor.onkeydown = (event) => {
   if (event.key === 'Escape') closeEditor(true);
 };
+// Keep pointer-driven styles on the glass. Inheriting them from .app forced
+// the whole track list to recalculate styles on every mouse move.
+const sharedGlass = $$('.tab-strip > .glass-layer, .effect-banner > .glass-layer');
 for (const panel of $$('.tab-strip, .audio, .effect-banner')) {
+  // Nested marble buttons share the banner's pointer coordinates and parallax.
+  if (panel.parentElement.closest('.effect-banner')) continue;
   const glass = panel.querySelector('.glass-layer');
-  const stone = panel.classList.contains('audio') ? panel : panel.closest('.app');
+  const layers = panel.classList.contains('audio') ? [glass] : sharedGlass;
   function moveGlint(event) {
     if (reduceMotion.matches || event.pointerType === 'touch') return;
     const rect = panel.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
     const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
-    panel.style.setProperty('--glint-x', `${x}px`);
-    panel.style.setProperty('--glint-y', `${y}px`);
-    stone.style.setProperty('--vein-x', `${(x / rect.width - 0.5) * 16}px`);
-    stone.style.setProperty('--vein-y', `${(y / rect.height - 0.5) * 8}px`);
+    glass.style.setProperty('--glint-x', `${x}px`);
+    glass.style.setProperty('--glint-y', `${y}px`);
+    const shiftX = `${(x / rect.width - 0.5) * 16}px`;
+    const shiftY = `${(y / rect.height - 0.5) * 8}px`;
+    for (const layer of layers) {
+      layer.style.setProperty('--vein-x', shiftX);
+      layer.style.setProperty('--vein-y', shiftY);
+    }
     if (!panel.hasAttribute('data-glint')) {
       // Commit the new position while invisible, even during a previous fade-out.
       panel.dataset.glint = 'enter';
@@ -363,8 +373,10 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner')) {
   panel.addEventListener('pointermove', moveGlint);
   panel.addEventListener('pointerleave', () => {
     panel.removeAttribute('data-glint');
-    stone.style.removeProperty('--vein-x');
-    stone.style.removeProperty('--vein-y');
+    for (const layer of layers) {
+      layer.style.removeProperty('--vein-x');
+      layer.style.removeProperty('--vein-y');
+    }
   });
 }
 const seekSlider = makeSlider(
@@ -484,7 +496,7 @@ function hintText(node) {
   }
   const description = node.getAttribute('aria-describedby');
   if (description) return document.getElementById(description).textContent.trim();
-  return node.dataset.hint || node.getAttribute('aria-label');
+  return node.dataset.hint ?? node.getAttribute('aria-label');
 }
 function scheduleHint(event) {
   const node = event.target.closest('button, [data-hint], select[aria-describedby], .effects input[type=range], .track h1, .track p');
@@ -545,47 +557,57 @@ new ResizeObserver(([entry]) => {
 }).observe($('.board'));
 
 // Keep native keyboard, wheel and touch scrolling; only draw and drag the thumb.
-const settingsList = $('.config-scroll'),
-  scrollBar = $('.scrollbar'),
-  scrollThumb = $('.scroll-thumb');
-let scrollRange = 0, thumbRange = 0, grabOffset = 0;
-function positionThumb() {
-  if (scrollRange > 0) scrollThumb.style.translate = `0 ${(settingsList.scrollTop / scrollRange) * thumbRange}px`;
+const settingsList = $('.config-scroll');
+function connectScrollbar(list, fade = false) {
+  const bar = list.nextElementSibling;
+  const thumb = bar.querySelector('.scroll-thumb');
+  let scrollRange = 0, thumbRange = 0, grabOffset = 0;
+  function positionThumb() {
+    if (fade) {
+      list.toggleAttribute('data-above', list.scrollTop > 1);
+      list.toggleAttribute('data-below', scrollRange - list.scrollTop > 1);
+    }
+    if (scrollRange > 0) thumb.style.translate = `0 ${(list.scrollTop / scrollRange) * thumbRange}px`;
+  }
+  const sizeObserver = new ResizeObserver(() => {
+    const height = list.clientHeight;
+    scrollRange = list.scrollHeight - height;
+    bar.hidden = !height || scrollRange <= 0;
+    if (bar.hidden) return positionThumb();
+    const track = bar.clientHeight;
+    const size = Math.min(track, Math.max(32, track * height / list.scrollHeight));
+    thumb.style.height = `${size}px`;
+    thumbRange = track - size;
+    positionThumb();
+  });
+  sizeObserver.observe(list);
+  for (const item of list.children) sizeObserver.observe(item);
+  list.addEventListener('scroll', positionThumb);
+  function dragScrollbar(event) {
+    if (!bar.hasPointerCapture(event.pointerId) || thumbRange <= 0) return;
+    const top = event.clientY - bar.getBoundingClientRect().top - grabOffset;
+    list.scrollTop = (top / thumbRange) * scrollRange;
+  }
+  bar.onpointerdown = (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const box = thumb.getBoundingClientRect();
+    grabOffset = event.clientY >= box.top && event.clientY <= box.bottom ? event.clientY - box.top : box.height / 2;
+    bar.setPointerCapture(event.pointerId);
+    bar.dataset.dragging = '';
+    dragScrollbar(event);
+  };
+  bar.onpointermove = dragScrollbar;
+  bar.onlostpointercapture = () => delete bar.dataset.dragging;
+  bar.onwheel = (event) => {
+    if (event.ctrlKey) return;
+    event.preventDefault();
+    list.scrollTop += event.deltaY * [1, 16, list.clientHeight][event.deltaMode];
+  };
 }
-const settingsSize = new ResizeObserver(() => {
-  const height = settingsList.clientHeight;
-  scrollRange = settingsList.scrollHeight - height;
-  scrollBar.hidden = scrollRange <= 0;
-  if (scrollBar.hidden) return;
-  const size = Math.max(32, height * height / settingsList.scrollHeight);
-  scrollThumb.style.height = `${size}px`;
-  thumbRange = height - size;
-  positionThumb();
-});
-settingsSize.observe(settingsList);
-for (const item of settingsList.children) settingsSize.observe(item);
-settingsList.addEventListener('scroll', positionThumb);
-function dragScrollbar(event) {
-  if (!scrollBar.hasPointerCapture(event.pointerId) || thumbRange <= 0) return;
-  const top = event.clientY - scrollBar.getBoundingClientRect().top - grabOffset;
-  settingsList.scrollTop = (top / thumbRange) * scrollRange;
-}
-scrollBar.onpointerdown = (event) => {
-  if (event.button !== 0 || !event.isPrimary) return;
-  event.preventDefault();
-  const box = scrollThumb.getBoundingClientRect();
-  grabOffset = event.clientY >= box.top && event.clientY <= box.bottom ? event.clientY - box.top : box.height / 2;
-  scrollBar.setPointerCapture(event.pointerId);
-  scrollBar.dataset.dragging = '';
-  dragScrollbar(event);
-};
-scrollBar.onpointermove = dragScrollbar;
-scrollBar.onlostpointercapture = () => delete scrollBar.dataset.dragging;
-scrollBar.onwheel = (event) => {
-  if (event.ctrlKey) return;
-  event.preventDefault();
-  settingsList.scrollTop += event.deltaY * [1, 16, settingsList.clientHeight][event.deltaMode];
-};
+connectScrollbar(settingsList);
+connectScrollbar($('#music-list'), true);
+connectScrollbar($('.catalog-scroll'), true);
 
 function scrollTabs(viewport) {
   const strip = viewport.parentElement;
@@ -615,11 +637,15 @@ function scrollTabs(viewport) {
     reveal(track.querySelector('[aria-selected=true], [aria-pressed=true]'), false);
   }).observe(viewport);
   function page(direction) {
-    // Stop in the middle if the center label would otherwise be cropped at both ends.
-    const middle = Math.round(limit / 2);
-    const step = viewport.clientWidth < tabs[1].offsetLeft + tabs[1].offsetWidth + 32 &&
-      (middle - offset) * direction > 0;
-    move(step ? middle : direction > 0 ? limit : 0);
+    // At minimum width each middle tab needs its own stop clear of both arrows.
+    const room = viewport.clientWidth - 64;
+    if (room >= track.clientWidth / 2) {
+      move(direction > 0 ? limit : 0);
+      return;
+    }
+    const stops = tabs.map(tab => Math.round(tab.offsetLeft + (tab.offsetWidth - viewport.clientWidth) / 2));
+    if (direction < 0) stops.reverse();
+    move(stops.find(x => (x - offset) * direction > 1) ?? (direction > 0 ? limit : 0));
   }
   leftEdge.onclick = () => page(-1);
   rightEdge.onclick = () => page(1);
@@ -649,16 +675,46 @@ function scrollTabs(viewport) {
   }
 }
 $$('.nav-window').forEach(scrollTabs);
+function connectIsland(island, changePanel) {
+  const choices = island.querySelectorAll('.nav-track button');
+  choices.forEach((button, index) => {
+    button.onclick = () => {
+      if (button.getAttribute('aria-pressed') === 'true') return;
+      interactiveFrames(580);
+      island.style.setProperty('--selected', index);
+      changePanel(() => {
+        for (const choice of choices) {
+          const selected = choice === button;
+          const panel = document.getElementById(choice.getAttribute('aria-controls'));
+          choice.setAttribute('aria-pressed', selected);
+          panel.classList.toggle('active', selected);
+          panel.inert = !selected;
+        }
+      });
+      // Only text needs paint throttling. Leave the highlight and panel motion
+      // on the browser timeline, like the main navigation.
+      for (const choice of choices) {
+        for (const animation of choice.getAnimations()) {
+          if (animation.transitionProperty === 'color') syncTransition(animation);
+        }
+      }
+    };
+  });
+}
 const tabs = $$('nav [role=tab]');
 tabs.forEach(
   (tab) =>
     (tab.onclick = () => {
       if (tab.getAttribute('aria-selected') === 'true') return;
       interactiveFrames(580);
+      const previous = $('.view.active');
+      const next = document.getElementById(tab.dataset.view);
+      const swapStrips = previous.querySelector('.effect-island') && next.querySelector('.effect-island');
       tabs.forEach((item) => item.setAttribute('aria-selected', item === tab));
       setVolumePopup(false);
       for (const view of $$('.view')) {
-        const selected = view.id === tab.dataset.view;
+        const selected = view === next;
+        view.classList.toggle('swap-strips', !!swapStrips && (selected || view === previous));
         view.classList.toggle('active', selected);
         view.setAttribute('aria-hidden', !selected);
       }
@@ -825,7 +881,7 @@ function frame(time) {
     paintAtmospheres?.(marbleTime);
     if (scrolling) titleScroll.currentTime += step * scrollRate;
   }
-  const advancing = onPlayer && desktopFrame?.(time);
+  const advancing = onPlayer ? desktopFrame?.(time) : musicFrame?.(time, delta);
   sliders.forEach((slider) => slider.animate(delta, time));
   paintEqualizer?.();
   advanceTransitions(time);

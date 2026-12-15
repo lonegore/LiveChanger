@@ -212,7 +212,8 @@ internal sealed partial class MainForm
             if (IsDisposed || !Equals(session, mediaSession))
                 return;
             long? frame = ReferenceEquals(audio, observedRun) ? observedFrame : null;
-            if (info == null || string.IsNullOrWhiteSpace(info.Title))
+            if (info == null || string.IsNullOrWhiteSpace(info.Title) ||
+                (MusicSelected && YandexMusic.IsPageTitle(info.Title, info.Artist)))
             {
                 MarkMetadataGap(frame ?? audio?.Queue.Status.Written ?? 0);
                 return;
@@ -278,7 +279,17 @@ internal sealed partial class MainForm
                 var timeline = session.GetTimelineProperties();
                 double rate = playing ? playback?.PlaybackRate ?? 1 : 0;
                 double duration = 0, position = 0;
-                if (timeline != null && timeline.LastUpdatedTime > timelineBeforeTrack &&
+                // GSMTC may continue extrapolating at 1x after a browser rate
+                // change. Use the actual media clock when it matches this track.
+                if (directMusic && musicClock is { } clock && Environment.TickCount64 - clock.At < 800 &&
+                    (timeline == null || timeline.EndTime <= timeline.StartTime ||
+                        Math.Abs((timeline.EndTime - timeline.StartTime).TotalSeconds - clock.Duration) < 1))
+                {
+                    rate = playing ? clock.Rate : 0;
+                    duration = clock.Duration;
+                    position = Math.Min(duration, clock.Position + (Environment.TickCount64 - clock.At) * rate / 1000);
+                }
+                else if (timeline != null && timeline.LastUpdatedTime > timelineBeforeTrack &&
                     timeline.EndTime > timeline.StartTime)
                 {
                     if (timeline.LastUpdatedTime != lastTimelineUpdate)
@@ -377,6 +388,8 @@ internal sealed partial class MainForm
         }
         bool pause = IsPlaying && CanPlay;
         holdingPause = Show(pause, ref lastPauseAvailable) && !pause;
+        if (MusicQueueSelected)
+            return (CanAcceptMediaCommand && QueueTarget(-1) >= 0, CanAcceptMediaCommand && QueueTarget(1) >= 0);
         return (Show(CanControl && playback!.Controls.IsPreviousEnabled, ref lastPreviousAvailable),
             Show(CanControl && playback!.Controls.IsNextEnabled, ref lastNextAvailable));
     }
@@ -532,13 +545,11 @@ internal sealed partial class MainForm
     {
         get
         {
+            if (MusicSelected) return null;
             if (byProcess)
                 return process;
-            if (mediaSession is not { } session)
-                return null;
-            var matches = processes
-                .Where(p => p.MatchesMediaSession(session.SourceAppUserModelId)).Take(2).ToArray();
-            return matches.Length == 1 ? matches[0] : null;
+            return sessions.FirstOrDefault(s => s.Key == selectedSession) is { } choice
+                ? MatchProcess(choice) : null;
         }
     }
 

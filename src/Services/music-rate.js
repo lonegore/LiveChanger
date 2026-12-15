@@ -1,0 +1,671 @@
+// Only the top-level Music player. The site keeps transport, gain and output.
+(() => {
+  if (window !== top || !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin)) return;
+
+  const players = new Set();
+  let rate = 0, current, ended = 0, playbackSerial = 0;
+  function apply(player) {
+    const audio = player.ref.deref();
+    if (!audio) {
+      players.delete(player);
+      return;
+    }
+    if (rate) {
+      player.original ??= { rate: audio.playbackRate, pitch: audio.preservesPitch };
+      audio.preservesPitch = false;
+      if (audio.playbackRate !== rate) audio.playbackRate = rate;
+    } else if (player.original) {
+      audio.preservesPitch = player.original.pitch;
+      audio.playbackRate = player.original.rate;
+      player.original = null;
+    }
+  }
+
+  const modules = new WeakMap();
+  function loadProcessors(ctx) {
+    if (!modules.has(ctx)) {
+      const task = ctx.audioWorklet.addModule('/.livechanger/audio.js', {credentials: 'omit'});
+      modules.set(ctx, task);
+      task.catch(() => modules.delete(ctx));
+    }
+    return modules.get(ctx);
+  }
+  let settings, failed = false;
+  function fade(node, value, duration = .032) {
+    const now = node.context.currentTime;
+    node.gain.cancelAndHoldAtTime(now);
+    node.gain.linearRampToValueAtTime(value, now + duration);
+  }
+  async function configure(player) {
+    const route = player.route.deref();
+    if (!route) return;
+    if (route.fx) {
+      route.fx.port.postMessage(settings);
+      return;
+    }
+    if (!settings || settings.bypassed || route.loading || player.ref.deref()?.paused ||
+        ![settings.bass, settings.equalizer, settings.reverb, settings.atmosphere].some(s => s.enabled)) return;
+    route.loading = true;
+    const { input, output, dry } = route, ctx = input.context;
+    const fallback = () => {
+      route.fx?.disconnect();
+      if (route.fx) input.disconnect(route.fx);
+      route.fx = null;
+      route.peaks = [0, 0];
+      dry.gain.cancelScheduledValues(0);
+      dry.gain.value = 1;
+      failed = true;
+    };
+    try {
+      await loadProcessors(ctx);
+      if (!settings || ctx.state === 'closed') return;
+      const fx = new AudioWorkletNode(ctx, 'live-effects', {
+        outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+        processorOptions: { ...window.liveChangerModel, settings },
+      });
+      route.fx = fx;
+      const wet = ctx.createGain();
+      wet.gain.value = 0;
+      fx.onprocessorerror = fallback;
+      fx.port.onmessage = e => {
+        route.peaks = e.data;
+        if (!route.ready) {
+          route.ready = true;
+          fade(wet, 1);
+          fade(dry, 0);
+        }
+      };
+      route.ready = false;
+      input.connect(fx).connect(wet).connect(output);
+    } catch { fallback(); }
+    finally { route.loading = false; }
+  }
+  window.liveChangerEffects = value => {
+    failed = false;
+    settings = value;
+    for (const player of players) configure(player);
+  };
+  window.liveChangerLevels = () => failed ? [-1, -1] : current?.route.deref()?.peaks ?? [0, 0];
+
+  // Music creates detached audio elements, including a second player for
+  // trailers. Give each element one route to the site's existing graph.
+  const create = AudioContext.prototype.createMediaElementSource;
+  AudioContext.prototype.createMediaElementSource = function (element) {
+    const node = create.apply(this, arguments);
+    if (element instanceof HTMLAudioElement) {
+      const source = this.createGain(), input = this.createGain(), dry = this.createGain(), output = this.createGain();
+      node.connect(source).connect(input).connect(dry).connect(output);
+      const route = { source, input, dry, output, reference: node };
+      node.connect = (...args) => route.output.connect(...args);
+      node.disconnect = (...args) => route.output.disconnect(...args);
+      const player = { ref: new WeakRef(element), node: new WeakRef(node), route: new WeakRef(route) };
+      players.add(player);
+      element.addEventListener('play', () => {
+        if (solo && solo.audio !== element) stopSolo();
+        if (replacement && replacement.main !== element) stopReplacement();
+        current = player;
+        apply(player);
+        configure(player);
+        startPrepared(player);
+      });
+      element.addEventListener('playing', () => {
+        playbackSerial++;
+        startPrepared(player);
+      });
+      element.addEventListener('ended', () => {
+        if (player === current && player.track) ended = player.track;
+      });
+      for (const event of ['loadedmetadata', 'playing', 'ratechange']) {
+        element.addEventListener(event, () => { if (rate) apply(player); });
+      }
+      if (!element.paused) current = player;
+      if (rate) apply(player);
+    }
+    return node;
+  };
+
+  window.liveChangerRate = percent => {
+    if (percent !== undefined) {
+      rate = percent >= 75 && percent <= 125 ? percent / 100 : 0;
+      for (const player of players) apply(player);
+    }
+    if (!players.size) return null;
+    let audio = current?.ref.deref();
+    if (!audio || audio.paused) {
+      for (const player of players) {
+        const other = player.ref.deref();
+        if (other && !other.paused) {
+          current = player;
+          audio = other;
+          break;
+        }
+      }
+    }
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return [];
+    return [audio.currentTime, audio.duration, audio.paused || audio.readyState < 3 ? 0 : audio.playbackRate];
+  };
+
+  // A passive tap with no output. Only three band levels leave this view.
+  let meter, tap, idle;
+  const bins = new Uint8Array(512);
+  function releaseMeter() {
+    if (tap) {
+      try { tap.disconnect(meter); } catch { /* The site may have disconnected it first. */ }
+    }
+    meter = tap = null;
+  }
+  window.liveChangerBands = () => {
+    const node = current?.node.deref();
+    if (!node || node.mediaElement.paused) return null;
+    if (tap !== node) {
+      releaseMeter();
+      meter = node.context.createAnalyser();
+      meter.fftSize = 1024;
+      meter.smoothingTimeConstant = .5;
+      meter.maxDecibels = -8;
+      node.connect(meter);
+      tap = node;
+    }
+    clearTimeout(idle);
+    idle = setTimeout(releaseMeter, 1000);
+    meter.getByteFrequencyData(bins);
+    function band(lo, hi) {
+      const unit = meter.fftSize / node.context.sampleRate;
+      let peak = 0;
+      for (let i = Math.ceil(lo * unit); i < Math.min(bins.length, hi * unit); i++) peak = Math.max(peak, bins[i]);
+      return peak;
+    }
+    return [band(35, 240), band(240, 2400), band(2400, 13000)];
+  };
+
+  // Only the player bar identifies the currently loaded track. The modal
+  // also contains unrelated recommendations and the album has its own Play.
+  const play = 'button:is([aria-label="Воспроизведение"],[aria-label="Play"],[aria-label="Playback"])';
+  const pause = 'button:is([aria-label="Пауза"],[aria-label="Pause"])';
+  const trackId = path => Number(path?.match(/\/track\/(\d+)\/?$/)?.[1]) || 0;
+  // Keep the loaded player, speed and output device when Music supports
+  // in-page navigation. The old modal can outlive the change of URL.
+  const heading = () => document.querySelector('header[class*=TrackModal_header] :is(h1,h2,h3)');
+  let oldHeading, oldText, routedPath;
+  // The home page has several versions of the Wave player. Never use a
+  // generic Play button here: the recommendations below it have dozens.
+  const waveButtons = [
+    'button[class*=VibePlayerControls_playButton]', 'button[class*=VibePlayerBar_button_play]',
+    'button[class*=VibePlayerBar_playButton]', 'button[class*=VibeBlock_playButton]', '[class*=VibeBlock_playButton] button',
+    '[class*=MainPage_vibe] button[class*=VibeButton_button]',
+    '[class*=VibePlayerControls_root] button', '[data-test-id="VIBE_PLAYERBAR"] button',
+  ].join(',');
+  function waveControl() {
+    for (const button of document.querySelectorAll(waveButtons)) {
+      if (!button.getClientRects().length || button.closest('[aria-hidden=true]')) continue;
+      const label = button.getAttribute('aria-label') || button.title;
+      const icon = button.querySelector('use')?.href?.baseVal.split('#').pop() || '';
+      if (/^pause(?:_|$)/.test(icon) || /пауз|^pause\b/i.test(label)) return { button, active: true };
+      if (/^play(?:_|$)/.test(icon) || /воспроизвести|воспроизведение|слушать|включить мою волну|играть|^(playback|play|listen)\b/i.test(label))
+        return { button, active: false };
+    }
+  }
+  let wave;
+  window.liveChangerWave = (action, start, audible, choice) => {
+    if (action === 'open') {
+      wave = null;
+      if (location.pathname === '/') return true;
+      if (!window.next?.router?.replace) return false;
+      // The Wave bar can briefly adopt the previous song's Pause state
+      // while the home page is mounting.
+      if (window.liveChangerRate()?.[2] > 0)
+        wave = { previous: true, serial: playbackSerial, ready: performance.now() + 120, clicks: 0 };
+      window.next.router.replace('/');
+      return true;
+    }
+    if (location.pathname !== '/') return 'loading';
+    const dialogs = document.querySelectorAll('[role=dialog], [class*=Modal_root]');
+    if ([...dialogs].some(node => node.getClientRects().length && /войдите в аккаунт|log in|sign in/i.test(node.innerText)))
+      return 'login';
+    const control = waveControl();
+    const rate = window.liveChangerRate()?.[2];
+    const audio = rate == null ? !!audible : rate > 0;
+    if (choice) {
+      if (wave?.chosen) {
+        if (audio && (!wave.previous || wave.serial !== playbackSerial)) return 'playing';
+        if (!audio) wave.previous = false;
+        // Guest recommendations may show only the persistent sign-in banner,
+        // without the login dialog used by the main Wave button.
+        if (performance.now() > wave.ready) {
+          const banner = document.querySelector('[class*=VibePageFreemiumBlock_root]');
+          if (visible(banner) && /войти и слушать|log in|sign in/i.test(banner.innerText)) return 'login';
+        }
+        return 'starting';
+      }
+      const item = window.liveChangerWheel?.(choice);
+      if (!item) return 'missing';
+      wave ??= { ready: performance.now() + 150 };
+      if (performance.now() < wave.ready || !enabled(item)) return 'waiting';
+      if (item.matches(pause) && audio) return 'playing';
+      wave = { chosen: true, previous: audio, serial: playbackSerial, ready: performance.now() + 2000 };
+      item.click();
+      return 'clicked';
+    }
+    if (wave && !audio) wave.previous = false;
+    const fresh = !wave?.previous || wave.serial !== playbackSerial;
+    if (start && audio && fresh && (control?.active || (!control && wave?.clicks))) return 'playing';
+    if (!control) return wave?.clicks ? 'starting' : 'missing';
+    const { button, active } = control;
+    if (active === start) {
+      if (wave) wave.button = null;
+      return active ? 'starting' : 'paused';
+    }
+    const now = performance.now();
+    // Let the site attach its handlers. Retry a lost first click only
+    // while the same idle Play control is still present, never on Pause.
+    wave ??= { ready: now + 120, clicks: 0 };
+    if (action === 'click' && now >= wave.ready && !button.disabled &&
+        button.getAttribute('aria-disabled') !== 'true' && button.getAttribute('aria-busy') !== 'true' &&
+        (!wave.clicks || (start && wave.clicks === 1 && button === wave.button && !audio && !wave.previous))) {
+      wave.button = button;
+      wave.previous = audio;
+      wave.serial = playbackSerial;
+      wave.ready = now + 1600;
+      wave.clicks++;
+      button.click();
+      return 'clicked';
+    }
+    return wave.clicks ? 'starting' : 'waiting';
+  };
+  window.liveChangerRoute = path => {
+    const router = window.next?.router;
+    if (!players.size || !router?.replace || !trackId(path)) return false;
+    if (path === routedPath && location.pathname === path && heading()) return true;
+    routedPath = path;
+    oldHeading = path === location.pathname ? null : heading();
+    oldText = oldHeading?.textContent;
+    ended = 0;
+    router.replace(path);
+    return true;
+  };
+  const playerBar = () => (location.pathname === '/' && document.querySelector('section[class*=VibePlayerBar_root]'))
+    || document.querySelector('section[class*=PlayerBar]');
+  // Keep the site's transport as the clock. Crossfade before the worklet so
+  // speed, effects, mute and output gain apply to either recording exactly once.
+  let replacement, pending, solo, soloContext, soloVolume, soloMuted = false;
+  const recording = id => `/.livechanger/original/${id}`;
+  function recordingAudio(id) {
+    const audio = new Audio();
+    audio.muted = true;
+    audio.volume = 0;
+    audio.preload = 'auto';
+    audio.src = recording(id);
+    return audio;
+  }
+  function discardPrepared() {
+    if (!pending) return;
+    pending.audio.removeAttribute('src');
+    pending.audio.load();
+    pending = null;
+  }
+  // Decode in parallel with the modal. Never start the second element until
+  // the player bar identifies the song and its full duration is available.
+  function prepareStart(id) {
+    if (!pending) {
+      pending = { id, audio: recordingAudio(id), until: performance.now() + 1200 };
+      const ctx = current?.route.deref()?.input.context;
+      if (ctx) loadProcessors(ctx).catch(() => {});
+    }
+    return pending.audio.readyState >= 3 || pending.audio.error || performance.now() >= pending.until;
+  }
+  function startPrepared(player) {
+    if (!pending?.clicked || current !== player ||
+        trackId(playerBar()?.querySelector('a[href*="/track/"]')?.pathname) !== pending.id) return;
+    syncRecording(pending.id);
+  }
+  function stopReplacement() {
+    const r = replacement;
+    if (!r) return;
+    replacement = null;
+    r.events.abort();
+    fade(r.route.source, 1);
+    fade(r.mix, 0);
+    setTimeout(() => {
+      r.audio.pause();
+      r.audio.removeAttribute('src');
+      r.audio.load();
+      r.node.disconnect();
+      if (r.guard) {
+        AudioNode.prototype.disconnect.call(r.route.reference, r.guard, 0, 1);
+        r.guard.disconnect();
+      }
+      r.mix.disconnect();
+    }, 55);
+  }
+  function syncRecording(id) {
+    const main = current?.ref.deref(), route = current?.route.deref();
+    if (replacement && (replacement.id !== id || replacement.main !== main || replacement.src !== main?.currentSrc))
+      stopReplacement();
+    if (!id || !route || !main || main.ended) return 0;
+    if (!Number.isFinite(main.duration)) return -2;
+    if (main.duration < 30) {
+      if (pending?.id === id) discardPrepared();
+      return -2;
+    }
+    if (replacement) {
+      replacement.sync();
+      return replacement.state;
+    }
+    if (main.paused) return 0;
+    const ctx = route.input.context, mix = ctx.createGain();
+    // Music applies its logarithmic volume curve on the media element itself,
+    // upstream of our crossfade. Never start the second element at unity.
+    const audio = pending?.id === id ? pending.audio : recordingAudio(id);
+    if (pending?.audio === audio) pending = null;
+    const node = create.call(ctx, audio);
+    mix.gain.value = 0;
+    const events = new AbortController();
+    const r = replacement = { id, audio, main, src: main.currentSrc, route, mix, node, events, state: 1, sync };
+    function copyVolume() {
+      audio.volume = main.volume;
+      audio.muted = main.muted || main.volume === 0;
+    }
+    function select(wet) {
+      if (r.wet === wet) return;
+      r.wet = wet;
+      const duration = wet ? (main.currentTime < 1.5 ? .016 : .18) : .032;
+      fade(route.source, wet ? 0 : 1, duration);
+      fade(mix, wet ? 1 : 0, duration);
+      r.state = wet ? 2 : 1;
+    }
+    function fail() {
+      if (r !== replacement) return;
+      select(false);
+      r.state = -1;
+      audio.pause();
+    }
+    function sync() {
+      if (r !== replacement || r.state < 0) return;
+      if (main.currentSrc !== r.src || main.ended) return stopReplacement();
+      copyVolume();
+      if (main.paused || main.seeking || main.readyState < 3) {
+        audio.pause();
+        return;
+      }
+      if (!r.guard || !Number.isFinite(audio.duration)) return;
+      if (Math.abs(audio.duration - main.duration) > Math.max(4, main.duration * .04)) return fail();
+      // Some editions have a shorter outro. Keep the site clock running
+      // and the recording available if the listener seeks back.
+      if (main.currentTime >= audio.duration || (audio.ended && main.currentTime >= audio.duration - .1)) {
+        select(false);
+        r.state = 0;
+        audio.pause();
+        return;
+      }
+      audio.preservesPitch = main.preservesPitch;
+      if (audio.playbackRate !== main.playbackRate) audio.playbackRate = main.playbackRate;
+      if (!audio.seeking && Math.abs(audio.currentTime - main.currentTime) > .09) audio.currentTime = main.currentTime;
+      if (audio.paused && !r.starting) {
+        r.starting = true;
+        audio.play().catch(e => { if (e.name !== 'AbortError') fail(); }).finally(() => { r.starting = false; });
+      }
+      if (r.ready && !audio.paused && !audio.seeking && audio.readyState >= 3) select(true);
+    }
+    main.addEventListener('volumechange', copyVolume, {signal: events.signal});
+    main.addEventListener('seeked', () => {
+      if (main.currentTime < 1.5 && r.guard && r.state >= 0) {
+        r.ready = false;
+        select(false);
+        r.guard.port.postMessage('restart');
+      }
+    }, {signal: events.signal});
+    for (const event of ['playing','pause','seeking','seeked','ratechange','waiting','ended','emptied'])
+      main.addEventListener(event, sync, {signal: events.signal});
+    for (const event of ['loadedmetadata','playing','seeked','canplay'])
+      audio.addEventListener(event, sync, {signal: events.signal});
+    audio.addEventListener('waiting', () => select(false), {signal: events.signal});
+    audio.addEventListener('error', fail, {signal: events.signal});
+    audio.addEventListener('ended', sync, {signal: events.signal});
+    if (audio.error) { fail(); return r.state; }
+    async function prepare() {
+      await loadProcessors(ctx);
+      if (r !== replacement || r.state < 0) return;
+      const guard = new AudioWorkletNode(ctx, 'recording-level', {
+        numberOfInputs: 2, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+        processorOptions: { atStart: main.currentTime < 1.5 },
+      });
+      // Tap the element before the crossfade, not the site's processed output.
+      AudioNode.prototype.connect.call(route.reference, guard, 0, 1);
+      r.guard = guard;
+      guard.onprocessorerror = fail;
+      guard.port.onmessage = () => { r.ready = true; sync(); };
+      node.connect(guard).connect(mix).connect(route.input);
+      sync();
+    }
+    prepare().catch(fail);
+    return 1;
+  }
+
+  // Restored releases have their own IDs and no matching site player.
+  function applySoloVolume(audio) {
+    // Same -40..0 dB curve as Music's slider, with a true zero at the bottom.
+    audio.volume = soloVolume > 0 ? 10 ** (2 * (soloVolume - 1)) : 0;
+    audio.muted = soloMuted || soloVolume === 0;
+  }
+  function stopSolo() {
+    if (!solo) return;
+    const { audio, node, player } = solo;
+    solo = null;
+    players.delete(player);
+    if (current === player) current = null;
+    audio.pause();
+    node.disconnect();
+    audio.removeAttribute('src');
+    audio.load();
+    soloContext.close();
+    soloContext = null;
+  }
+  function soloTrack(item, start) {
+    if (item && solo?.item.id !== item.id) {
+      stopReplacement();
+      for (const p of players) p.ref.deref()?.pause();
+      // Reuse a single audio graph across the restored album, including
+      // the worklet. A new track only changes the media source.
+      if (!solo) {
+        const previous = current?.ref.deref();
+        const bar = window.liveChangerDock();
+        const level = previous?.volume;
+        const measured = level > 0 ? Math.max(0, 1 + Math.log10(level) / 2) : 0;
+        const slider = bar?.volume != null ? bar.volume / 100 : null;
+        // A newly opened page may not have restored the user's volume yet.
+        soloVolume = previous ? Math.min(measured, slider ?? 1) : Math.min(slider ?? 1, soloVolume ?? .1);
+        soloMuted = previous?.muted || bar?.mute === 2 || (!previous && soloMuted);
+        soloContext = new AudioContext();
+        const audio = new Audio(), node = soloContext.createMediaElementSource(audio);
+        applySoloVolume(audio);
+        node.connect(soloContext.destination);
+        solo = { audio, node, player: [...players].find(p => p.ref.deref() === audio) };
+      }
+      solo.item = item;
+      solo.failed = false;
+      solo.audio.src = recording(item.id);
+      navigator.mediaSession.metadata = new MediaMetadata({title: item.title, artist: item.artist, album: item.album});
+    }
+    const { audio, item: { id } } = solo;
+    if (item && start) {
+      soloContext.resume();
+      audio.play().catch(e => { if (e.name !== 'AbortError' && solo?.item.id === id) solo.failed = true; });
+    } else if (item) audio.pause();
+    const finished = item ? 0 : ended;
+    ended = 0;
+    if (current) current.track = id;
+    // WebView2 serializes large numeric IDs with an exponent.
+    return [String(id), Number(!audio.paused && audio.readyState >= 3), item ? 1 : 0, String(finished), 0, audio.error || solo.failed ? -1 : 2, 0];
+  }
+  function soloDock(action, expected, amount) {
+    const { item, audio } = solo, key = `FC:${item.id}`;
+    if (!action) return {key, title:item.title, artist:item.artist, artists:item.artists, trackId:String(item.id),
+      albumId:item.albumId, clock:window.liveChangerRate(), volume:Math.round(soloVolume * 100),
+      mute:audio.muted ? 2 : 1, seek:true, toggle:true};
+    if (expected !== key) return 'changed';
+    if (action === 'mute') {
+      soloMuted = !audio.muted;
+      if (!soloMuted && !soloVolume) soloVolume = .1;
+      applySoloVolume(audio);
+    } else if (action === 'volume') {
+      soloVolume = amount / 100;
+      soloMuted = false;
+      applySoloVolume(audio);
+    }
+    else if (action === 'seek' && Number.isFinite(audio.duration)) audio.currentTime = amount / 10000 * audio.duration;
+    else if (action === 'toggle') soloTrack(item, audio.paused);
+    else return 'unavailable';
+    return 'clicked';
+  }
+  const iconName = node => node.querySelector('use')?.href?.baseVal.split('#').pop()?.split('_')[0] || '';
+  // Music replaces the icon itself when a rating changes, even when the
+  // button has no aria-pressed attribute. Keep the same action in both states.
+  const ratingIcons = new Map([
+    ['like', 'like'], ['likeVariant', 'like'], ['liked', 'like'], ['likedVariant', 'like'],
+    ['dislike', 'dislike'], ['disliked', 'dislike'],
+  ]);
+  const enabled = node => !!node && !node.disabled && node.getAttribute('aria-disabled') !== 'true' &&
+    node.getAttribute('aria-busy') !== 'true';
+  const visible = node => node?.getClientRects().length && !node.closest('[aria-hidden=true]');
+  function sourceChip() {
+    if (location.pathname !== '/') return;
+    const root = document.querySelector('[class*=VibeResetButton_root]');
+    if (!visible(root) || getComputedStyle(root).pointerEvents === 'none') return;
+    const chip = root.matches('button,[role=button]') ? root :
+      root.querySelector('[class*=VibeResetButton_button]') || root.querySelector('button');
+    const button = chip?.querySelector('button,[role=button]') || chip?.closest('button,[role=button]') || chip;
+    const name = chip?.textContent.trim().slice(0, 240);
+    if (name && visible(button) && enabled(button)) return { name, button };
+  }
+  // Only mirror the active player bar, never ratings or menus on recommendations.
+  let seedMenu;
+  const loginPrompt = () => [...document.querySelectorAll('[role=dialog], [class*=Modal_root]')].some(node =>
+    visible(node) && /войдите в аккаунт|log in|sign in/i.test(node.innerText));
+  window.liveChangerFeedback = () => {
+    if (loginPrompt()) return 'login';
+    if (location.pathname !== '/' || !waveControl()) return 'waiting';
+    return sourceChip() ? 'seeded' : 'plain';
+  };
+  function setRange(input, fraction) {
+    if (!enabled(input) || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) return 'unavailable';
+    const min = Number(input.min);
+    const value = min + fraction * (Number(input.max) - min);
+    // Let Music handle its own gain, mute state and seek restrictions.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'clicked';
+  }
+  window.liveChangerDock = (action, expected, amount) => {
+    if (solo) return soloDock(action, expected, amount);
+    const bar = playerBar();
+    const source = sourceChip();
+    const track = bar?.querySelector('a[href*="/track/"]');
+    const metadata = navigator.mediaSession?.metadata;
+    const title = (track?.textContent.trim() || metadata?.title || '').slice(0, 240);
+    const artists = [...bar?.querySelectorAll('a[href*="/artist/"]') || []]
+      .map(a => ({ id: Number(a.pathname.match(/^\/artist\/(\d+)/)?.[1]) || 0, name: a.textContent.trim().slice(0, 240) }))
+      .filter(a => a.name).slice(0, 16);
+    const artist = (artists.map(a => a.name).join(', ') || metadata?.artist || '').slice(0, 240);
+    const albumId = Number(track?.pathname.match(/^\/album\/(\d+)\//)?.[1]) || 0;
+    const key = JSON.stringify([trackId(track?.pathname), title, artist, source?.name]);
+    const buttons = {};
+    for (const button of bar?.querySelectorAll('button') || []) {
+      const name = iconName(button);
+      const icon = ratingIcons.get(name) || name;
+      // The desktop bar groups the ratings and menu under aria-hidden.
+      // Prefer exposed controls over duplicates in that group.
+      if (icon && (visible(button) || (!buttons[icon] && ['like', 'dislike', 'more'].includes(icon) &&
+          button.getClientRects().length && getComputedStyle(button).visibility === 'visible'))) buttons[icon] = button;
+    }
+    const volume = bar?.querySelector('button[class*=ChangeVolume_button]') || buttons.volume;
+    const gain = bar?.querySelector('input[type=range][class*=ChangeVolume_slider]');
+    const seek = bar?.querySelector('input[type=range]:is([class*=ChangeTimecode], [class*=VibePlayerbarMeta_slider])');
+    const seekable = enabled(seek) && Number(seek.max) > Number(seek.min);
+    const toggle = buttons.pause || buttons.play || bar?.querySelector(pause) || bar?.querySelector(play);
+    const controls = { mute: volume, like: buttons.like, dislike: buttons.dislike, previous: buttons.previous,
+      next: buttons.next, shuffle: buttons.shuffle, repeat: buttons.repeat, toggle, reset: source?.button, seed: buttons.more };
+    if (action) {
+      if (key !== expected) return 'changed';
+      if (action === 'volume') return setRange(gain, amount / 100);
+      if (action === 'seek') return seekable ? setRange(seek, amount / 10000) : 'unavailable';
+      if (action === 'chooseSeed') {
+        if (seedMenu !== expected) return 'changed';
+        const item = [...document.querySelectorAll('[role=menuitem], [class*=ContextMenu] button')]
+          .find(node => visible(node) && iconName(node) === 'vibe' && /по треку|by track|based on (this )?track/i.test(node.innerText));
+        if (!item) return 'waiting';
+        seedMenu = null;
+        if (!enabled(item)) {
+          const subscription = /подписк|subscription/i.test(item.innerText);
+          buttons.more?.click();
+          return subscription ? 'subscription' : 'unavailable';
+        }
+        item.click();
+        return 'clicked';
+      }
+      if (!Object.hasOwn(controls, action) || !enabled(controls[action])) return 'unavailable';
+      if (action === 'seed') seedMenu = key;
+      controls[action].click();
+      return 'clicked';
+    }
+    const thumb = bar?.querySelector('img')?.src || metadata?.artwork?.[0]?.src;
+    const cover = thumb?.match(/^https:\/\/(?:avatars\.yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/([\w./-]+)\/[^/]+$/)?.[1];
+    const rating = button => !enabled(button) ? 0 :
+      button.getAttribute('aria-pressed') === 'true' || /^(dis)?liked(Variant)?$/.test(iconName(button)) ? 2 : 1;
+    const muted = /включить звук|unmute|turn on sound/i.test(volume?.ariaLabel || '') || /mute|off|zero/i.test(iconName(volume || bar || document));
+    const repeatOne = /one|одного|трека/i.test(buttons.repeat?.ariaLabel || '') ||
+      /repeat_(one|1)/.test(buttons.repeat?.querySelector('use')?.href?.baseVal || '');
+    return { key, title, artist, artists, albumId, trackId: trackId(track?.pathname), cover, source: source?.name, clock: window.liveChangerRate(),
+      volume: enabled(gain) ? Math.round(100 * gain.valueAsNumber / Number(gain.max)) : null, seek: seekable,
+      shuffle: rating(buttons.shuffle), repeat: enabled(buttons.repeat) && repeatOne ? 3 : rating(buttons.repeat),
+      mute: enabled(volume) ? muted ? 2 : 1 : 0, like: rating(buttons.like), dislike: rating(buttons.dislike),
+      previous: enabled(buttons.previous), next: enabled(buttons.next), toggle: enabled(toggle), seed: enabled(buttons.more) };
+  };
+  window.liveChangerTrack = ({ id: target, play: start, fromSearch, waveAudio, standalone, upcoming } = {}, original = 0) => {
+    if (pending && pending.id !== original) discardPrepared();
+    if (standalone || (solo && !target)) return soloTrack(standalone, start);
+    if (solo) stopSolo();
+    const bar = playerBar();
+    const id = trackId(bar?.querySelector('a[href*="/track/"]')?.pathname);
+    const vibe = location.pathname === '/' ? waveControl() : null;
+    // The browser's audio indicator stays on after Pause (including reverb
+    // tails). Only consult it if neither the controls nor the clock can tell.
+    const playing = vibe?.active ?? (!!bar?.querySelector(pause) || (!!waveAudio && !bar?.querySelector(play)));
+    let button;
+    // On a fresh page the bar can show the previous track before Music
+    // restores its queue. Start from the requested modal, never that queue.
+    if (fromSearch && target && trackId(location.pathname) === target && players.size && !(playing && id === target)) {
+      const title = heading();
+      const ready = original !== target || prepareStart(target);
+      if (ready && title?.textContent.trim() && (title !== oldHeading || title.textContent !== oldText)) {
+        oldHeading = null;
+        button = title.closest('header').querySelector(`[class*=TrackModalControls] ${play}`);
+      }
+    } else if (!fromSearch && target && id === target && start !== playing) {
+      button = bar.querySelector(start ? play : pause);
+    }
+    const click = !!button && !button.disabled && button.getAttribute('aria-disabled') !== 'true';
+    if (click) {
+      if (pending?.id === target) pending.clicked = true;
+      button.click();
+    }
+    // The bar switches to Pause before streaming starts. Keep rendering
+    // the page until the player has buffered audio and its clock advances.
+    const clock = playing && window.liveChangerRate();
+    const active = playing && (clock?.[2] == null ? !!waveAudio : clock[2] > 0);
+    if (active && current && id) current.track = id;
+    const finished = target ? 0 : ended;
+    ended = 0;
+    // A Vibe can start in Music itself or from a track menu after the
+    // original command has completed. Don't treat the home page alone
+    // (or a login prompt over the previous song) as a change of source.
+    const inVibe = !target && (sourceChip() || (vibe?.active && active)) && !loginPrompt();
+    const state = syncRecording(!fromSearch && id === original ? id : 0);
+    // Load only the next track's controls in the existing player. Never start
+    // audio here: the host rechecks the queue at the actual ended event.
+    const nearEnd = !!upcoming && active && !finished && clock?.[2] > 0 && clock[1] - clock[0] <= 4 * clock[2];
+    if (nearEnd && id && trackId(location.pathname) === id && trackId(upcoming) !== id && upcoming !== routedPath)
+      window.liveChangerRoute(upcoming);
+    return [id, Number(active), Number(click), finished, inVibe ? 1 : 0, state, nearEnd && clock[1] >= 30 ? 1 : 0];
+  };
+})();

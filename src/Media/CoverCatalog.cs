@@ -72,10 +72,10 @@ internal static class CoverCatalog
     private static string Text(JsonElement item, string name) =>
         Field(item, name) is { ValueKind: JsonValueKind.String } value ? value.GetString()! : "";
 
-    private static Uri? CoverUri(string address, bool yandex)
+    internal static Uri? CoverUri(string address, bool yandex, bool thumbnail = false)
     {
         if (yandex)
-            address = "https://" + address.Replace("%%", "1000x1000", StringComparison.Ordinal);
+            address = "https://" + address.Replace("%%", thumbnail ? "100x100" : "1000x1000", StringComparison.Ordinal);
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             !uri.IsDefaultPort || uri.UserInfo.Length != 0) return null;
         if (yandex)

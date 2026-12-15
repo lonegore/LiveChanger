@@ -67,13 +67,15 @@
   --knob-height: clamp(45px, 13cqh, 4.65em);
   --knob-gap: clamp(1px, 1.6cqh - 4px, 0.5em);
   --controls-bottom: clamp(8px, 2.4cqh, 1em);
+}
+.effect-panel, .service-panel {
   /* The headings share a baseline. Clear the old text before revealing the next. */
   --fade-out: 0.1s;
   --fade-delay: var(--fade-out);
   --fade-in: 0.21s;
   --slide: 18px;
 }
-.effect-panel:has(~ .effect-panel.active) {
+.effect-panel:has(~ .effect-panel.active), .service-panel:has(~ .service-panel.active) {
   --slide: -18px;
 }
 .effect-banner {
@@ -118,7 +120,7 @@
 .effect-banner h1 {
   font-size: 1.62em;
 }
-.effect-banner [role='switch'] {
+[role='switch'] {
   display: grid;
   grid-template-columns: auto auto;
   column-gap: 10px;
@@ -141,19 +143,19 @@
   opacity: 0;
   transition: opacity 0.18s ease-out;
 }
-.effect-banner [role='switch']::before,
-.effect-banner [role='switch']::after {
+[role='switch']::before,
+[role='switch']::after {
   content: '';
   border-radius: 100px;
   transition: background-color 0.32s, translate 0.36s cubic-bezier(0.35, 0, 0.2, 1), box-shadow 0.36s ease-out;
 }
-.effect-banner [role='switch']::before {
+[role='switch']::before {
   width: 2.92em;
   height: 1.69em;
   background: #ffffff27;
   box-shadow: inset 0 0 0 1px #ffffff20;
 }
-.effect-banner [role='switch']::after {
+[role='switch']::after {
   position: absolute;
   left: 0.23em;
   width: 1.23em;
@@ -161,17 +163,17 @@
   background: var(--bright);
   box-shadow: 0 1px 4px #0005;
 }
-.effect-banner [aria-checked='true']::before {
+[role='switch'][aria-checked='true']::before {
   background: var(--accent);
 }
-.effect-banner [aria-checked='true']::after {
+[role='switch'][aria-checked='true']::after {
   translate: 100%;
   background: var(--accent-ink);
 }
-.effect-banner [role='switch']:hover::before {
+[role='switch']:enabled:hover::before {
   box-shadow: inset 0 0 0 1px #ffffff42, 0 0 8px var(--subtle);
 }
-.effect-banner [role='switch']:is(:active, [data-pulse])::before {
+[role='switch']:enabled:is(:active, [data-pulse])::before {
   box-shadow: inset 0 0 0 1px #ffffff70, inset 0 0 10px #fff3, 0 0 9px color-mix(in srgb, var(--accent) 48%, transparent);
   transition-duration: 0.32s, 0.36s, 0.13s;
 }

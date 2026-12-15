@@ -17,6 +17,16 @@ Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger
 
 Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
 
+## Yandex Music in LiveChanger
+
+1. Open **Services → Yandex Music → Sign in** and sign in on the Yandex page. Full playback and personal recommendations depend on your account, region and subscription.
+2. Choose **My Vibe**, open your collection or search for a track. Click the artwork to play it, the title to open its album or an artist’s name to see their releases.
+3. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start** to apply speed and effects. **Direct with effects** uses the web player without building up a capture queue. To use a separate output device, stop processing and choose **Settings → Audio → Yandex Music → Capture with effects**.
+
+**Originals** uses the [F_ckCensor community index](https://github.com/fcensor-data/FkCensorData). Click **FC** to switch versions for a matching song. Automatic replacement is off by default. Recordings, lyrics and artwork are fetched separately from the community repositories.
+
+The integration is experimental and depends on the Yandex web player. The sign-in profile is stored in `Data/YandexMusic` beside the application.
+
 ## Effects and presets
 
 Open **Effects** to shape the sound as you listen. Use the **Effects** button in the player to switch between the original and processed sound without clearing the queue.
@@ -53,7 +63,7 @@ This mode needs a virtual audio cable. It captures **everything routed to that c
 
 To isolate one app on a system without process capture, route only that app to the cable in the Windows volume mixer.
 
-## Speed and delay
+## Speed and delay during capture
 
 The original player keeps sending one second of audio every second. At 0.85× you hear 0.85 seconds of it, so **nine seconds of delay build up per minute**. **Buffer** shows the estimated delay in seconds and the percentage of the 120-second queue in use.
 

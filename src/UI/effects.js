@@ -1,5 +1,5 @@
 {
-  const island = $('.effect-island');
+  const island = $('#effects .effect-island');
   const surface = $('.effect-surface');
   const edge = $('.effect-window');
   const content = $('.effect-content');
@@ -32,30 +32,7 @@
   }
   window.addEventListener('resize', endResize);
   reduceMotion.addEventListener('change', endResize);
-  const choices = $$('.effect-island .nav-track button');
-  choices.forEach((button, index) => {
-    button.onclick = () => {
-      if (button.getAttribute('aria-pressed') === 'true') return;
-      interactiveFrames(580);
-      island.style.setProperty('--selected', index);
-      resizePanel(() => {
-        for (const choice of choices) {
-          const selected = choice === button;
-          const panel = document.getElementById(choice.getAttribute('aria-controls'));
-          choice.setAttribute('aria-pressed', selected);
-          panel.classList.toggle('active', selected);
-          panel.inert = !selected;
-        }
-      });
-      // Only text needs paint throttling. Leave the highlight and panel motion
-      // on the browser timeline, like the main navigation.
-      for (const choice of choices) {
-        for (const animation of choice.getAnimations()) {
-          if (animation.transitionProperty === 'color') syncTransition(animation);
-        }
-      }
-    };
-  });
+  connectIsland(island, resizePanel);
 
   const master = $('#effects-master');
   const resume = $('#resume-effects');

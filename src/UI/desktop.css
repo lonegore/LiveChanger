@@ -19,6 +19,10 @@ html.desktop,
 .desktop[data-sizing] .app {
   overflow: visible;
 }
+/* Avoid laying out hidden pages and their nested grids for every drag frame. */
+.desktop[data-sizing] :is(.view, .effect-panel, .service-panel):not(.active) {
+  content-visibility: hidden;
+}
 .desktop[data-sizing] .app::before,
 .desktop[data-sizing] .app::after {
   right: -320px;
@@ -297,6 +301,10 @@ html.desktop,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.desktop .picker-list .embedded-player {
+  white-space: normal;
+  text-wrap: balance;
+}
 .desktop .picker-list button:hover,
 .desktop .picker-list button:focus-visible {
   background: var(--choice-highlight);
@@ -451,8 +459,9 @@ html.desktop,
 
 /* Keep the header, gutters and control panel independent of vertical resizing. */
 .desktop .app {
-  --width-room: clamp(0px, (var(--view-w, 100vw) - 1100px) * 0.875, 900px);
+  --width-room: clamp(0px, (var(--view-w, 100vw) - 1360px) * 1.125, 900px);
   --room: var(--width-room);
+  --audio-height: calc(81px + var(--room) * .027);
   --header-height: calc(65px + var(--room) * 0.028);
   --gutter: calc(16px + var(--room) * 0.012);
 }
@@ -463,7 +472,7 @@ html.desktop,
   width: calc(24px + var(--room) * 0.011);
   height: calc(24px + var(--room) * 0.011);
 }
-@container (width <= 1100px) {
+@container (width <= 1360px) {
   .desktop .presets,
   .desktop .effect-island,
   .desktop nav {
@@ -473,7 +482,7 @@ html.desktop,
     position: relative;
   }
 }
-@container (width < 640px) {
+@container (width < 760px) {
   .desktop nav {
     /* Once the track overflows, its left edge is anchored to the wordmark. */
     left: 0;
@@ -566,7 +575,7 @@ html.desktop,
   grid-template-rows: calc(var(--cover-size) - 24px - var(--play-size) - var(--time-size)) var(--play-size) var(--time-size);
   column-gap: var(--gap);
 }
-@container (width <= 1100px) {
+@container (width <= 1360px) {
   .desktop .player.compact .stage {
     /* Snap the shared origin only while the controls are fixed-size.
        During growth a rounded offset would add a second step to scaling. */
@@ -627,6 +636,15 @@ html.desktop,
   width: var(--play-size);
   height: auto;
 }
+/* The compact rail can be as narrow as 258px beside the cover. */
+@container (width < 585px) {
+  .desktop .app .player.compact .transport:has(#like-button:not([hidden])) {
+    --transport-gap: clamp(3px, (100cqw - 494px) / 13 + 3px, 10px);
+  }
+  .desktop .player.compact .transport:has(#like-button:not([hidden])) .round:not(.play) {
+    width: clamp(27px, (100cqw - 494px) / 15 + 27px, 33px);
+  }
+}
 .desktop .player.compact .volume-popup {
   top: calc(100% + var(--time-size) + 19px);
 }
@@ -637,6 +655,7 @@ html.desktop,
   }
 }
 .desktop .audio {
+  height: var(--audio-height);
   grid-template-rows: calc(25px + var(--room) * 0.013) auto;
   padding-block: calc(9px + var(--room) * 0.007);
 }

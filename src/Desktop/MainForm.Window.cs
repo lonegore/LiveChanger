@@ -105,7 +105,7 @@ internal sealed partial class MainForm
             return;
         web.Bounds = ClientRectangle;
         if (pageReady) SendViewport(ClientSize);
-        var minimum = new Size(LogicalToDeviceUnits(480), LogicalToDeviceUnits(470));
+        var minimum = new Size(LogicalToDeviceUnits(600), LogicalToDeviceUnits(470));
         if (MinimumSize != minimum)
             MinimumSize = minimum;
     }
@@ -128,9 +128,16 @@ internal sealed partial class MainForm
     private void SendWindowState()
     {
         Send(new { type = "window", nativeDrag, maximized, minimized });
+        SetMemoryTarget(web, minimized);
+        if (musicSite != null) SetMemoryTarget(musicSite, minimized || !musicSite.Visible);
+    }
+
+    private static void SetMemoryTarget(WebView2 view, bool low)
+    {
+        if (view.CoreWebView2 is not { } core) return;
         try
         {
-            web.CoreWebView2.MemoryUsageTargetLevel = minimized
+            core.MemoryUsageTargetLevel = low
                 ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
         }
         catch (Exception ex) when (ex is NotImplementedException or COMException)
