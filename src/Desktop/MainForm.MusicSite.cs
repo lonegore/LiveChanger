@@ -46,7 +46,7 @@ internal sealed partial class MainForm
 
     // Search replaces its results array, never the active playback order.
     private MusicTrack[] musicQueue = [];
-    private bool queueFavorites;
+    private bool queueFavorites, queuePlayRequested;
     private int musicIndex;
     private bool MusicQueueSelected => MusicSelected && musicQueue.Length > 0;
     private MusicRequest? musicRequest;
@@ -169,6 +169,7 @@ internal sealed partial class MainForm
         {
             if (tracks != musicQueue)
             {
+                omittedFavorites.Clear();
                 queueFavorites = searchFavorites;
                 orderedQueue = null;
                 queueRepeat = 0;
@@ -569,6 +570,7 @@ internal sealed partial class MainForm
 
     private void SetMusicBounds(JsonElement value)
     {
+        bool leavingNarrowSite = !musicBounds.IsEmpty && musicBounds.Width < LogicalToDeviceUnits(1100);
         if (musicBounds.IsEmpty) nextGlowCheck = 0;
         musicBounds = value.ValueKind == JsonValueKind.Object ? value.Deserialize<Rectangle>(WebJson) : Rectangle.Empty;
         if (!musicBounds.IsEmpty)
@@ -577,18 +579,21 @@ internal sealed partial class MainForm
                 pixels is >= 6 and <= 104 ? pixels : LogicalToDeviceUnits(13);
             restoreMusicUntil = 0;
         }
+        if (leavingNarrowSite && musicBounds.IsEmpty && dockState?.Volume == null)
+            _ = PrepareMusicVolumeAsync();
         LayoutMusicSite();
     }
 
     private void LayoutMusicSite()
     {
         if (musicSite is not { } site) return;
-        var bounds = minimized ? Rectangle.Empty : Rectangle.Intersect(ClientRectangle, musicBounds);
+        var bounds = minimized || readingQueue ? Rectangle.Empty : Rectangle.Intersect(ClientRectangle, musicBounds);
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
             // WebView2 suspends rendering in a hidden view. Give the track
             // modal a desktop viewport outside the client area until it starts.
             bool preparing = musicRequest != null || wavePending || controllingMusic || readingWheel ||
+                ((preparingVolume || readingQueue) && !minimized) ||
                 (lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
             if (preparing)
             {
@@ -688,18 +693,39 @@ internal sealed partial class MainForm
         Send(new { type = "musicSite", host = "", failed = true });
     }
 
+    // WebViews sharing a browser process must keep the same environment options.
+    private string? musicBrowserLanguage;
     private Task<CoreWebView2Environment> MusicEnvironmentAsync()
     {
         var options = new CoreWebView2EnvironmentOptions
         {
-            Language = settings.Appearance?.Language == "en" ? "en-US" : "ru-RU"
+            Language = musicBrowserLanguage ??= settings.Appearance?.Language == "en" ? "en-US" : "ru-RU"
         };
         return CoreWebView2Environment.CreateAsync(
             userDataFolder: Path.Combine(AppSettings.DataDirectory, "YandexMusic"), options: options);
     }
 
+    private void SetMusicLanguage(CoreWebView2 core)
+    {
+        // Music reads its own language preference on the next page load.
+        // Only write this preference in the embedded profile, without navigating.
+        try
+        {
+            var cookies = core.CookieManager;
+            string language = settings.Appearance?.Language == "en" ? "en" : "ru";
+            foreach (string host in new[] { ".music.yandex.ru", ".music.yandex.com" })
+            {
+                var preference = cookies.CreateCookie("funtech-lang", language, host, "/");
+                preference.IsSecure = true;
+                cookies.AddOrUpdateCookie(preference);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or NotImplementedException) { }
+    }
+
     private void ConfigureMusicView(CoreWebView2 core)
     {
+        SetMusicLanguage(core);
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -716,7 +742,7 @@ internal sealed partial class MainForm
             // autoplay to a pending Play command in the playback view.
             e.SavesInProfile = false;
             e.State = e.PermissionKind == CoreWebView2PermissionKind.Autoplay &&
-                musicSite?.CoreWebView2 == core && (dockPlayRequested || wavePending || musicRequest is { Play: true }) &&
+                musicSite?.CoreWebView2 == core && (dockPlayRequested || queuePlayRequested || wavePending || musicRequest is { Play: true }) &&
                 YandexMusic.IsSite(e.Uri) && new Uri(e.Uri).IdnHost is "music.yandex.ru" or "music.yandex.com"
                 ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
         };

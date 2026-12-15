@@ -98,6 +98,7 @@ internal sealed partial class MainForm : Form
         {
             updateRequest?.Cancel();
             searchRequest?.Cancel();
+            queueCovers?.Cancel();
             ClearFavorites();
             CancelMore();
             likeLifetime.Cancel();
@@ -421,8 +422,17 @@ internal sealed partial class MainForm : Form
             case "originalLyrics":
                 await ShowLyricsAsync();
                 break;
+            case "upNext" when number >= 0:
+                await ReadUpNextAsync(number);
+                break;
+            case "queueAction" when value.ValueKind == JsonValueKind.Object:
+                await ChangeUpNextAsync(value);
+                break;
             case "syncLyrics" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long song):
                 await ReadSyncLyricsAsync(song);
+                break;
+            case "seekLyric" when value.ValueKind == JsonValueKind.Object:
+                await SeekLyricAsync(value);
                 break;
             case "lyricsVisible":
                 await SetLyricsVisibleAsync(value.ValueKind == JsonValueKind.True);
@@ -465,7 +475,10 @@ internal sealed partial class MainForm : Form
                 OpenRelease();
                 break;
             case "appearance" when value.ValueKind == JsonValueKind.Object:
+                var language = settings.Appearance?.Language;
                 SaveSettings(settings with { Appearance = value.Deserialize<Appearance>(WebJson) });
+                if (language != settings.Appearance?.Language && musicSite?.CoreWebView2 is { } site)
+                    SetMusicLanguage(site);
                 break;
             case "refreshDevices" when Idle:
                 error = null;
@@ -591,6 +604,7 @@ internal sealed partial class MainForm : Form
                 await RepeatAsync();
                 break;
             case "inspectVolume" when MusicSelected:
+                if (dockState?.Volume == null) await PrepareMusicVolumeAsync();
                 nextDockCheck = 0;
                 PollMusicDock();
                 break;
@@ -726,7 +740,10 @@ internal sealed partial class MainForm : Form
                 canNext = buttons.Next,
                 embedded = MusicSelected,
                 lyricsKey = MusicSelected ? display?.Track.Key : null,
+                canClickLyrics = CanClickLyrics,
                 musicKey = music?.Key,
+                queueIndex = MusicQueueSelected ? musicIndex : -1,
+                queueSize = MusicQueueSelected ? musicQueue.Length : 0,
                 like = musicReadyForControls && CanRateMusic ? music!.Like : 0,
                 dislike = musicReadyForControls && CanRateMusic ? music!.Dislike : 0,
                 canShuffle = MusicSelected ? musicReadyForControls && music!.Shuffle > 0 : CanControl && controls!.IsShuffleEnabled,
@@ -738,7 +755,8 @@ internal sealed partial class MainForm : Form
             },
             volume = new
             {
-                phase = !MusicSelected ? volumePhase : music?.Volume != null ? "ready" : music == null ? "loading" : "unavailable",
+                phase = !MusicSelected ? volumePhase : music?.Volume != null ? "ready" :
+                    music == null || preparingVolume ? "loading" : "unavailable",
                 percent = !MusicSelected ? volumePercent : music?.Mute == 2 ? 0 : music?.Volume,
                 muted = MusicSelected && music?.Mute == 2,
                 canOpen = !MusicSelected && PlayerProcess != null

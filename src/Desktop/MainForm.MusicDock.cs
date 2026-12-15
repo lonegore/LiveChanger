@@ -14,8 +14,200 @@ internal sealed partial class MainForm
     private DockState? dockState;
     private long nextDockCheck;
     private bool readingDock, controllingMusic, dockPlayRequested;
+    private bool preparingVolume;
     private MusicTrack[]? orderedQueue;
     private int queueRepeat;
+    private int queueRequest;
+    private bool readingQueue;
+    private CancellationTokenSource? queueCovers;
+    private sealed record QueueRow(string Title, string Artist, string? Cover = null, long TrackId = 0,
+        int Like = 0, bool Remove = false, bool Play = false);
+    private sealed record QueueEdit(int Id, int Index, string Action, bool? Liked);
+    private (int Id, bool Catalog, QueueRow[] Rows)? displayedQueue;
+    private readonly HashSet<long> omittedFavorites = [];
+
+    private async Task ChangeUpNextAsync(JsonElement value)
+    {
+        if (value.Deserialize<QueueEdit>(WebJson) is not { Id: > 0, Index: >= 0, Action: "play" or "like" or "remove" } edit)
+            return;
+        if (readingQueue || !MusicSelected || SwitchingMusic || pendingSeek != null ||
+            displayedQueue is not { } page || page.Id != edit.Id || page.Catalog != MusicQueueSelected ||
+            edit.Index >= page.Rows.Length)
+        {
+            Send(new { type = "queueFailed", edit.Id });
+            return;
+        }
+        var row = page.Rows[edit.Index];
+        if (!page.Catalog)
+        {
+            await ReadUpNextAsync(edit.Id, edit, row);
+            return;
+        }
+        int target = QueueTarget(edit.Index + 1);
+        if (target < 0 || target == musicIndex || musicQueue[target].Id != row.TrackId)
+        {
+            Send(new { type = "queueFailed", edit.Id });
+            return;
+        }
+        var track = musicQueue[target];
+        switch (edit.Action)
+        {
+            case "play":
+                Send(new { type = "queuePlayed", edit.Id });
+                await PlayMusicAsync(musicQueue, target);
+                break;
+            case "like" when !track.Standalone && edit.Liked != null:
+                var pick = new LikeRequest(searchSerial, target, edit.Liked, false);
+                lastLike = SetLikeAsync(lastLike, pick, track.Id, track.Link);
+                await lastLike;
+                break;
+            case "remove":
+                // The queue may share its array with the collection. Edit a
+                // copy and keep the unshuffled order in sync with this one.
+                musicQueue = [.. musicQueue.AsSpan(0, target), .. musicQueue.AsSpan(target + 1)];
+                if (target < musicIndex) musicIndex--;
+                if (orderedQueue != null && Array.IndexOf(orderedQueue, track) is >= 0 and var original)
+                    orderedQueue = [.. orderedQueue.AsSpan(0, original), .. orderedQueue.AsSpan(original + 1)];
+                if (queueFavorites) omittedFavorites.Add(track.Id);
+                nextDockCheck = nextTrackCheck = 0;
+                await ReadUpNextAsync(edit.Id, edit);
+                break;
+            default:
+                Send(new { type = "queueFailed", edit.Id });
+                break;
+        }
+    }
+
+    private async Task ReadUpNextAsync(int id, QueueEdit? edit = null, QueueRow? expected = null)
+    {
+        queueRequest = id;
+        displayedQueue = null;
+        queueCovers?.Cancel();
+        if (readingQueue || id == 0) return;
+        // Serialize reads: a quick skip or a second click must not restore
+        // the previous fullscreen mode in the middle of the next request.
+        readingQueue = true;
+        try
+        {
+            while (queueRequest != 0 && !IsDisposed)
+            {
+                id = queueRequest;
+                if (edit?.Id != id) edit = null;
+                QueueRow[]? rows = null;
+                Uri?[]? covers = null;
+                bool catalog = MusicQueueSelected;
+                if (catalog)
+                {
+                    var tracks = musicQueue.Skip(musicIndex + 1);
+                    if (queueRepeat == 1) tracks = tracks.Concat(musicQueue.Take(musicIndex));
+                    var upcoming = tracks.Take(50).ToArray();
+                    rows = upcoming.Select(t => new QueueRow(t.Title, t.Artist, TrackId: t.Id,
+                        Like: t.Standalone ? 0 : 1, Remove: true, Play: true)).ToArray();
+                    covers = upcoming.Select(t => t.Thumbnail).ToArray();
+                }
+                else if (MusicSelected && musicReady && musicSite?.CoreWebView2 is { } core)
+                {
+                    rows = await ReadSiteQueueAsync(core, id, edit, expected);
+                    covers = rows?.Select(row => MusicThumbnail(row.Cover)).ToArray();
+                }
+                if (id != queueRequest) continue;
+                queueRequest = 0;
+                if (edit != null && rows == null)
+                {
+                    Send(new { type = "queueFailed", id });
+                    continue;
+                }
+                if (edit?.Action == "play")
+                {
+                    Send(new { type = "queuePlayed", id });
+                    continue;
+                }
+                if (rows != null) displayedQueue = (id, catalog, rows);
+                Send(new { type = "upNext", id, rows, catalog, edit,
+                    queueIndex = catalog ? musicIndex : -1, queueSize = catalog ? musicQueue.Length : 0 });
+                if (covers is { Length: > 0 }) _ = ShowQueueCoversAsync(id, covers);
+            }
+        }
+        finally
+        {
+            readingQueue = false;
+            LayoutMusicSite();
+        }
+    }
+
+    private async Task ShowQueueCoversAsync(int id, Uri?[] covers)
+    {
+        using var request = new CancellationTokenSource();
+        queueCovers = request;
+        try
+        {
+            await ShowCoverGroupsAsync(covers.Select((uri, index) => (uri, (long)index)),
+                (indices, image) => Send(new { type = "upNextCover", id, indices, image }), request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (queueCovers == request) queueCovers = null;
+        }
+    }
+
+    private async Task<QueueRow[]?> ReadSiteQueueAsync(CoreWebView2 core, int id, QueueEdit? edit, QueueRow? expected)
+    {
+        var navigation = musicNavigation;
+        var captured = audio;
+        string payload = edit == null ? "null" :
+            JsonSerializer.Serialize(new { edit.Action, edit.Index, edit.Liked, expected }, WebJson);
+        bool play = edit?.Action == "play";
+        if (play) queuePlayRequested = true;
+        try
+        {
+            LayoutMusicSite();
+            for (int i = 0; i < 32; i++)
+            {
+                await Task.Delay(75);
+                if (queueRequest != id || !MusicSelected || minimized || musicSite?.CoreWebView2 != core ||
+                    !musicReady || navigation != musicNavigation || MusicQueueSelected) break;
+                if (!musicBounds.IsEmpty || SwitchingMusic) continue;
+                string json = await core.ExecuteScriptAsync($"window.liveChangerQueue?.(true,false,{payload})");
+                if (json == "null") continue;
+                if (json.Length > 160000 || !json.StartsWith('[')) break;
+                var rows = JsonSerializer.Deserialize<QueueRow[]>(json, WebJson);
+                if (rows is { Length: <= 50 } && rows.All(r => r is { Title.Length: > 0 and <= 240, Artist.Length: <= 240 }))
+                {
+                    if (play)
+                    {
+                        nextDockCheck = nextTrackCheck = 0;
+                        if (!keepQueue && byProcess && MusicSelected && captured != null && captured == audio) JumpToLive();
+                    }
+                    if (edit?.Action == "like")
+                    {
+                        if (favorites != null) favorites.Dirty = true;
+                        if (expected is { TrackId: > 0 })
+                            Send(new { type = "musicLike", id = expected.TrackId, edit.Liked, confirmed = true });
+                    }
+                    return rows;
+                }
+                break;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException) { }
+        finally
+        {
+            if (play) queuePlayRequested = false;
+            try
+            {
+                for (int i = 0; i <= 12 && musicSite?.CoreWebView2 == core && navigation == musicNavigation; i++)
+                {
+                    bool stop = i == 12 || minimized;
+                    string script = stop ? "window.liveChangerQueue?.(false,true)" : "window.liveChangerQueue?.(false)";
+                    if (await core.ExecuteScriptAsync(script) != "false" || stop) break;
+                    await Task.Delay(60);
+                }
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+        }
+        return null;
+    }
 
     private int QueueTarget(int step)
     {
@@ -52,6 +244,34 @@ internal sealed partial class MainForm
             musicSite?.CoreWebView2 is not { } core || Environment.TickCount64 < nextDockCheck) return;
         nextDockCheck = Environment.TickCount64 + 450;
         _ = ReadMusicDockAsync(core);
+    }
+
+    // At phone widths Music unmounts the volume slider. Give the hidden
+    // desktop layout a chance to mount it without toggling mute or playback.
+    private async Task PrepareMusicVolumeAsync()
+    {
+        if (preparingVolume || !musicReady || !MusicSelected || minimized || !musicBounds.IsEmpty ||
+            musicSite?.CoreWebView2 is not { } core) return;
+        preparingVolume = true;
+        try
+        {
+            LayoutMusicSite();
+            SendState();
+            for (int i = 0; i < 6; i++)
+            {
+                await Task.Delay(i == 0 ? 50 : 100);
+                if (musicSite?.CoreWebView2 != core || !musicReady || !MusicSelected || minimized ||
+                    !musicBounds.IsEmpty || musicRequest != null || wavePending) break;
+                if (!readingDock) await ReadMusicDockAsync(core);
+                if (dockState?.Volume != null) break;
+            }
+        }
+        finally
+        {
+            preparingVolume = false;
+            LayoutMusicSite();
+            SendState();
+        }
     }
 
     private async Task ReadMusicDockAsync(CoreWebView2 core)
@@ -105,19 +325,21 @@ internal sealed partial class MainForm
                 Send(new { type = "musicClock", state.Key, position, duration, rate });
             else if (watchingMusic) Send(new { type = "musicClock", state.Key, duration = 0 });
             if (coverChanged && customCover != null) _ = DockCoverAsync(customCover.AbsoluteUri, customCover);
-            else if (coverChanged && state.Cover is { Length: > 0 and < 320 } cover &&
-                cover.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_') &&
-                !cover.Contains("..", StringComparison.Ordinal))
-                _ = DockCoverAsync(cover);
+            else if (coverChanged && state.Cover is { } cover && MusicThumbnail(cover) is { } uri)
+                _ = DockCoverAsync(cover, uri);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException) { }
         finally { readingDock = false; }
     }
 
-    private async Task DockCoverAsync(string cover, Uri? original = null)
+    private static Uri? MusicThumbnail(string? cover) =>
+        cover is { Length: > 0 and < 320 } &&
+        cover.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_') &&
+        !cover.Contains("..", StringComparison.Ordinal)
+            ? CoverCatalog.CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, true) : null;
+
+    private async Task DockCoverAsync(string cover, Uri uri)
     {
-        var uri = original ?? CoverCatalog.CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, true);
-        if (uri == null) return;
         string? image = await YandexMusic.ThumbnailAsync(uri, CancellationToken.None);
         if (image != null && !IsDisposed && dockState?.Cover == cover)
             Send(new { type = "musicDockCover", cover, image });

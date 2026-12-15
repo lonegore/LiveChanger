@@ -27,18 +27,68 @@ function connectLyrics(send) {
   };
   let enabled = false, media, id = 0, pending = false, lines = [], index = -2, status = '', mirroring = false;
   let retry, retried = false;
+  let scrollPosition, resumeTimer, selectedRow;
+
+  function resume(animate = true) {
+    clearTimeout(resumeTimer);
+    selectedRow = undefined;
+    scrollPosition = undefined;
+    pane.removeAttribute('data-browsing');
+    center(animate);
+  }
+  pane.addEventListener('wheel', event => {
+    if (!enabled || !lines.length || !event.deltaY || event.ctrlKey) return;
+    event.preventDefault();
+    selectedRow = undefined;
+    const first = stack.firstElementChild, last = stack.lastElementChild;
+    if (scrollPosition == null) {
+      // Start where the text actually is, even halfway through a transition.
+      scrollPosition = -new DOMMatrixReadOnly(getComputedStyle(stack).transform).m42;
+      pane.setAttribute('data-browsing', '');
+    }
+    const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? pane.clientHeight : 1;
+    scrollPosition = Math.max(first.offsetHeight / 2, Math.min(last.offsetTop + last.offsetHeight / 2,
+      scrollPosition + event.deltaY * unit));
+    stack.style.transitionProperty = '';
+    stack.style.transform = `translateY(${-scrollPosition}px)`;
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(resume, 3000);
+  }, { passive: false });
+  stack.onclick = event => {
+    const node = event.target.closest('p');
+    if (!node || !enabled || !id || id !== media.lyricsKey || !pane.hasAttribute('data-seekable')) return;
+    const row = Number(node.dataset.row);
+    if (mirroring) {
+      // Wait for Music to confirm the new line instead of scrolling back to
+      // the old highlight between the click and the next player update.
+      if (scrollPosition != null && row !== index) {
+        selectedRow = row;
+        clearTimeout(resumeTimer);
+        resumeTimer = setTimeout(resume, 1000);
+      } else resume();
+      send('seekLyric', { id, row });
+      return;
+    }
+    const time = Math.max(0, lines[row].time + .01);
+    if (time >= media.duration) return;
+    desktopCommand('seekLyric', { id, time });
+    follow(time);
+    if (scrollPosition != null) resume();
+  };
 
   function center(animate = false) {
+    if (scrollPosition != null) return;
     const node = stack.children[Math.max(0, index)];
     if (!node) return;
-    // A seek or the first load in the middle of a song shouldn't send every
-    // intervening line flying past the listener.
+    const target = `translateY(${-node.offsetTop - node.offsetHeight / 2}px)`;
+    if (stack.style.transform === target) return;
     stack.style.transitionProperty = animate ? '' : 'none';
-    stack.style.transform = `translateY(${-node.offsetTop - node.offsetHeight / 2}px)`;
+    stack.style.transform = target;
   }
-  new ResizeObserver(() => center()).observe(stack);
+  new ResizeObserver(() => resume(false)).observe(stack);
   function follow(heard) {
     if (!enabled || !lines.length || mirroring || !player.classList.contains('active')) return;
+    if (seekSlider.dragging && scrollPosition != null) resume();
     if (index >= -1 && (index < 0 || lines[index].time <= heard) &&
         (index + 1 === lines.length || heard < lines[index + 1].time)) return;
     let start = 0, end = lines.length;
@@ -51,7 +101,12 @@ function connectLyrics(send) {
   }
   function highlight(next) {
     if (index === next) return;
-    const advance = index >= -1 && next === index + 1;
+    // Music may clear the active flag between two lines. Keep the last
+    // position rather than snapping back to the start of the song.
+    if (mirroring && next < 0 && index >= 0) return;
+    // Only the first position is instant. Seeks in either direction retarget
+    // the current transition, even when skipping many lines.
+    const initialized = index !== -2;
     stack.children[index]?.removeAttribute('aria-current');
     // Keep line measurements for seeking, but only composite the nearby blur.
     for (let i = index - 9; i <= index + 9; i++) {
@@ -62,7 +117,8 @@ function connectLyrics(send) {
       stack.children[i].toggleAttribute('data-near', true);
     }
     stack.children[index]?.setAttribute('aria-current', 'true');
-    center(advance);
+    if (selectedRow === index) resume();
+    else center(initialized);
   }
   function label() {
     const text = status ? bilingual(...labels[status]) : '';
@@ -82,6 +138,7 @@ function connectLyrics(send) {
       retried = false;
       if (pending && !next) send('syncLyrics', -1);
       id = next;
+      resume(false);
       index = -2;
       mirroring = false;
       lines = [];
@@ -95,6 +152,7 @@ function connectLyrics(send) {
   function toggle() {
     enabled = !enabled;
     if (!enabled) {
+      resume(false);
       clearTimeout(retry);
       send('syncLyrics', 0);
       pending = false;
@@ -112,6 +170,7 @@ function connectLyrics(send) {
     const active = player.classList.contains('active');
     if (active === visible) return;
     visible = active;
+    if (!active) resume(false);
     if (pending) send('lyricsVisible', active);
     sync();
   }).observe(player, { attributes: true, attributeFilter: ['class'] });
@@ -119,6 +178,7 @@ function connectLyrics(send) {
     follow,
     update(value) {
       media = value;
+      pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
       button.hidden = !media.embedded;
       if (button.hidden && enabled) toggle();
       else sync();
@@ -133,6 +193,8 @@ function connectLyrics(send) {
         return;
       }
       pending = mirroring;
+      resume(false);
+      pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
       index = -2;
       lines = mirroring ? data.rows.map(text => ({text})) : timedLyrics(data.text || '');
       status = lines.length ? '' : data.status === 'preview' ? 'preview' : 'missing';
@@ -147,8 +209,9 @@ function connectLyrics(send) {
         }, 2500);
       }
       label();
-      stack.replaceChildren(...lines.map(line => {
+      stack.replaceChildren(...lines.map((line, row) => {
         const node = document.createElement('p');
+        node.dataset.row = row;
         node.textContent = line.text || '•••';
         return node;
       }));

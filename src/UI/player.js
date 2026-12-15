@@ -17,7 +17,8 @@ const language = $('#language');
 let playing = false,
   current = 0,
   lastFrame = 0;
-const transitionItems = ['.art', '.track h1', '.track p', '.transport', '#elapsed', '.progress .painted-slider', '#duration'].map($);
+const transitionItems = [artwork, $('.track h1'), $('.track p'), ...$$('#player .transport > *'),
+  elapsed, $('.progress .painted-slider'), $('#duration')];
 let coverAnimations = [];
 let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame, musicFrame;
 let reflections, bassWave, paintEqualizer, paintAtmospheres;
@@ -576,16 +577,8 @@ for (const type of ['pointerdown', 'keydown', 'scroll', 'change'])
 window.addEventListener('blur', hideHint);
 window.addEventListener('resize', hideHint);
 
-// A small dead band ignores jitter without waiting for resizing to stop.
 const bufferMeter = $('.queue-meters');
 const bufferDelays = $$('.queue-meters .delay'), bufferFills = $$('.queue-meters .queue');
-let bufferStacked;
-new ResizeObserver(([entry]) => {
-  const width = entry.contentRect.width;
-  if (bufferStacked !== undefined && width >= 614 && width < 626) return;
-  bufferStacked = width < 620;
-  bufferMeter.toggleAttribute('data-stacked', bufferStacked);
-}).observe($('.board'));
 
 // Keep native keyboard, wheel and touch scrolling; only draw and drag the thumb.
 const settingsList = $('.config-scroll');
@@ -637,6 +630,7 @@ function connectScrollbar(list, fade = false) {
   };
 }
 connectScrollbar(settingsList);
+connectScrollbar($('.queue-scroll'), true);
 connectScrollbar($('#music-list'), true);
 connectScrollbar($('.catalog-scroll'), true);
 
@@ -792,24 +786,24 @@ function layoutBounds(item) {
   }
   return bounds;
 }
-function layoutFrames(item, first, last, compact) {
+function layoutFrames(item, first, last, compact, flipCover) {
   const art = item === artwork;
   const line = item.matches('.track > *');
   const rail = item.matches('.painted-slider');
-  // The expanded transport and time labels can be larger on a tall screen.
-  const scale = line ? first.fontSize / last.fontSize
-    : item.matches('.transport') ? first.height / last.height
-    : rail ? 1 : first.width / last.width;
+  // Narrow lyrics layouts change both the button sizes and the gaps. Move
+  // each control from its actual position, even on an interrupted transition.
+  const scale = line ? first.fontSize / last.fontSize : rail ? 1 : first.width / last.width;
   // In a shallow window the stacked cover can be the smaller one. Grow it
   // only after it has cleared the title, and do the reverse on the way back.
   const shrinkAcross = art && (compact ? first.width >= last.width : first.width <= last.width);
-  return Array.from({ length: 33 }, (_, index) => {
-    const step = index / 32;
-    const across = compact ? (1 - step) ** 3 : 1 - step ** 3;
-    const vertical = compact ? 1 - step ** 4 : (1 - step) ** 4;
+  const steps = flipCover ? 32 : 1;
+  return Array.from({ length: steps + 1 }, (_, index) => {
+    const step = index / steps;
+    const across = !flipCover ? 1 - step : compact ? (1 - step) ** 3 : 1 - step ** 3;
+    const vertical = !flipCover ? 1 - step : compact ? 1 - step ** 4 : (1 - step) ** 4;
     // Pace the whole group by distance travelled on both axes, including the bend.
     const offset = (1 - across) * 0.58 + (1 - vertical) * 0.42;
-    const bend = Math.sin(Math.PI * step) ** 2;
+    const bend = flipCover ? Math.sin(Math.PI * step) ** 2 : 0;
     const x = (first.left - last.left) * across + (art ? -22 : 28) * bend;
     const leading = line ? (first.height - last.height * scale) / 2 : 0;
     const y = (first.top - last.top + leading) * vertical - (art ? 5 * bend : 0);
@@ -845,15 +839,11 @@ function changeLayout(change, flipCover = false) {
   const timing = { duration, easing: 'cubic-bezier(.3,0,.7,1)' };
   interactiveFrames(duration + 20);
   const lastBounds = transitionItems.map(layoutBounds);
-  coverAnimations = transitionItems.map((item, index) => {
+  coverAnimations = [];
+  transitionItems.forEach((item, index) => {
     const first = firstBounds[index], last = lastBounds[index];
-    const frames = flipCover ? layoutFrames(item, first, last, compact) : [
-      { transformOrigin: 'top left', transform: `translate(${first.x - last.x}px, ${first.y - last.y}px) ` +
-          `scale(${item === artwork || item.matches('.painted-slider') ? first.width / last.width : 1}, ` +
-          `${item === artwork ? first.height / last.height : 1})` },
-      { transformOrigin: 'top left', transform: 'none' },
-    ];
-    return item.animate(frames, timing);
+    if (!first.width || !last.width) return;
+    coverAnimations.push(item.animate(layoutFrames(item, first, last, compact, flipCover), timing));
   });
   if (lyrics) {
     // On narrow screens the lyrics move below the compact player. Follow
@@ -865,7 +855,8 @@ function changeLayout(change, flipCover = false) {
       { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' },
     ], timing));
   }
-  coverAnimations[0].onfinish = () => artwork.removeAttribute('data-moving');
+  if (coverAnimations.length) coverAnimations[0].onfinish = () => artwork.removeAttribute('data-moving');
+  else artwork.removeAttribute('data-moving');
 }
 const sliders = [volumeSlider, seekSlider];
 // The speed thumb can travel hundreds of pixels on a preset click. Give just

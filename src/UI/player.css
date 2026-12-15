@@ -133,7 +133,7 @@ button {
     color 0.18s,
     box-shadow 0.18s;
 }
-button:active:not(.cover, .meters button, .speed-readout button, .effects button, .tab-strip button, [role='switch']) {
+button:active:not(.cover, .transport button, .meters button, .speed-readout button, .effects button, .tab-strip button, [role='switch']) {
   scale: 0.95;
 }
 button:focus-visible,
@@ -557,7 +557,14 @@ h1 {
   transition:
     background-color 0.32s ease,
     color 0.28s ease,
-    scale 0.22s var(--ease);
+    box-shadow 0.24s ease;
+}
+.transport .round:enabled:active {
+  box-shadow: inset 0 0 0 2em #ffffff18;
+  transition-duration: .16s;
+}
+.transport .round.play:enabled:active {
+  box-shadow: 0 3px 12px #0006, inset 0 0 0 2em #0000001c;
 }
 .transport .round:not(.play)::before {
   content: '';
@@ -746,13 +753,11 @@ output {
 }
 .meters {
   --button-gap: clamp(4px, 2cqw - 5.4px, 9px);
-  /* Always keep a single row. Reserve both buffer lines even as the numbers
-     change. Only give up centering the presets when the left side needs it. */
-  --side: clamp(157px, 48cqw - 70px, 18.25em);
+  position: relative;
   /* Borrow space from the panel gutters before two-decimal rates get tight. */
   margin-inline: clamp(-6px, 6cqw - 35px, 0px);
   display: grid;
-  grid-template-columns: minmax(var(--side), 1fr) auto minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: clamp(6px, 1.2cqw, 10px);
   min-height: 36px;
@@ -769,9 +774,19 @@ output {
   align-items: center;
   font-size: 12px;
 }
+.speed-heading {
+  display: grid;
+  justify-items: center;
+  justify-content: center;
+  width: 6.5em;
+  white-space: nowrap;
+}
+.speed-heading:has(.queue-meters:not([hidden])) {
+  position: relative;
+  top: -2px;
+}
 .speed-meter label {
   display: flex;
-  justify-self: end;
   align-items: center;
   gap: 0.5em;
   font-weight: 750;
@@ -898,37 +913,9 @@ output {
 }
 .queue-meters {
   font-size: 11px;
-  line-height: 15px;
-  flex: 1;
-  min-width: 0;
-  container-type: inline-size;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-}
-.queue-meters > span {
-  grid-area: 1 / 1;
-  display: flex;
-  align-items: center;
-  column-gap: .32em;
-  transition: opacity .16s ease-in-out;
-}
-.buffer-line {
-  /* The outgoing line still needs to fit if the window snaps to minimum size. */
-  font-size: min(1em, 8.3cqw);
-}
-.buffer-stack {
-  /* Keep the same two 15px rows even during a jump to a maximized window. */
-  font-size: 11px;
-  flex-direction: column;
-}
-.queue-meters[data-stacked] .buffer-line,
-.queue-meters:not([data-direct]) .direct-label,
-.queue-meters[data-direct] :is(.buffer-line, .buffer-stack),
-.queue-meters:not([data-stacked]) .buffer-stack { opacity: 0; }
-.queue-meters[data-stacked] .direct-label {
-  justify-content: center;
-  font-size: min(1em, 15cqw);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 .painted-slider {
   position: relative;
@@ -984,18 +971,14 @@ output {
   gap: var(--button-gap);
 }
 .buffer-actions {
-  width: min(100%, var(--side));
   align-items: center;
-  justify-content: space-between;
+  justify-self: start;
 }
 .audio-actions {
   justify-self: end;
 }
-.audio-actions button {
-  width: clamp(47px, 15cqw - 23px, 5.4em);
-}
-#effects-master {
-  width: clamp(67px, 10cqw + 20px, 6.5em);
+.audio-actions button, .buffer-actions button {
+  width: clamp(68px, 13cqw, 6.5em);
   flex: none;
 }
 #tooltip {
@@ -1052,6 +1035,112 @@ output {
 }
 .meters .action:is(.primary, #effects-master[aria-pressed='true']):enabled:hover {
   background: var(--bright);
+}
+#up-next-panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: min(360px, 100%);
+  max-height: min(50dvh, 480px);
+  padding: 10px 12px 14px;
+  border: var(--popup-border);
+  border-radius: 16px;
+  background: var(--popup-surface);
+  box-shadow: var(--popup-shadow);
+  font-size: 14px;
+}
+#up-next-panel > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+}
+#up-next-panel .round:hover { background: var(--subtle); }
+#up-next-panel :is(.queue-scroll, .scrollbar) {
+  grid-area: 3/1;
+}
+.queue-scroll {
+  min-height: 0;
+  padding-right: 12px;
+  overflow-anchor: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+#up-next-panel ol {
+  margin: 0;
+  padding: 0;
+}
+#up-next-panel p { padding: 8px; }
+#up-next-panel li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 32px;
+  grid-template-rows: 56px;
+  align-items: center;
+  overflow: clip;
+  border-radius: 9px;
+  transition: background-color .18s;
+}
+#up-next-panel li:is(:hover, :has(:focus-visible)) {
+  background-color: rgb(255 255 255 / 5%);
+}
+#up-next-panel li button:focus-visible { outline-offset: -2px; border-radius: 8px; }
+#up-next-panel li .track-like { grid-column: 3; }
+#up-next-panel .queue-play {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  padding: 8px;
+  text-align: left;
+  scale: 1;
+}
+.queue-play:disabled { cursor: default; }
+.queue-play :is(img, .icon) {
+  grid-area: 1 / 1 / 3;
+  transition: opacity .2s;
+}
+.queue-play img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.queue-play .icon {
+  justify-self: center;
+  opacity: 0;
+  color: white;
+  fill: currentColor;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 60%));
+  z-index: 1;
+}
+.queue-remove {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  opacity: 0;
+  color: var(--muted);
+  transition: opacity .2s, color .2s;
+}
+.queue-remove:hover { color: #ff8296; }
+#up-next-panel li:is(:hover, :has(:focus-visible)) .queue-remove,
+.queue-play:enabled:is(:hover, :focus-visible) .icon { opacity: 1; }
+.queue-play:enabled:is(:hover, :focus-visible) img { opacity: .55; }
+#up-next-panel li button[aria-busy=true] { cursor: progress; }
+#up-next-panel :is(p, span) {
+  color: var(--muted);
+  font-size: 12px;
+}
+#up-next-panel :is(b, span) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #up-next-panel { animation: editor-in .2s var(--ease); }
 }
 #preset-editor {
   position: absolute;
@@ -1202,6 +1291,12 @@ output {
   scrollbar-width: none;
   padding: 0 16px 4px 0;
 }
+:is(#music-list, .catalog-scroll, .queue-scroll):is([data-above], [data-below]) {
+  mask-image: linear-gradient(transparent, black var(--fade-start, 0),
+    black calc(100% - var(--fade-end, 0px)), transparent);
+}
+:is(#music-list, .catalog-scroll, .queue-scroll)[data-above] { --fade-start: min(17%, 2.2em); }
+:is(#music-list, .catalog-scroll, .queue-scroll)[data-below] { --fade-end: min(19%, 2.6em); }
 .scrollbar {
   grid-area: 2/1;
   position: relative;
@@ -1217,16 +1312,18 @@ output {
   border-radius: 6px;
   background: color-mix(in srgb, var(--tone) 56%, var(--accent));
   opacity: 0.26;
-  transition: opacity 0.36s ease, scale 0.26s var(--ease);
+  transition: opacity 0.36s ease, background-color 0.28s ease, box-shadow 0.28s ease;
 }
 .scrollbar:hover .scroll-thumb {
   opacity: 0.52;
   transition-duration: 0.2s;
 }
 .scrollbar[data-dragging] .scroll-thumb {
-  opacity: 0.78;
-  scale: 1.25 1;
-  transition-duration: 0.12s;
+  opacity: 0.86;
+  background-color: var(--accent);
+  box-shadow: 0 0 3px color-mix(in srgb, var(--accent) 65%, transparent),
+    0 0 8px color-mix(in srgb, var(--accent) 38%, transparent);
+  transition-duration: 0.2s;
 }
 .group + .group {
   margin-top: 18px;

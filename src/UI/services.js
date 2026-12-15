@@ -886,7 +886,7 @@ function connectServices(send, timecode) {
   language.addEventListener('change', labels);
   labels();
 
-  return data => {
+  function receive(data) {
     if (['musicWheel', 'musicWheelCover', 'musicBands'].includes(data.type)) {
       visual.receive(data);
       return;
@@ -1140,5 +1140,6 @@ function connectServices(send, timecode) {
         image.src = data.image;
       }
     }
-  };
+  }
+  return { receive, isLiked: id => likedTracks.has(id) };
 }

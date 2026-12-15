@@ -26,6 +26,151 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (use.getAttribute('href') !== href) use.setAttribute('href', href);
   };
   const localized = (note) => (note ? bilingual(note.ru, note.en) : '');
+  const queueButton = $('#up-next'), queuePanel = $('#up-next-panel');
+  const queueScroll = queuePanel.querySelector('.queue-scroll'), queueList = queueScroll.querySelector('ol');
+  const queueMessage = queuePanel.querySelector('p');
+  const queueKey = media => JSON.stringify([media.lyricsKey ?? media.musicKey, media.queueIndex,
+    media.queueSize, media.shuffle, media.repeat, media.repeatOne]);
+  let queueId = 0, queueIdentity, queueEdit, catalogQueue, queueRows = [];
+  function clearQueue() {
+    queueEdit = null;
+    queueRows = [];
+    queueList.replaceChildren();
+  }
+  function closeQueue() {
+    if (queuePanel.hidden) return;
+    queuePanel.hidden = true;
+    queueButton.setAttribute('aria-expanded', 'false');
+    send('upNext', 0);
+    queueIdentity = null;
+    clearQueue();
+  }
+  function updateQueue(media) {
+    queueButton.disabled = !media.embedded;
+    text($('#up-next-help'), media.embedded ? bilingual('Дальше в очереди', 'Up next')
+      : bilingual('Очередь доступна во встроенной Яндекс Музыке.', 'Queue is available in the built-in Yandex Music player.'));
+    if (!media.embedded) return closeQueue();
+    if (queuePanel.hidden) return;
+    const key = queueKey(media);
+    if (queueIdentity === key || queueEdit?.action === 'play') return;
+    queueIdentity = key;
+    clearQueue();
+    queueScroll.hidden = true;
+    queueMessage.hidden = false;
+    text(queueMessage, bilingual('Загружаем очередь…', 'Loading queue…'));
+    send('upNext', ++queueId);
+  }
+  function queueLike(row) {
+    const like = row.item.querySelector('.track-like');
+    like.hidden = !row.like;
+    if (!row.like) return;
+    const liked = catalogQueue ? isLiked(row.trackId) : row.like === 2;
+    like.setAttribute('aria-pressed', liked);
+    like.setAttribute('aria-label', liked ? bilingual('Снять лайк', 'Unlike') : bilingual('Мне нравится', 'Like'));
+  }
+  function queueItem(row) {
+    const item = $('#queue-row').content.firstElementChild.cloneNode(true);
+    item.querySelector('b').textContent = row.title;
+    item.querySelector('span').textContent = row.artist;
+    const play = item.querySelector('.queue-play');
+    play.disabled = !row.play;
+    play.setAttribute('aria-label', `${bilingual('Воспроизвести', 'Play')} ${row.title} — ${row.artist}`);
+    const remove = item.querySelector('.queue-remove');
+    remove.hidden = !row.remove;
+    remove.setAttribute('aria-label', bilingual('Удалить из очереди', 'Remove from queue'));
+    return item;
+  }
+  function finishEdit() {
+    queueEdit?.button.removeAttribute('aria-busy');
+    queueEdit = null;
+  }
+  function queueError() {
+    finishEdit();
+    queueMessage.hidden = false;
+    text(queueMessage, bilingual('Не удалось изменить очередь. Откройте её снова.',
+      'Could not update the queue. Reopen it to refresh.'));
+  }
+  function showQueue({ id, rows, catalog, edit, queueIndex, queueSize }) {
+    if (queueId !== id || queuePanel.hidden) return;
+    catalogQueue = catalog;
+    if (catalog) queueIdentity = queueKey({ ...state.media, queueIndex, queueSize });
+    const removed = edit?.action === 'remove' && queueRows.splice(edit.index, 1)[0]?.item;
+    const animate = removed && !reduceMotion.matches;
+    const timing = { duration: 320, easing: 'cubic-bezier(.36,0,.2,1)' };
+    const height = removed && `${removed.offsetHeight}px`;
+    // Keep the remaining elements and their artwork in place. Cover updates
+    // use the new indices even while the deleted row is still collapsing.
+    const previous = queueRows;
+    queueRows = rows ?? [];
+    for (const [index, row] of queueRows.entries()) {
+      const old = previous[index];
+      if (old && old.trackId === row.trackId && old.title === row.title && old.artist === row.artist) {
+        row.item = old.item;
+      } else {
+        row.item = queueItem(row);
+        if (old) old.item.replaceWith(row.item);
+        else {
+          queueList.append(row.item);
+          if (animate) row.item.animate([{ height: '0px', opacity: 0 }, { height, opacity: 1 }], timing);
+        }
+      }
+      queueLike(row);
+    }
+    for (const row of previous.slice(queueRows.length)) row.item.remove();
+    queueMessage.hidden = !!queueRows.length;
+    queueScroll.hidden = !queueRows.length && !animate;
+    if (!queueRows.length) {
+      text(queueMessage, rows ? bilingual('Очередь пуста', 'The queue is empty')
+        : bilingual('Яндекс Музыка не показывает следующие треки.', 'Yandex Music isn’t showing upcoming tracks.'));
+      if (animate) queueMessage.animate([{ height: '0px', paddingBlock: 0, opacity: 0 },
+        { height: `${queueMessage.offsetHeight}px`, paddingBlock: '8px', opacity: 1 }], timing);
+    }
+    if (!edit) queueScroll.scrollTop = 0;
+    if (animate) {
+      removed.inert = true;
+      removed.animate([{ height, opacity: 1 }, { height: '0px', opacity: 0 }], timing).onfinish = () => {
+        if (!removed.isConnected) return;
+        removed.remove();
+        queueScroll.hidden = !queueRows.length;
+        finishEdit();
+      };
+    } else {
+      if (removed) removed.remove();
+      finishEdit();
+    }
+  }
+  queueList.onclick = event => {
+    const button = event.target.closest('button');
+    if (queueEdit || !button || button.disabled) return;
+    const item = button.closest('li');
+    const index = queueRows.findIndex(row => row.item === item);
+    if (index < 0) return;
+    const action = button.dataset.action;
+    const liked = action === 'like' ? button.getAttribute('aria-pressed') !== 'true' : null;
+    queueEdit = { button, action, trackId: queueRows[index].trackId };
+    button.setAttribute('aria-busy', 'true');
+    hideHint();
+    send('queueAction', { id: queueId, index, action, liked });
+  };
+  queueButton.onclick = () => {
+    if (!queuePanel.hidden) return closeQueue();
+    if (!player.classList.contains('active')) $('[data-view=player]').click();
+    closeEditor();
+    queueButton.setAttribute('aria-expanded', 'true');
+    queuePanel.hidden = false;
+    updateQueue(state.media);
+  };
+  queuePanel.querySelector('button').onclick = closeQueue;
+  document.addEventListener('pointerdown', event => {
+    if (!queuePanel.hidden && !event.target.closest('#up-next, #up-next-panel')) closeQueue();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !queuePanel.hidden) {
+      closeQueue();
+      queueButton.focus({ preventScroll: true });
+    }
+  });
+  for (const tab of tabs) tab.addEventListener('click', closeQueue);
   let visibleError = '',
     dismissTimer,
     hideTimer;
@@ -332,6 +477,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!state) return;
     const { audio, devices, media, error } = state;
     lyrics.update(media);
+    updateQueue(media);
     windowButton();
     const choose = bilingual('Не выбрано', 'Not selected');
     $('#mode').value = audio.byProcess ? 'app' : 'system';
@@ -405,14 +551,12 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     }
     text($('#start-help'), help);
     $('#reset').disabled = !audio.canReset;
-    if (bufferMeter.hasAttribute('data-direct') !== audio.directSelected) {
-      bufferMeter.toggleAttribute('data-direct', audio.directSelected);
-      $('.buffer-line').setAttribute('aria-hidden', audio.directSelected);
-      $('.direct-label').setAttribute('aria-hidden', !audio.directSelected);
-      for (const [node, help] of [[bufferMeter, 'buffer-help'], [$('#reset'), 'reset-help']])
-        node.setAttribute('aria-describedby', audio.directSelected ? 'music-mode-help' : help);
+    if (bufferMeter.hidden !== audio.directSelected) {
+      bufferMeter.hidden = audio.directSelected;
+      $('#reset').setAttribute('aria-describedby', audio.directSelected ? 'music-mode-help' : 'reset-help');
     }
-    const delay = `${audio.delay == null ? '0' : audio.delay.toFixed(1)} ${bilingual('с', 's')}`;
+    const seconds = audio.delay == null ? '0' : audio.delay.toFixed(1);
+    const delay = bilingual(`${seconds.replace('.', ',')} с`, `${seconds} s`);
     for (const label of bufferDelays) text(label, delay);
     for (const label of bufferFills) text(label, `${audio.queue ?? 0}%`);
     text($('#effect-status'), audio.musicEffectsFailed
@@ -556,10 +700,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     } else if (action === 'speed') {
       if (requestedSpeed === value) return;
       requestedSpeed = value;
-    } else if (action === 'seek' && playlist.duration) {
-      const position = (value * playlist.duration) / 10000;
+    } else if ((action === 'seek' || action === 'seekLyric') && playlist.duration) {
+      const position = action === 'seekLyric' ? value.time : (value * playlist.duration) / 10000;
       pendingSeek = { position, until: performance.now() + 1400 };
       Object.assign(playlist, { position, at: performance.now(), pace: 0 });
+      wakeFrame();
     } else if (action === 'volume') {
       pendingVolume = { value, until: performance.now() + 2000 };
       if (state.media.embedded) return playerMusic(action, value);
@@ -656,7 +801,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   accent.oninput = applyTheme;
   accent.onchange = saveAppearance;
   applyTheme();
-  motion.value = appearance.motion ? 'on' : 'off';
+  motion.value = appearance.motion === false ? 'off' : 'on';
   // Sample the original keyframes on the shared clock. Independently running
   // compositor animations otherwise redraw the entire window at monitor Hz.
   function syncMotion() {
@@ -826,10 +971,21 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     root.style.setProperty('--view-h', `${viewport.height / devicePixelRatio}px`);
   }
   window.addEventListener('resize', layoutViewport);
-  const musicMessage = connectServices(send, timecode);
+  const { receive: musicMessage, isLiked } = connectServices(send, timecode);
   bridge.addEventListener('message', ({ data }) => {
     if (data.type === 'syncLyrics') {
       lyrics.receive(data);
+    } else if (data.type === 'upNext') {
+      showQueue(data);
+    } else if (data.type === 'queuePlayed' && data.id === queueId) {
+      closeQueue();
+    } else if (data.type === 'queueFailed' && data.id === queueId && !queuePanel.hidden) {
+      queueError();
+    } else if (data.type === 'upNextCover' && data.id === queueId && !queuePanel.hidden) {
+      for (const index of data.indices) {
+        const cover = queueRows[index]?.item.querySelector('img');
+        if (cover) cover.src = data.image;
+      }
     } else if (data.type === 'musicGlow') {
       siteTint = data.rgb;
       if (followGlow && speedPanel.hasAttribute('data-site')) applyTheme();
@@ -839,6 +995,13 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         applyTheme();
       }
       musicMessage(data);
+      if (catalogQueue && queueRows.length && ['musicFavoriteIds', 'musicLike', 'musicAccount'].includes(data.type)) {
+        for (const row of queueRows) queueLike(row);
+        if (data.type === 'musicLike' && queueEdit?.action === 'like' && queueEdit.trackId === data.id) {
+          if (data.confirmed) finishEdit();
+          else queueError();
+        }
+      }
     } else if (data.type === 'window') {
       app.toggleAttribute('data-native-drag', data.nativeDrag);
       maximized = data.maximized;

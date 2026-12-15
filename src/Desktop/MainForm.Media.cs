@@ -437,13 +437,17 @@ internal sealed partial class MainForm
         var target = timeline.StartTime + TimeSpan.FromSeconds(heard.Position);
         if (target > timeline.EndTime) return;
         SendState();
-        if (!await session.TryChangePlaybackPositionAsync(target.Ticks) ||
+        if (!await session.TryChangePlaybackPositionAsync(SeekTicks(target)) ||
             IsDisposed || !Equals(session, mediaSession) || !ReferenceEquals(current, audio) ||
             !current.IsPaused || track != heard.Track)
             return;
 
         JumpToLive(heard);
     }
+
+    // Yandex Music's Media Session handler ignores seekTime == 0.
+    private long SeekTicks(TimeSpan target) =>
+        MusicSelected && target == TimeSpan.Zero ? TimeSpan.TicksPerMillisecond : target.Ticks;
 
     private async Task SeekAsync(double progress)
     {
@@ -468,7 +472,7 @@ internal sealed partial class MainForm
                 var start = session.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero;
                 var queue = audio?.Queue;
                 queue?.SetSeeking(true);
-                try { return await session.TryChangePlaybackPositionAsync((start + position).Ticks); }
+                try { return await session.TryChangePlaybackPositionAsync(SeekTicks(start + position)); }
                 finally { queue?.SetSeeking(false); }
             }), reposition: true);
         }

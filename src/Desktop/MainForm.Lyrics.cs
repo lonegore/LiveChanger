@@ -12,6 +12,47 @@ internal sealed partial class MainForm
     private (long Id, string? Text) lastLyrics;
     private long lyricsSerial;
     private sealed record LyricView(string? Status, string[]? Rows, int? Active);
+    private bool CanClickLyrics => CanRateMusic && heardDisplay != null && !readingQueue &&
+        !minimized && musicBounds.IsEmpty && !mediaBusy && pendingSeek == null;
+    private int lyricClick;
+
+    private async Task SeekLyricAsync(JsonElement value)
+    {
+        if (!MusicSelected || heardDisplay is not { } heard || liveDisplay?.Track != heard.Track ||
+            !value.TryGetProperty("id", out var id) || !id.TryGetInt64(out long key) || key != heard.Track.Key) return;
+        if (value.TryGetProperty("time", out var time))
+        {
+            if (CanSeek && time.TryGetDouble(out double seconds) && seconds >= 0 && seconds < heard.Duration)
+                await SeekAsync(seconds / heard.Duration);
+            return;
+        }
+        // Cached lyrics have no timestamps outside Music. Let the site's own
+        // line control seek, with the same FIFO policy as its progress bar.
+        if (!value.TryGetProperty("row", out var row) || !row.TryGetInt32(out int index) || index is < 0 or >= 2000 ||
+            musicSite?.CoreWebView2 is not { } core || !CanClickLyrics) return;
+        int click = ++lyricClick;
+        long serial = lyricsSerial;
+        var captured = audio;
+        try
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                if (click != lyricClick || serial != lyricsSerial || lyricsRequest is not { IsCancellationRequested: false } ||
+                    !lyricsVisible || !CanClickLyrics || heardDisplay?.Track != heard.Track || musicSite?.CoreWebView2 != core) return;
+                string result = await core.ExecuteScriptAsync($"window.liveChangerSeekLyric?.({serial},{index},{i})");
+                if (result == "true")
+                {
+                    if (!keepQueue && captured != null && audio == captured && MusicSelected &&
+                        heardDisplay?.Track == heard.Track) JumpToLive();
+                    nextDockCheck = 0;
+                    return;
+                }
+                if (result != "null") return;
+                await Task.Delay(40);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+    }
 
     private async Task SetLyricsVisibleAsync(bool visible)
     {
@@ -147,7 +188,7 @@ internal sealed partial class MainForm
                     listening = false;
                     resolving = null;
                 }
-                if (minimized || !lyricsVisible || !musicBounds.IsEmpty)
+                if (minimized || !lyricsVisible || !musicBounds.IsEmpty || readingQueue)
                 {
                     lostAt = 0;
                     await Task.Delay(250, token);

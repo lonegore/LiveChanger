@@ -23,9 +23,12 @@ console.log('Lyrics: offsets, repeated timestamps, instrumental gaps and untimed
 const reader = readFileSync(new URL('../src/Services/music-rate.js', import.meta.url), 'utf8');
 const window = {};
 const metadata = { title: 'First' };
-const row = { textContent: 'First song', isConnected: true };
+let clicks = 0, countdown = 3;
+const row = { textContent: 'First song', isConnected: true, click() { clicks++; } };
 const root = {
-  get textContent() { return row.textContent; },
+  get textContent() { return countdown + row.textContent; },
+  contains: node => node === row,
+  className: 'SyncLyricsScroller_root_withVisibleScrolledLyrics',
   closest: () => null, getClientRects: () => [{}],
   querySelector: () => null, querySelectorAll: () => [row],
 };
@@ -43,8 +46,13 @@ runInNewContext(reader, {
 });
 const read = serial => window.liveChangerLyrics(serial, { title: metadata.title, duration: 180 });
 assert.equal(read(1).rows[0], 'First song');
-window.liveChangerLyrics(1);
+countdown--;
+assert.equal(window.liveChangerSeekLyric(1, 0, 0), true);
+assert.equal(clicks, 1);
 metadata.title = 'Instrumental';
+assert.equal(window.liveChangerSeekLyric(1, 0, 0), false);
+window.liveChangerLyrics(1);
+countdown--;
 assert.equal(read(2), null);
 now += 2500;
 assert.equal(read(2).status, 'missing');
@@ -53,4 +61,73 @@ row.textContent = 'New lyrics';
 assert.equal(read(3).rows[0], 'New lyrics');
 now += 12000;
 assert.equal(read(3).status, 'following');
+assert.equal(window.liveChangerSeekLyric(1, 0, 0), false);
+row.textContent = 'Changed while seeking';
+assert.equal(window.liveChangerSeekLyric(3, 0, 0), false);
+assert.equal(clicks, 1);
 console.log('Lyrics: retained panel, unavailable track and recovery passed.');
+
+// The public player has no test IDs. Opening its queue from lyrics must
+// target playQueue, never a transport button, and restore the lyrics once.
+const actions = [];
+const control = icon => ({
+  getAttribute: () => null,
+  querySelector: selector => selector === 'use' ? { href: { baseVal: `#${icon}_xs` } } : null,
+  click() { actions.push(icon); },
+});
+const buttons = ['previous', 'play', 'next', 'playQueue', 'volume'].map(control);
+const lyricsControl = control('syncLyrics');
+const panel = {
+  querySelector: selector => selector.includes('syncLyricsButton') ? lyricsControl : null,
+  querySelectorAll: selector => selector === 'button' ? buttons : [],
+};
+document.querySelector = selector => selector.includes('FullscreenPlayerDesktop_root') ? panel : null;
+document.querySelectorAll = selector => scroller(selector) && !actions.length ? [root] : [];
+assert.equal(window.liveChangerQueue(true), null);
+assert.equal(window.liveChangerQueue(false), false);
+lyricsControl.ariaPressed = 'true';
+window.liveChangerQueue(false);
+assert.deepEqual(actions, ['playQueue', 'syncLyrics']);
+console.log('Queue: public player icons and lyrics restoration passed.');
+
+// A refreshed site list may no longer be the list shown in the popup.
+// Each edit must match its original track, and only one control may fire.
+const queued = ['play', 'liked', 'bucket'].map(icon => ({
+  ...control(icon), dataset: {}, matches: () => false,
+}));
+const link = { textContent: 'Next', pathname: '/album/902/track/27' };
+const track = {
+  closest: () => null,
+  querySelector: selector => selector.includes('/track/') ? link : null,
+  querySelectorAll: selector => selector === 'button' ? queued : [],
+};
+let tracks = [track];
+const block = { closest: () => null, querySelectorAll: () => tracks };
+panel.querySelector = selector => selector.includes('PLAY_QUEUE_AFTER') ? block : null;
+const queue = edit => window.liveChangerQueue(true, false, edit);
+assert.equal(queue(), null);
+now += 300;
+const [expected] = queue();
+assert.equal(expected.like, 2);
+const edit = { index: 0, expected };
+link.pathname = '/track/28';
+assert.equal(queue({ ...edit, action: 'remove' }), false);
+assert.equal(actions.length, 2);
+link.pathname = '/track/27';
+assert.deepEqual(Array.from(queue({ ...edit, action: 'play' })), []);
+window.liveChangerQueue(false);
+const unlike = { ...edit, action: 'like', liked: false };
+assert.equal(queue(unlike), null);
+queued[1] = { ...control('like'), dataset: {}, matches: () => false };
+now += 200;
+assert.equal(queue(unlike)[0].like, 1);
+window.liveChangerQueue(false);
+const remove = { ...edit, action: 'remove' };
+assert.equal(queue(remove), null);
+now += 200;
+assert.equal(queue(remove), null);
+tracks = [];
+assert.equal(queue(remove).length, 0);
+window.liveChangerQueue(false);
+assert.deepEqual(actions.slice(2), ['play', 'liked', 'bucket']);
+console.log('Queue: stale selection rejected, play, unlike and removal each fired once.');

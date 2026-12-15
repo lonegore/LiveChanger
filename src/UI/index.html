@@ -256,10 +256,16 @@
           <div class="audio">
             <span class="glass-layer" aria-hidden="true"></span>
             <div class="speed-meter">
-              <label for="speed">
-                <svg class="icon" aria-hidden="true"><use href="#gauge" /></svg>
-                <span data-en="Speed">Скорость</span>
-              </label>
+              <span class="speed-heading">
+                <label for="speed">
+                  <svg class="icon" aria-hidden="true"><use href="#gauge" /></svg>
+                  <span data-en="Speed">Скорость</span>
+                </label>
+                <span class="queue-meters" data-hint aria-describedby="buffer-help">
+                  <b class="delay">0 с</b> · <b class="queue">0%</b>
+                </span>
+                <span id="buffer-help" hidden data-en="Playback delay and percentage of the 120-second buffer in use.">Задержка воспроизведения и заполненность буфера на 120 секунд.</span>
+              </span>
               <div class="painted-slider">
                 <input id="speed" type="range" min="75" max="125" value="100" />
                 <span class="speed-hint" aria-hidden="true">
@@ -292,20 +298,12 @@
             </div>
             <div class="meters">
               <span class="buffer-actions">
-                <span class="queue-meters" data-hint aria-describedby="buffer-help">
-                  <span class="buffer-line">
-                    <span data-en="Buffer:">Буфер:</span>
-                    <span><b class="delay">0 с</b> · <b class="queue">0%</b></span>
-                  </span>
-                  <span class="buffer-stack" aria-hidden="true">
-                    <span data-en="Buffer:">Буфер:</span>
-                    <span><b class="delay">0 с</b> · <b class="queue">0%</b></span>
-                  </span>
-                  <span class="direct-label" aria-hidden="true" data-en="Direct">Напрямую</span>
+                <button id="reset" class="action" aria-describedby="reset-help" data-en="Reset">Сброс</button>
+                <span id="reset-help" hidden data-en="Clear the buffer and jump to what’s playing now. Your speed stays the same.">
+                  Очистить буфер и вернуться к воспроизведению без задержки. Выбранная скорость сохранится.
                 </span>
-                <span id="buffer-help" hidden data-en="Playback delay and percentage of the 120-second buffer in use.">Задержка воспроизведения и заполненность буфера на 120 секунд.</span>
-                <button id="effects-master" class="action" aria-pressed="false" aria-describedby="effects-help" data-en="Effects">Эффекты</button>
-                <span id="effects-help" hidden></span>
+                <button id="up-next" class="action" disabled aria-expanded="false" aria-controls="up-next-panel" aria-describedby="up-next-help" data-en="Queue">Очередь</button>
+                <span id="up-next-help" hidden></span>
               </span>
               <span class="presets" role="group" aria-label="Быстрый выбор скорости" data-en-label="Speed presets">
                 <button class="action" data-default="90" aria-describedby="preset-help"></button>
@@ -314,15 +312,35 @@
                 <span id="preset-help" hidden data-en="Right-click to edit this speed.">ПКМ — изменить скорость кнопки.</span>
               </span>
               <span class="audio-actions">
-                <button id="reset" class="action" aria-describedby="reset-help" data-en="Reset">Сброс</button>
-                <span id="reset-help" hidden data-en="Clear the buffer and jump to what’s playing now. Your speed stays the same.">
-                  Очистить буфер и вернуться к воспроизведению без задержки. Выбранная скорость сохранится.
-                </span>
+                <button id="effects-master" class="action" aria-pressed="false" aria-describedby="effects-help" data-en="Effects">Эффекты</button>
+                <span id="effects-help" hidden></span>
                 <button id="start" class="action primary" aria-describedby="start-help" disabled>Старт</button>
                 <span id="start-help" hidden></span>
               </span>
             </div>
           </div>
+          <aside id="up-next-panel" hidden aria-labelledby="up-next-title">
+            <div>
+              <strong id="up-next-title" data-en="Up next">Дальше в очереди</strong>
+              <button class="round" aria-label="Закрыть" data-en-label="Close"><svg class="icon"><use href="#close"/></svg></button>
+            </div>
+            <p role="status"></p>
+            <div class="queue-scroll" tabindex="0" aria-labelledby="up-next-title" hidden><ol></ol></div>
+            <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
+          </aside>
+          <template id="queue-row">
+            <li>
+              <button class="queue-play" data-action="play" data-hint="">
+                <img src="cover-empty.svg" alt="" draggable="false"/>
+                <svg class="icon"><use href="#play"/></svg>
+                <b></b><span></span>
+              </button>
+              <button class="queue-remove" data-action="remove">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></svg>
+              </button>
+              <button class="track-like" data-action="like"><svg class="icon"><use href="#heart"/></svg></button>
+            </li>
+          </template>
           <form id="preset-editor" hidden aria-labelledby="preset-label">
             <label id="preset-label" for="preset-value">
               <span data-en="Button speed">Скорость кнопки</span>
@@ -643,7 +661,7 @@
               </button>
               <button class="action" type="button" id="music-home" data-en="Site">Сайт</button>
               <label>
-                <button aria-label="Найти" data-en-label="Search">
+                <button type="submit" data-hint="" aria-label="Найти" data-en-label="Search">
                   <svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></svg>
                 </button>
                 <input id="music-query" type="search" maxlength="160" autocomplete="off" spellcheck="false"

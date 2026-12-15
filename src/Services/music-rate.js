@@ -337,7 +337,14 @@
   const lyricControl = '[data-test-id="PLAYERBAR_DESKTOP_SYNC_LYRICS_BUTTON"],' +
     'button[aria-label*="текстомузык" i],button[aria-label*="lyrics" i],button[class*=syncLyricsButton]';
   const lyricMenu = '[data-test-id="VIBE_CONTEXT_MENU_SYNC_LYRICS_ITEM"]';
-  const fullscreen = '[class*=FullscreenPlayerDesktop_root]';
+  const lyricsMenuItem = () => document.querySelector(lyricMenu) || [...document.querySelectorAll('[role=menuitem]')]
+    .find(node => visible(node) && /^(показать текст песни|show lyrics)$/i.test(node.innerText.trim()));
+  const fullscreen = '[class*=FullscreenPlayerDesktop_root],[data-test-id=FULLSCREEN_PLAYER_MODAL]';
+  const closeFullscreen = 'button[class*=FullscreenPlayerDesktop_closeButton],[data-test-id=FULLSCREEN_PLAYER_CLOSE_BUTTON]';
+  const collapsePlayer = panel => panel?.querySelector(closeFullscreen) ||
+    [...panel?.querySelectorAll('header button') || []].find(b => iconName(b) === 'arrowDown');
+  const vibeMenu = bar => bar?.querySelector('[data-test-id=VIBE_CONTEXT_MENU_BUTTON]') ||
+    (bar?.matches(vibeBar) && bar.querySelector('button[aria-label="Контекстное меню"],button[aria-label="Context menu" i]'));
   const scroller = '[class*=SyncLyricsScroller_root]';
   const menuEntries = '[role=menuitem], [data-test-id=VIBE_CONTEXT_MENU], ' +
     '[data-test-id^=VIBE_CONTEXT_MENU_]:not([data-test-id=VIBE_CONTEXT_MENU_BUTTON])';
@@ -348,16 +355,16 @@
     bar?.querySelector('[data-test-id=VIBE_PLAYERBAR_TRACK_NAME]')?.innerText);
   const lyricRoot = () => [...document.querySelectorAll(scroller)].find(visible);
   let lyrics, openedPanel, lastRows, snapshotTimer, dismissingMenu;
-  function closeLyricsMenu() {
-    const menu = lyrics?.menu;
+  function closePlayerMenu(owner) {
+    const menu = owner?.menu;
     if (!menu) return;
-    lyrics.menu = null;
+    owner.menu = null;
     if (!menu.isConnected) return;
     if (menuVisible()) {
       menu.click();
       return;
     }
-    if (performance.now() - lyrics.menuAt > 300) {
+    if (performance.now() - owner.menuAt > 300) {
       if (menu.ariaExpanded === 'true') menu.click();
       return;
     }
@@ -379,6 +386,7 @@
     document.addEventListener('pointerdown', stop, true);
     observer.observe(document.body, { childList: true, subtree: true });
   }
+  const closeLyricsMenu = () => closePlayerMenu(lyrics);
   window.liveChangerCloseLyricsMenu = closeLyricsMenu;
   function restoreLyrics() {
     clearTimeout(snapshotTimer);
@@ -388,7 +396,7 @@
     const { wasFull, panel } = openedPanel;
     openedPanel = null;
     if (panel && !panel.deref()?.isConnected) return;
-    const close = !wasFull && document.querySelector('button[class*=FullscreenPlayerDesktop_closeButton]');
+    const close = !wasFull && document.querySelector(closeFullscreen);
     if (close) close.click();
     else {
       const active = [...document.querySelectorAll(lyricControl)].find(item =>
@@ -396,10 +404,15 @@
       active?.click();
     }
   }
-  function rememberRows(root, title) {
+  function lyricRows(root) {
+    const rows = [...root.querySelectorAll('[class*=SyncLyricsScroller_line]')];
+    return rows.length ? rows : [...root.querySelectorAll('[data-test-id="SYNC_LYRICS_LINE"]')];
+  }
+  function rememberRows(root, title, nodes = lyricRows(root)) {
     // Music can publish the next title before replacing the previous
-    // scroller. A cleared highlight alone doesn't make these new lyrics.
-    const content = root.textContent;
+    // scroller. Ignore the changing countdown and footer outside the lines.
+    if (!nodes.length || nodes.length > 2000) return false;
+    const content = nodes.map(node => node.textContent).join('\n');
     if (!content || (lastRows && lastRows.title !== title &&
         lastRows.root.deref() === root && lastRows.content === content)) return false;
     lastRows = { title, root: new WeakRef(root), content };
@@ -412,9 +425,8 @@
       root.querySelector('[aria-current=true]')?.closest('[class*=SyncLyricsScroller_line],[data-test-id=SYNC_LYRICS_LINE]');
     if (!lyrics.nodes || !lyrics.nodes[0].isConnected || (active && !lyrics.nodes.includes(active)) ||
         lyrics.nodes[0].textContent !== lyrics.first || root.childElementCount !== lyrics.count) {
-      let nodes = [...root.querySelectorAll('[class*=SyncLyricsScroller_line]')];
-      if (!nodes.length) nodes = [...root.querySelectorAll('[data-test-id="SYNC_LYRICS_LINE"]')];
-      if (!nodes.length || nodes.length > 2000 || !rememberRows(root, lyrics.title)) return null;
+      const nodes = lyricRows(root);
+      if (!rememberRows(root, lyrics.title, nodes)) return null;
       lyrics.nodes = nodes;
       lyrics.first = nodes[0].textContent;
       lyrics.count = root.childElementCount;
@@ -426,6 +438,22 @@
     lyrics.active = index;
     return { active: index };
   }
+  window.liveChangerSeekLyric = (serial, index, attempt) => {
+    if (lyrics?.serial !== serial || lyricTitle(playerBar()) !== lyrics.title) return false;
+    const root = lyricRoot(), node = lyrics.nodes?.[index];
+    if (!node || !root?.contains(node) || root !== lastRows?.root.deref() ||
+        lyrics.nodes.map(line => line.textContent).join('\n') !== lastRows.content) return false;
+    // Music only enables its line clicks in the manually scrolled view.
+    // Wait for that view to mount rather than guessing time from line number.
+    if (root.className.includes('root_withVisibleScrolledLyrics')) {
+      node.click();
+      return true;
+    }
+    if (!attempt) root.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY: index < lyrics.active ? -24 : 24,
+    }));
+    return null;
+  };
   window.liveChangerLyrics = (serial, request, timed) => {
     if (!request) {
       if (!serial) restoreLyrics();
@@ -471,8 +499,7 @@
     const controls = [...(panel || bar)?.querySelectorAll(lyricControl) || []].filter(enabled);
     if (controls.some(item => item.ariaPressed === 'true' || item.className.includes('syncLyricsButton_active')))
       return { status: 'open' };
-    const menuItem = lyrics.menu && (document.querySelector(lyricMenu) || [...document.querySelectorAll('[role=menuitem]')]
-      .find(node => visible(node) && /^(показать текст песни|show lyrics)$/i.test(node.innerText.trim())));
+    const menuItem = lyrics.menu && lyricsMenuItem();
     const button = menuItem || controls.find(visible) || controls[0];
     if (enabled(button)) {
       if (!openedPanel?.panel?.deref()?.isConnected)
@@ -493,14 +520,197 @@
       // player. Never open its menu over a song without a lyrics control.
       if (performance.now() - lyrics.started > 1500) return { status: 'missing' };
     } else {
-      const menu = bar?.querySelector('[data-test-id=VIBE_CONTEXT_MENU_BUTTON]') ||
-        (bar?.matches(vibeBar) && bar.querySelector('button[aria-label="Контекстное меню"],button[aria-label="Context menu" i]'));
+      const menu = vibeMenu(bar);
       if (!dismissingMenu && enabled(menu) && menu.ariaExpanded !== 'true' && !menuVisible()) {
         lyrics.menu = menu;
         lyrics.menuAt = performance.now();
         menu.click();
       }
     }
+    return null;
+  };
+  // The fullscreen queue and lyrics share one slot in Music. Borrow it only
+  // while the website is offscreen, and restore the listener's previous view.
+  const afterPlaying = '[data-test-id=PLAY_QUEUE_AFTER_PLAYING_BLOCK],[class*=PlayQueueAfterPlayingBlock_root]';
+  // Both panels can remain mounted for 800 ms during a mode change.
+  // A fading-out list is neither a fresh queue nor a reason to toggle again.
+  function activeQueue(panel) {
+    const block = panel?.querySelector(afterPlaying);
+    return block?.closest('[class*=additionalContent_exit]') ? null : block;
+  }
+  // The public desktop site omits test IDs. Scope the label/icon fallback
+  // to the player so a playlist's own actions are never clicked.
+  function queueControl(scope) {
+    return scope?.querySelector('[data-test-id=FULLSCREEN_PLAYER_QUEUE_BUTTON],[data-test-id=PLAYERBAR_DESKTOP_PLAY_QUEUE_BUTTON],' +
+      'button[class*=playQueueButton],button[aria-label="Очередь воспроизведения"],button[aria-label="Playback queue" i]') ||
+      [...scope?.querySelectorAll('button') || []].find(button => iconName(button) === 'playQueue');
+  }
+  const queueMenu = '[data-test-id=VIBE_CONTEXT_MENU_PLAY_QUEUE_ITEM]';
+  const coverKey = src => src?.match(/^(?:https:)?\/\/(?:avatars\.yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/([\w./-]+)\/[^/]+$/)?.[1];
+  function queueCover(row) {
+    for (const img of row.querySelectorAll('img,source')) {
+      const key = coverKey(img.currentSrc) || coverKey(img.src) || coverKey(img.dataset.src) ||
+        coverKey(img.srcset?.trim().split(/[\s,]/, 1)[0]);
+      if (key) return key;
+    }
+  }
+  let queueView;
+  function finishQueue(cancel) {
+    const view = queueView;
+    if (!view) return;
+    const panel = document.querySelector(fullscreen);
+    if (!view.restoring) closePlayerMenu(view);
+    if (view.changed && view.hadLyrics) {
+      // My Vibe can remount the fullscreen player after the menu click.
+      if (panel && openedPanel && view.ownedLyrics) openedPanel.panel = new WeakRef(panel);
+      const lyric = (panel || playerBar())?.querySelector(lyricControl);
+      if (lyric?.ariaPressed !== 'true' && (activeQueue(panel) || !lyricRoot())) {
+        const button = view.menu ? lyricsMenuItem() : lyric;
+        if (enabled(button)) {
+          view.menu = null;
+          if (!view.restoredAt || performance.now() - view.restoredAt > 320) {
+            view.restoredAt = performance.now();
+            button.click();
+          }
+          if (!cancel) return false;
+        } else if (!cancel) {
+          if (panel && !lyric && !view.restoring && enabled(vibeMenu(playerBar()))) {
+            collapsePlayer(panel)?.click();
+          } else if (!panel && !view.menu && !dismissingMenu && !menuVisible()) {
+            const menu = vibeMenu(playerBar());
+            if (enabled(menu) && menu.ariaExpanded !== 'true') {
+              view.menu = menu;
+              view.menuAt = performance.now();
+              menu.click();
+            }
+          }
+          view.restoring = true;
+          return false;
+        }
+      }
+    } else if (view.changed) {
+      // The modal mounts asynchronously and may ignore Close during its
+      // entrance. Keep the offscreen view painting until it actually leaves.
+      if (!view.panel && !panel && !view.blockAt && !cancel) return false;
+      if (panel && !panel.closest('[aria-hidden=true]')) {
+        const button = view.panel ? queueControl(panel) : collapsePlayer(panel);
+        const pending = !view.panel || button?.ariaPressed === 'true' ||
+          (button?.ariaPressed !== 'false' && activeQueue(panel));
+        if (pending && enabled(button) && (!view.closedAt || performance.now() - view.closedAt > 320)) {
+          view.closedAt = performance.now();
+          button.click();
+        }
+        if (pending && !cancel && panel.isConnected) return false;
+      }
+    }
+    closePlayerMenu(view);
+    queueView = null;
+  }
+  function queueEntries(block) {
+    const entries = [];
+    for (const row of block.querySelectorAll('[data-test-id=TRACK_PLAYLIST],[class*=CommonTrack_root]')) {
+      if (row.closest('[class*=PlayQueueAfterPlayingBlock_prevTrack]')) continue;
+      const link = row.querySelector('a[href*="/track/"]');
+      const title = (row.querySelector('[data-test-id=TRACK_TITLE],[class*=Meta_title__]') || link)?.textContent.trim();
+      if (!title) continue;
+      const artist = row.querySelector('[class*=Meta_artists]')?.textContent.trim() ||
+        [...row.querySelectorAll('a[href*="/artist/"]')].map(a => a.textContent.trim()).join(', ');
+      const buttons = [...row.querySelectorAll('button')];
+      const like = buttons.find(b => ratingIcons.get(iconName(b)) === 'like' || b.dataset.testId === 'LIKE_BUTTON');
+      const remove = buttons.find(b => iconName(b) === 'bucket' || b.matches('[class*=ControlsBar_removeButton],[data-test-id=REMOVE_BUTTON]'));
+      const start = row.querySelector('[class*=PlayButtonWithCover_root] button,[data-test-id=PLAY_BUTTON_WITH_COVER] button') ||
+        buttons.find(b => iconName(b) === 'play' || b.matches(play));
+      const info = { title: title.slice(0, 240), artist: artist.slice(0, 240), cover: queueCover(row),
+        trackId: trackId(link?.pathname), like: rating(like), remove: enabled(remove), play: enabled(start) };
+      entries.push({ info, play: start, like, remove });
+      if (entries.length === 50) break;
+    }
+    return entries;
+  }
+  function changeQueue(entries, { action, index, expected, liked }) {
+    // The site can advance or reshuffle while the popup is open. Never use
+    // the old position alone, or retry a destructive click during animation.
+    const entry = entries[index], row = entry?.info;
+    const matches = row && row.title === expected.title && row.artist === expected.artist &&
+      row.trackId === expected.trackId && (!expected.cover || !row.cover || expected.cover === row.cover);
+    if (queueView.clicked) {
+      if (action === 'remove') {
+        if (entries.length >= queueView.count && matches) return null;
+      } else if (!matches || row.like !== (liked ? 2 : 1)) return null;
+      if (performance.now() - queueView.clicked < 180) return null;
+      return entries.map(item => item.info);
+    }
+    if (!matches || !['play', 'like', 'remove'].includes(action) || !enabled(entry[action])) return false;
+    if (action === 'like' && row.like === (liked ? 2 : 1)) return entries.map(item => item.info);
+    queueView.count = entries.length;
+    queueView.clicked = performance.now();
+    entry[action].click();
+    return action === 'play' ? [] : null;
+  }
+  window.liveChangerQueue = (read, cancel, edit) => {
+    if (!read) return finishQueue(cancel);
+    const panel = document.querySelector(fullscreen);
+    const block = activeQueue(panel);
+    if (block) {
+      queueView ??= {};
+      queueView.blockAt ??= performance.now();
+      const entries = queueEntries(block);
+      // Track cards and their lazy thumbnails mount in separate frames.
+      const elapsed = performance.now() - queueView.blockAt;
+      if (edit) {
+        if (!queueView.clicked && (!entries[edit.index] || !entries[edit.index][edit.action]) && elapsed < 450) return null;
+        return changeQueue(entries, edit);
+      }
+      if (entries.length) return entries[0].info.cover || elapsed >= 220 ? entries.map(item => item.info) : null;
+      if (elapsed < 700) return null;
+      return panel.querySelector('[data-test-id=PLAY_QUEUE_VIBE_BLOCK],[class*=PlayQueueVibeBlock_root]') ? false : [];
+    }
+    if (lyrics?.menu) closeLyricsMenu();
+    if (dismissingMenu) return null;
+    const bar = playerBar();
+    if (!queueView) {
+      if (menuVisible()) return false;
+      const pressed = panel?.querySelector(lyricControl)?.ariaPressed;
+      queueView = { panel, hadLyrics: pressed === 'true' || (pressed !== 'false' && !!lyricRoot()),
+        ownedLyrics: !!openedPanel && (!openedPanel.panel || openedPanel.panel.deref() === panel) };
+    }
+    const view = queueView;
+    if (view.opened || (view.collapsed && panel === view.panel)) return null;
+    if (panel) {
+      const button = queueControl(panel);
+      const active = button?.ariaPressed === 'true' || (button?.ariaPressed !== 'false' &&
+        panel.querySelector('[data-test-id=PLAY_QUEUE],[class*=PlayQueue_root]'));
+      if (active && !view.triedAt) return null;
+      if (enabled(button) && !view.triedAt) {
+        view.changed = true;
+        view.triedAt = performance.now();
+        button.click();
+        return null;
+      }
+      if (view.triedAt && performance.now() - view.triedAt < (active ? 850 : 450)) return null;
+      // Some layouts omit the fullscreen queue button while showing lyrics.
+      // Fall back to the same "…" menu used by the listener on My Vibe.
+      const close = collapsePlayer(panel);
+      if (!view.hadLyrics || !enabled(close) || !enabled(vibeMenu(bar) || queueControl(bar))) return false;
+      view.changed = view.collapsed = true;
+      close.click();
+      return null;
+    }
+    const button = view.menu ? document.querySelector(queueMenu) || [...document.querySelectorAll('[role=menuitem]')]
+      .find(node => visible(node) && (iconName(node) === 'playQueue' ||
+        /^(открыть очередь|open (playback |play )?queue)$/i.test(node.innerText.trim())))
+      : queueControl(bar);
+    if (enabled(button)) {
+      view.changed = view.opened = true;
+      view.menu = null;
+      button.click();
+    } else if (!view.menu) {
+      const menu = vibeMenu(bar);
+      if (!enabled(menu) || menu.ariaExpanded === 'true' || menuVisible()) return false;
+      view.menu = menu;
+      view.menuAt = performance.now();
+      menu.click();
+    } else if (performance.now() - view.menuAt > 600) return false;
     return null;
   };
   // Keep the site's transport as the clock. Crossfade before the worklet so
@@ -741,6 +951,8 @@
     ['like', 'like'], ['likeVariant', 'like'], ['liked', 'like'], ['likedVariant', 'like'],
     ['dislike', 'dislike'], ['disliked', 'dislike'],
   ]);
+  const rating = button => !enabled(button) ? 0 :
+    button.getAttribute('aria-pressed') === 'true' || /^(dis)?liked(Variant)?$/.test(iconName(button)) ? 2 : 1;
   const enabled = node => !!node && !node.disabled && node.getAttribute('aria-disabled') !== 'true' &&
     node.getAttribute('aria-busy') !== 'true';
   const visible = node => node?.getClientRects().length && !node.closest('[aria-hidden=true]');
@@ -795,8 +1007,9 @@
       if (icon && (visible(button) || (!buttons[icon] && ['like', 'dislike', 'more'].includes(icon) &&
           button.getClientRects().length && getComputedStyle(button).visibility === 'visible'))) buttons[icon] = button;
     }
-    const volume = bar?.querySelector('button[class*=ChangeVolume_button]') || buttons.volume;
-    const gain = bar?.querySelector('input[type=range][class*=ChangeVolume_slider]');
+    const volume = bar?.querySelector('button:is([data-test-id=CHANGE_VOLUME_BUTTON],[class*=ChangeVolume_button])') || buttons.volume;
+    const gain = bar?.querySelector('input[type=range]:is([data-test-id=CHANGE_VOLUME_SLIDER],[class*=ChangeVolume_slider]),' +
+      ':is([data-test-id=CHANGE_VOLUME_SLIDER],[class*=ChangeVolume_root]) input[type=range]');
     const seek = bar?.querySelector('input[type=range]:is([class*=ChangeTimecode], [class*=VibePlayerbarMeta_slider])');
     const seekable = enabled(seek) && Number(seek.max) > Number(seek.min);
     const toggle = buttons.pause || buttons.play || bar?.querySelector(pause) || bar?.querySelector(play);
@@ -826,9 +1039,7 @@
       return 'clicked';
     }
     const thumb = bar?.querySelector('img')?.src || metadata?.artwork?.[0]?.src;
-    const cover = thumb?.match(/^https:\/\/(?:avatars\.yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/([\w./-]+)\/[^/]+$/)?.[1];
-    const rating = button => !enabled(button) ? 0 :
-      button.getAttribute('aria-pressed') === 'true' || /^(dis)?liked(Variant)?$/.test(iconName(button)) ? 2 : 1;
+    const cover = coverKey(thumb);
     const muted = /включить звук|unmute|turn on sound/i.test(volume?.ariaLabel || '') || /mute|off|zero/i.test(iconName(volume || bar || document));
     const repeatOne = /one|одного|трека/i.test(buttons.repeat?.ariaLabel || '') ||
       /repeat_(one|1)/.test(buttons.repeat?.querySelector('use')?.href?.baseVal || '');

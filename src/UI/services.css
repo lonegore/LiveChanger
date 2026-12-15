@@ -809,10 +809,6 @@
 #music-search label button {
   padding: 0 0.8em;
   color: var(--muted);
-  transition: color .24s, scale .24s var(--ease);
-}
-#music-search label button:hover {
-  color: var(--ink);
 }
 #music-status {
   display: grid;
@@ -851,12 +847,6 @@
   #music-results { contain: none; display: block; }
   #music-list { overflow: visible; }
 }
-:is(#music-list, .catalog-scroll):is([data-above], [data-below]) {
-  mask-image: linear-gradient(transparent, black var(--fade-start, 0),
-    black calc(100% - var(--fade-end, 0px)), transparent);
-}
-:is(#music-list, .catalog-scroll)[data-above] { --fade-start: min(17%, 2.2em); }
-:is(#music-list, .catalog-scroll)[data-below] { --fade-end: min(19%, 2.6em); }
 .music-pages {
   flex: 1 0 max-content;
   font-size: 0.87em;
@@ -1131,9 +1121,8 @@
 .music-row .music-badge[aria-pressed=true] {
   box-shadow: inset 0 0 0 1px var(--accent), 0 0 10px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-/* Only the backplate grows. Scaling the text layer re-rasterizes its baseline
-   as the compositor hands it back to layout at the end of a hover. */
-#services .service-surface button:not(.effect-banner, [role=switch], .music-link, .wheel-arc *) {
+/* Keep the highlight inside the button and animate only the backplate. */
+#services .service-surface button:not(.effect-banner, [role=switch], .music-link, .wheel-arc *, [type=submit]) {
   isolation: isolate;
   scale: none;
   transition: background-color .32s, color .28s, box-shadow .38s;
@@ -1146,13 +1135,12 @@
     z-index: -1;
     pointer-events: none;
     background: color-mix(in srgb, var(--accent) 11%, transparent);
-    box-shadow: 0 0 13px color-mix(in srgb, var(--accent) 15%, transparent);
+    box-shadow: inset 0 0 13px color-mix(in srgb, var(--accent) 10%, transparent);
     opacity: 0;
-    transition: opacity .38s, scale .32s var(--ease);
+    transition: opacity .38s, scale .32s ease-out;
   }
   &:enabled:is(:hover, :focus-visible)::before {
     opacity: 1;
-    scale: 1.035 1.065;
   }
   &:enabled:is(:active, [data-pulse])::before { scale: .95; }
 }

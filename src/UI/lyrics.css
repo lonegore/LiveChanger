@@ -55,7 +55,8 @@
   translate: 18px 0;
   transition: opacity .16s, translate .28s var(--ease);
 }
-#player[data-lyrics] #lyrics {
+#player.active[data-lyrics] #lyrics {
+  pointer-events: auto;
   opacity: 1;
   translate: none;
   transition-delay: .18s;
@@ -74,25 +75,42 @@
   font-weight: 800;
   letter-spacing: -.035em;
   line-height: 1.15;
-  transition: transform .24s var(--ease);
+  transition: transform .52s cubic-bezier(.3, .04, .2, 1);
+}
+#player:has(.progress [data-dragging]) .lyric-lines {
+  transition-duration: .22s;
+  transition-timing-function: cubic-bezier(.2, .5, .25, 1);
 }
 .lyric-lines p {
   margin: 0;
-  color: white;
-  visibility: hidden;
+  /* Keep intervening lines visible on long seeks without blurring the entire song. */
+  color: rgb(255 255 255 / .46);
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 .lyric-lines [data-near] {
-  visibility: visible;
+  color: white;
   opacity: .46;
   filter: blur(.045em);
-  transition: opacity .15s, filter .15s;
+  transition: opacity .32s ease, filter .32s ease;
 }
-.lyric-lines [aria-current] {
+#lyrics[data-browsing] .lyric-lines {
+  transition-duration: .15s;
+  transition-timing-function: ease-out;
+}
+#lyrics[data-browsing] .lyric-lines p {
+  color: white;
+  opacity: .7;
+  filter: none;
+}
+#lyrics[data-seekable] .lyric-lines p {
+  cursor: pointer;
+}
+#lyrics .lyric-lines [aria-current],
+#lyrics[data-seekable] .lyric-lines p:hover {
   opacity: 1;
   filter: none;
-  transition-duration: .08s;
+  transition-duration: .24s;
 }
 @container (width < 760px) and (height > 440px) {
   #player:not(.compact) #lyrics {
@@ -119,5 +137,5 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #lyrics, .lyric-lines, .lyric-lines p { transition: none; }
+  #lyrics, #lyrics .lyric-lines, #lyrics .lyric-lines p { transition: none !important; }
 }

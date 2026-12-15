@@ -140,15 +140,16 @@ internal sealed partial class MainForm
             searchTracks = [.. previous, .. tracks];
             // Going back from an artist restores the list in a new array.
             var ordered = orderedQueue ?? musicQueue;
-            if (queueFavorites && ordered.Length == previous.Length &&
-                (ordered == previous || ordered.Select(t => t.Id).SequenceEqual(previous.Select(t => t.Id))))
+            if (queueFavorites && (ordered == previous || ordered.Select(t => t.Id)
+                .SequenceEqual(previous.Select(t => t.Id).Where(id => !omittedFavorites.Contains(id)))))
             {
-                if (orderedQueue == null) musicQueue = searchTracks;
-                else if (musicQueue.Length == previous.Length)
+                MusicTrack[] extended = omittedFavorites.Count == 0 ? searchTracks : [.. ordered, .. tracks];
+                if (orderedQueue == null) musicQueue = extended;
+                else
                 {
-                    orderedQueue = searchTracks;
+                    orderedQueue = extended;
                     musicQueue = [.. musicQueue, .. tracks];
-                    Random.Shared.Shuffle(musicQueue.AsSpan(previous.Length));
+                    Random.Shared.Shuffle(musicQueue.AsSpan(ordered.Length));
                 }
             }
             searchMatches = originals.Match(searchTracks);
@@ -235,14 +236,21 @@ internal sealed partial class MainForm
     private async Task ShowThumbnailsAsync(int serial, MusicTrack[] tracks, CancellationToken token, Task? previous = null)
     {
         if (previous != null) await previous;
-        foreach (var batch in tracks.Where(t => t.Thumbnail != null).GroupBy(t => t.Thumbnail!).Chunk(5))
+        await ShowCoverGroupsAsync(tracks.Select(t => (t.Thumbnail, t.Id)),
+            (ids, image) => Send(new { type = "musicCover", serial, ids, image }), token);
+    }
+
+    private async Task ShowCoverGroupsAsync(IEnumerable<(Uri? Uri, long Id)> covers,
+        Action<IEnumerable<long>, string> publish, CancellationToken token)
+    {
+        foreach (var batch in covers.Where(t => t.Uri != null).GroupBy(t => t.Uri!).Chunk(5))
         {
             token.ThrowIfCancellationRequested();
             await Task.WhenAll(batch.Select(async group =>
             {
                 string? image = await CatalogCoverAsync(group.Key, token);
                 if (image != null && !token.IsCancellationRequested)
-                    Send(new { type = "musicCover", serial, ids = group.Select(t => t.Id), image });
+                    publish(group.Select(t => t.Id), image);
             }));
         }
     }
