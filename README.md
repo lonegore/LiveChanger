@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="src/UI/LiveChanger.svg" width="72" alt="">
-
-<h1>LiveChanger</h1>
+<h1><img src="src/UI/LiveChanger.svg" width="32" height="32" align="absmiddle" alt=""> LiveChanger</h1>
 
 **Your music. Your speed. Your sound.**
 
