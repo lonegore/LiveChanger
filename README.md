@@ -4,7 +4,7 @@
 
 Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
 
-![LiveChanger playing BITCH! by Мэйби Бэйби at 0.90× in compact view](docs/screenshots/1.2.1/player.jpg)
+![LiveChanger playing BITCH! by Мэйби Бэйби at 0.90× in compact view](docs/screenshots/1.2.1/player-en.jpg)
 
 ## Download
 
@@ -23,7 +23,9 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 2. Start **My Vibe**, open your collection or search for a track. The speed controls are right below the site. Click the sun icon to turn **My Vibe colors** on or off. Other tabs keep your usual theme.
 3. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start** to apply speed and effects. **Direct with effects** uses the web player without building up a capture queue. To use a separate output device, stop processing and choose **Settings → Audio → Yandex Music → Capture with effects**.
 
-![Yandex Music open in Services with LiveChanger matching the pink glow of My Vibe](docs/screenshots/1.2.1/services.jpg)
+![Yandex Music open in Services with LiveChanger matching the pink glow of My Vibe](docs/screenshots/1.2.1/services-en.jpg)
+
+*The website labels in this screenshot are translated for illustration. LiveChanger’s language setting applies to the app, not the Yandex Music website.*
 
 **Catalog · Beta** opens LiveChanger’s own view of Yandex Music. Scroll through liked tracks without changing pages. Use **Site** to return to the full web player.
 
@@ -35,11 +37,11 @@ The integration is experimental and depends on the Yandex web player. The sign-i
 
 In **Player**, click **Lyrics** to the right of the heart. When Yandex Music provides synced lyrics, the current line follows playback even as you change speed. The lyrics panel also stays open in **Services**.
 
-![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics.jpg)
+![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics-en.jpg)
 
 Click the artwork to switch between compact and large covers. Hover over the speaker to adjust volume, or click it to mute and unmute.
 
-![Large artwork and the current line highlighted in LiveChanger](docs/screenshots/1.2.1/large.jpg)
+![Large artwork and the current line highlighted in LiveChanger](docs/screenshots/1.2.1/large-en.jpg)
 
 ## Effects and presets
 
@@ -50,7 +52,7 @@ Open **Effects** to shape the sound as you listen. Use the **Effects** button in
 - **Atmospheres** lets you blend two of eight scenes. Select **A** or **B**, choose a scene, then adjust the mix and depth. Drag the star on the **Map** to change the tone and sense of space. Double-click to return to the center.
 - Open **Atmospheres → Presets** to save your combination of effects. Loading a preset keeps your current playback speed.
 
-![Mixing two scenes in Atmospheres](docs/screenshots/1.1.1/scenes-en.png)
+![Mixing two scenes in Atmospheres](docs/screenshots/1.2.1/scenes-en.jpg)
 
 ## Listen to one app
 
