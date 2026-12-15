@@ -40,8 +40,8 @@ The milestones follow the planned development order. Version numbers are tentati
 ## Music services
 
 - [ ] Add account connections to Settings.
-- [ ] Improve the experimental Yandex Music integration, particularly library sync and playback when the web player changes.
-- [ ] Explore Spotify and SoundCloud integrations. For each service, check library access, in-app playback and support for speed and pitch changes separately.
+- [ ] Improve Yandex Music library sync and keep playback reliable as the web player changes.
+- [ ] Explore VK Music, Spotify and SoundCloud integrations. For each service, check library access, in-app playback and support for speed and pitch changes separately.
 - [ ] Connect to personal music servers running Navidrome and Jellyfin.
 
 Each service’s API, terms and subscription requirements determine which features are available. Signing in alone does not give the player access to process audio.

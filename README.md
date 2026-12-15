@@ -28,7 +28,8 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 
 | Built-in service | Status |
 | --- | --- |
-| <img src="docs/icons/wave.svg" width="18" alt=""> **Yandex Music** | Available · Experimental |
+| <img src="docs/icons/wave.svg" width="18" alt=""> **Yandex Music** | Available (Web) |
+| <img src="docs/icons/vk.svg" width="18" alt=""> VK Music | Planned |
 | <img src="docs/icons/spotify.svg" width="18" alt=""> Spotify | Planned |
 | <img src="docs/icons/soundcloud.svg" width="18" alt=""> SoundCloud | Planned |
 | <img src="docs/icons/music.svg" width="18" alt=""> Apple Music | Planned |
@@ -37,7 +38,7 @@ Open **Services** to play **My Vibe**, browse your collection or search Yandex M
 
 ![Yandex Music open in Services with LiveChanger matching the pink glow of My Vibe](docs/screenshots/1.2.1/services-en.png)
 
-*The website labels in this screenshot are translated for illustration. LiveChanger’s language setting applies to the app, not the Yandex Music website.*
+*The website labels in this screenshot are translated for illustration. After you change the app language, reload the page or restart LiveChanger to apply it to Yandex Music.*
 
 <details>
 <summary>Catalog, alternate recordings and account access</summary>
