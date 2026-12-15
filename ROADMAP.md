@@ -34,8 +34,6 @@ LiveChanger already processes audio from other apps and plays Yandex Music direc
 
 ## Planned
 
-The order of milestones and future version numbers are tentative. A check mark means the feature has shipped in a stable release.
-
 ### Next up · Music services
 
 - [ ] Improve collection sync between Yandex Music and LiveChanger’s catalog.
@@ -44,8 +42,6 @@ The order of milestones and future version numbers are tentative. A check mark m
 - [ ] Integrate **Spotify**.
 - [ ] Integrate **SoundCloud**.
 - [ ] Integrate **Apple Music**.
-
-For each service, we’ll check sign-in, library access, in-app playback, speed controls and effects. Available features depend on the web player, service terms and subscription.
 
 ### Local files
 
