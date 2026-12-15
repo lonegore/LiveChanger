@@ -28,11 +28,11 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 
 | Built-in service | Status |
 | --- | --- |
-| <img src="docs/icons/wave.svg" width="18" alt=""> **Yandex Music** | Available (Web) |
-| <img src="docs/icons/vk.svg" width="18" alt=""> VK Music | Planned |
-| <img src="docs/icons/spotify.svg" width="18" alt=""> Spotify | Planned |
-| <img src="docs/icons/soundcloud.svg" width="18" alt=""> SoundCloud | Planned |
-| <img src="docs/icons/music.svg" width="18" alt=""> Apple Music | Planned |
+| <img src="docs/icons/yandex-music.svg" width="18" height="18" align="absmiddle" alt=""> **Yandex Music** | Available (Web) |
+| <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> VK Music | Planned |
+| <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> Spotify | Planned |
+| <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> SoundCloud | Planned |
+| <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
 
 Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 

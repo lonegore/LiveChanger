@@ -28,11 +28,11 @@ LiveChanger — бесплатное приложение для Windows. Мен
 
 | Встроенный сервис | Статус |
 | --- | --- |
-| <img src="docs/icons/wave.svg" width="18" alt=""> **Яндекс Музыка** | Доступна (веб) |
-| <img src="docs/icons/vk.svg" width="18" alt=""> VK Музыка | В планах |
-| <img src="docs/icons/spotify.svg" width="18" alt=""> Spotify | В планах |
-| <img src="docs/icons/soundcloud.svg" width="18" alt=""> SoundCloud | В планах |
-| <img src="docs/icons/music.svg" width="18" alt=""> Apple Music | В планах |
+| <img src="docs/icons/yandex-music.svg" width="18" height="18" align="absmiddle" alt=""> **Яндекс Музыка** | Доступна (веб) |
+| <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> VK Музыка | В планах |
+| <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> Spotify | В планах |
+| <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> SoundCloud | В планах |
+| <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | В планах |
 
 Открой **Сервисы** и включи **Мою волну**, загляни в свою коллекцию или найди трек в Яндекс Музыке. Скорость можно менять прямо под сайтом. Нажми на солнце, чтобы подсветка LiveChanger повторяла цвета «Моей волны». На других вкладках сохранится привычная тема.
 
