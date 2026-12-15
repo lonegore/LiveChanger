@@ -2,53 +2,75 @@
 
 [Русский](ROADMAP.ru.md) · [Back to README](README.md) · [Releases](https://github.com/lonegore/LiveChanger/releases)
 
-The goal is to let listeners choose between adjusting audio from another app in **Live** mode and playing tracks directly in LiveChanger in **Player** mode.
+LiveChanger already processes audio from other apps and plays Yandex Music directly. Next up are more music services, followed by local files and a music library.
 
-The milestones follow the planned development order. Version numbers are tentative. A check mark means the feature has shipped in a stable release.
+## Released
 
-## 1.1.x · Sound and effects
+### 1.0.x · Audio capture and playback
 
-- [x] Add adjustable stereo reverb with Simple and Advanced controls (1.1.0).
-- [x] Add a 10-band equalizer and adjustable bass boost (1.1.1).
-- [x] Add eight scenes, scene blending and an interactive sound map (1.1.1).
-- [x] Let listeners save their own combinations of effects (1.1.1).
+- [x] Capture audio from one app without a virtual cable or from the entire computer through a virtual cable.
+- [x] Adjust speed from 0.75× to 1.25× in 0.01× steps and customize three speed presets.
+- [x] Manage a 120-second audio buffer with manual and automatic resets and three pause modes.
+- [x] Switch between compact and expanded layouts with HD artwork and colors that match the cover.
+- [x] Use marble panels and turn background motion on or off.
+- [x] Update Portable and Lite from within the app without losing settings.
 
-## 1.2.0 · Yandex Music
+### 1.1.x · Sound and effects
 
-- [x] Add a **Services** tab with search, My Vibe, your collection, albums and artist pages.
-- [x] Add a queue, shuffle, repeat and likes for tracks and albums.
+- [x] Adjust stereo reverb with Simple and Advanced controls.
+- [x] Shape the sound with a 10-band equalizer and adjustable bass boost.
+- [x] Choose from eight atmospheres and blend two scenes on the interactive sound map.
+- [x] Save custom effect presets and bypass all effects without clearing the audio buffer.
+
+### 1.2.x · Yandex Music
+
+- [x] Use the official web player in **Services** or try LiveChanger’s own **Catalog · Beta**.
+- [x] Search for music, play My Vibe, browse your collection and artist pages, and like tracks and albums.
 - [x] Change speed and apply effects during direct playback without accumulating delay.
-- [x] Integrate F_ckCensor and let listeners switch versions of individual songs.
+- [x] Switch between versions of a track with F_ckCensor.
+- [x] Adjust speed below the website, match the colors of My Vibe and sync the website language with the app.
+- [x] Play or remove upcoming tracks, shuffle and repeat. Unlike a track without removing it from the queue.
+- [x] Follow synced lyrics in both player layouts, scroll with the mouse wheel and click a line to jump to it.
 
-## 1.2.1 · Synced lyrics
+## Planned
 
-- [x] Show synced Yandex Music lyrics beside the player in both artwork layouts.
-- [x] Add speed controls and optional My Vibe colors to the embedded website.
+The order of milestones and future version numbers are tentative. A check mark means the feature has shipped in a stable release.
 
-## Next · Local files
+### Next up · Music services
 
-- [ ] Play MP3, FLAC, WAV and OGG files directly without audio capture. Support dragging files into the window.
-- [ ] Support precise seeking and sustained playback from 0.75× to 1.25× without accumulating delay or resetting the queue when playing files.
-- [ ] Add crossfades, global keyboard shortcuts and a sleep timer.
+- [ ] Improve collection sync between Yandex Music and LiveChanger’s catalog.
+- [ ] Add account management to **Settings**.
+- [ ] Integrate **VK Music**.
+- [ ] Integrate **Spotify**.
+- [ ] Integrate **SoundCloud**.
+- [ ] Integrate **Apple Music**.
 
-## Music library
+For each service, we’ll check sign-in, library access, in-app playback, speed controls and effects. Available features depend on the web player, service terms and subscription.
 
-- [ ] Add a **Library** tab between **Player** and **Settings** with local music, albums, artists and search.
-- [ ] Add playlists, favorites, recently played tracks, listening history and statistics.
+### Local files
+
+- [ ] Play MP3, FLAC, WAV and OGG files directly and open them by dragging them into the window.
+- [ ] Support precise seeking and playback at the selected speed from 0.75× to 1.25× without accumulating delay.
+
+### Music library
+
+- [ ] Organize local music in a **Library** tab with search by track, album and artist.
+- [ ] Add playlists, favorites, listening history and statistics.
 - [ ] Remember the speed for each track and automatically apply presets to playlists.
 
-## Music services
+### Playback controls
 
-- [ ] Add account connections to Settings.
-- [ ] Improve Yandex Music library sync and keep playback reliable as the web player changes.
-- [ ] Explore VK Music, Spotify and SoundCloud integrations. For each service, check library access, in-app playback and support for speed and pitch changes separately.
-- [ ] Connect to personal music servers running Navidrome and Jellyfin.
+- [ ] Add global keyboard shortcuts.
+- [ ] Add a sleep timer.
+- [ ] Add crossfades between tracks.
 
-Each service’s API, terms and subscription requirements determine which features are available. Signing in alone does not give the player access to process audio.
+### Personal music servers
 
-## 2.0.0 · Two modes in one player
+- [ ] Connect to Navidrome and Jellyfin libraries.
 
-- [ ] Bring together **Live** (capture from one app or the entire computer) and **Player** (direct playback of files and supported streams) with shared speed and effects controls where available.
-- [ ] Keep both compact and expanded layouts, marble panels, artwork-based colors and optional background animation.
-- [ ] Add synced lyrics, animated artwork and an audio visualizer.
-- [ ] Add Discord Rich Presence to show the current track on the listener’s profile.
+### 2.0.0 · One player for all sources
+
+- [ ] Unify audio capture (**Live**) and direct playback of files and music services (**Player**) with shared speed and effects controls.
+- [ ] Add animated artwork.
+- [ ] Add an audio visualizer to the main player.
+- [ ] Show the current track on your Discord profile with Rich Presence.
