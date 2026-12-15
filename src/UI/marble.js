@@ -38,7 +38,37 @@ const navigationGlass = $('nav .glass-layer');
 const stoneSheet = new Image();
 stoneSheet.src = 'marble.svg';
 // Texture pixels are independent of the drawing's coordinates and orbit.
-const stoneTexture = stoneSheet.decode().then(() => rasterize(stoneSheet, stoneSheet.naturalWidth * 2));
+const stoneReady = stoneSheet.decode();
+let flatSheet;
+const stoneTexture = stoneReady.then(() => {
+  // WebGL's LUMINANCE upload from a canvas extracts red. Pack it once,
+  // rather than reading back the full sheet when each panel first appears.
+  const surface = rasterize(stoneSheet, stoneSheet.naturalWidth * 2);
+  const { width, height } = surface;
+  const ctx = surface.getContext('2d');
+  const pixels = new Uint8Array(width * height);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = data[4 * i];
+  surface.width = 0;
+  return { width, height, pixels };
+});
+
+// Hidden panels must rejoin a colour transition at exactly the same point,
+// even if the Wave has changed the target several times in the meantime.
+const marbleTone = [0.57, 0.57, 0.59];
+let tintFrom = [...marbleTone], tintTarget = [...marbleTone], tintStart = 0;
+function tintMarble(rgb) {
+  tintFrom = [...marbleTone];
+  tintTarget = rgb.map(channel => channel / 255);
+  tintStart = performance.now();
+  wakeFrame();
+}
+function paintMarbles(time, tick) {
+  const blend = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (time - tintStart) / 1250));
+  const weight = blend * blend * (3 - 2 * blend);
+  for (let i = 0; i < 3; i++) marbleTone[i] = tintFrom[i] + (tintTarget[i] - tintFrom[i]) * weight;
+  marbles.forEach(surface => surface.paint(time, tick));
+}
 
 function rasterize(image, width) {
   const surface = document.createElement('canvas');
@@ -62,12 +92,13 @@ function stoneWindow(layer) {
 }
 
 // Without WebGL, draw the front layer of the same sheet on the shared clock.
-function flatMarble(layer, canvas, view, card) {
+function flatMarble(layer, canvas, visibleLayer) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   let stone;
-  stoneTexture.then((source) => {
-    stone = source;
+  stoneReady.then(() => {
+    flatSheet ??= rasterize(stoneSheet, stoneSheet.naturalWidth * 2);
+    stone = flatSheet;
     canvas.className = 'flat-stone';
     layer.append(canvas);
     wakeFrame();
@@ -76,9 +107,10 @@ function flatMarble(layer, canvas, view, card) {
   resize.observe(layer);
   return {
     get ready() { return !!stone; },
-    tint() {},
     paint(time, tick) {
-      if (!stone || (view && !view.classList.contains('active')) || (card && !card.classList.contains('active'))) return;
+      if (!stone) return;
+      const layer = visibleLayer();
+      if (!layer) return;
       const { width, height, x, y, scale } = stoneWindow(layer);
       if (canvas.width !== Math.ceil(width * devicePixelRatio)) canvas.width = Math.ceil(width * devicePixelRatio);
       if (canvas.height !== Math.ceil(height * devicePixelRatio)) canvas.height = Math.ceil(height * devicePixelRatio);
@@ -92,14 +124,30 @@ function flatMarble(layer, canvas, view, card) {
   };
 }
 
-function startMarble(panel) {
+function startMarble(panel, wing) {
   const layer = panel.querySelector('.glass-layer');
   const audio = panel.classList.contains('audio');
-  const view = panel.closest('.view');
+  const view = panel.closest('.view, .speed-panel');
   const card = panel.closest('.effect-panel');
+  const catalog = panel.closest('.service-surface');
+  const wingLayer = wing?.querySelector('.glass-layer');
   const canvas = document.createElement('canvas');
+  if (wingLayer) {
+    // Both groups fit the same buffer at the layout breakpoint. Allocate
+    // it before creating the context, not midway through the first slide.
+    canvas.width = Math.ceil(160 * devicePixelRatio / 128) * 128;
+    canvas.height = Math.ceil(55 * devicePixelRatio / 16) * 16;
+  }
+  function visibleLayer() {
+    if (panel.inert || (view && !view.classList.contains('active')) ||
+        (card && !card.classList.contains('active'))) return;
+    const target = catalog?.inert ? wingLayer : layer;
+    if (!target || (target === wingLayer && !view.hasAttribute('data-split'))) return;
+    if (canvas.parentElement !== target) target.append(canvas);
+    return target;
+  }
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
-  if (!gl) return audio ? null : flatMarble(layer, canvas, view, card);
+  if (!gl) return audio ? null : flatMarble(layer, canvas, visibleLayer);
   const vertexSource = `
     attribute vec2 point;
     uniform vec2 crop;
@@ -179,10 +227,7 @@ function startMarble(panel) {
     textureSource = grain.decode().then(() => rasterize(grain, Math.min(3840, gl.getParameter(gl.MAX_TEXTURE_SIZE))));
   }
 
-  const tone = [0.57, 0.57, 0.59];
-  let from = [...tone],
-    target = [...tone],
-    tintStart = 0;
+  let paintedTarget;
   const period = audio ? 18800 : 9600;
   let pendingStone;
   let ready = false,
@@ -205,37 +250,38 @@ function startMarble(panel) {
     }, { capture: true });
   }
   function paint(time, tick) {
-    if (!ready || (audio && reduceMotion.matches && !dirty)) return;
-    if (view && !view.classList.contains('active')) return;
-    if (card && !card.classList.contains('active')) return;
+    if (!ready || (audio && reduceMotion.matches && !dirty && paintedTarget === tintTarget)) return;
+    const surface = visibleLayer();
+    if (!surface) return;
     dirty = false;
     // Cover the full panel, including the parallax margin. Grow in blocks
     // so a window drag doesn't reallocate on every pixel.
     const width = Math.min(4096, Math.ceil(canvas.clientWidth * devicePixelRatio / 128) * 128);
     const height = Math.min(audio ? 384 : 1024, Math.ceil(canvas.clientHeight * devicePixelRatio / 16) * 16);
     if (!width || !height) return;
-    if (pendingStone) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, pendingStone);
-      pendingStone = null;
-    }
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
+    // Resizing a context can wait for outstanding GPU transfers. Size the
+    // drawing buffer before submitting the sheet, especially on first use.
+    if (pendingStone) {
+      const { width, height, pixels } = pendingStone;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, width, height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, pixels);
+      pendingStone = null;
+    }
     if (audio) {
       const ratio = canvas.clientWidth / canvas.clientHeight / (3840 / 205);
       gl.uniform2f(u.crop, Math.min(1, ratio), Math.min(1, 1 / ratio));
     } else {
-      const box = stoneWindow(layer);
+      const box = stoneWindow(surface);
       const w = box.scale * stoneSheet.naturalWidth, h = box.scale * stoneSheet.naturalHeight;
       gl.uniform2f(u.crop, box.width / w, box.height / h);
       gl.uniform2f(u.offset, (2 * box.x) / w, (2 * box.y) / h);
     }
-    const blend = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (time - tintStart) / 1250));
-    const weight = blend * blend * (3 - 2 * blend);
-    for (let i = 0; i < tone.length; i++) tone[i] = from[i] + (target[i] - from[i]) * weight;
-    gl.uniform3fv(u.tint, tone);
+    gl.uniform3fv(u.tint, marbleTone);
+    paintedTarget = tintTarget;
     const angle = (tick * 2 * Math.PI) / period;
     gl.uniform2f(u.orbit, Math.cos(angle), Math.sin(angle));
     const progress = Math.max(0, Math.min(1, (time - sweepStart) / 570));
@@ -250,6 +296,10 @@ function startMarble(panel) {
     if (audio) {
       gl.uniform2f(u.travel, 0.25, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      // Reuse the raster for the rim instead of filtering an SVG at the
+      // WebView's changing aspect ratio on every resize.
+      source.setAttribute('aria-hidden', 'true');
+      $('.music-site').prepend(source);
     } else {
       gl.uniform2f(u.travel, 600 / stoneSheet.naturalWidth, 128 / stoneSheet.naturalHeight);
       pendingStone = source; // Upload on first visible paint, not at app startup.
@@ -257,6 +307,7 @@ function startMarble(panel) {
     layer.append(canvas);
     ready = true;
     resize.observe(layer);
+    if (wingLayer) resize.observe(wingLayer);
     wakeFrame();
   }).catch((error) => console.warn('LiveChanger marble:', error));
   canvas.addEventListener('webglcontextlost', () => {
@@ -269,13 +320,6 @@ function startMarble(panel) {
     paint,
     get ready() {
       return ready;
-    },
-    tint(rgb) {
-      from = [...tone];
-      target = rgb.map((channel) => channel / 255);
-      tintStart = performance.now();
-      dirty = true;
-      wakeFrame();
     },
   };
 }

@@ -1,0 +1,123 @@
+#lyrics-button[aria-pressed=true] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+#player {
+  /* The two cover layouts share a column, including the space for controls.
+     Changing the cover must not reflow an entire song. */
+  --left-pane: max(442px, 50%);
+  container-type: size;
+}
+#player[data-lyrics] .stage {
+  width: var(--left-pane);
+  /* The portrait bonus assumes the transport has the entire window. */
+  --portrait-room: 0px;
+}
+#player.compact:has(#lyrics-button:not([hidden])) .stage {
+  --minimum-rail: clamp(292px, 100% - 166px, 388px);
+  grid-template-columns: min(var(--cover-size), 100% - var(--minimum-rail) - var(--gap)) minmax(0, var(--rail));
+}
+#player.compact[data-lyrics] .stage {
+  --gap: clamp(14px, 1.8cqw, 32px);
+  --space: calc((var(--left-pane) - var(--cover-size) - var(--gap) - var(--rail)) / 2);
+  /* The nine buttons grow with the window. Give up the outer margin
+     before squeezing the timeline under them. */
+  --controls: calc(388px + var(--room) * .297);
+  --inset: clamp(8px, (var(--left-pane) - var(--cover-size) - var(--gap) - var(--controls)) / 2, 38px);
+  --cover-size: clamp(184px, 15cqw, 320px);
+  --rail: max(var(--controls), 446px + var(--room) * .22);
+}
+#player.compact[data-lyrics] .track {
+  width: 100%;
+}
+/* Reserve space for the extra button before surrendering any control area. */
+@container (width < 590px) {
+  #player.compact .transport:has(#lyrics-button:not([hidden])) {
+    --transport-gap: clamp(3px, (100cqw - 452px) / 16 + 3px, 10px);
+  }
+  #player.compact .transport:has(#lyrics-button:not([hidden])) .round:not(.play) {
+    width: clamp(27px, (100cqw - 452px) / 19 + 27px, 33px);
+  }
+}
+#lyrics {
+  position: absolute;
+  inset: 0 0 0 var(--left-pane);
+  display: grid;
+  place-items: center;
+  container-type: size;
+  pointer-events: none;
+  overflow: hidden;
+  mask-image: linear-gradient(transparent, black 17% 83%, transparent);
+  text-align: center;
+  font-size: clamp(19px, min(3.3cqw, 8cqh), 58px);
+  color: var(--muted);
+  opacity: 0;
+  translate: 18px 0;
+  transition: opacity .16s, translate .28s var(--ease);
+}
+#player[data-lyrics] #lyrics {
+  opacity: 1;
+  translate: none;
+  transition-delay: .18s;
+}
+#lyrics > p {
+  max-width: 80%;
+  font-size: clamp(14px, 4cqw, 22px);
+  font-weight: 650;
+}
+.lyric-lines {
+  position: absolute;
+  top: 50%;
+  inset-inline: 5%;
+  display: grid;
+  gap: clamp(18px, 6cqh, 54px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+  transition: transform .24s var(--ease);
+}
+.lyric-lines p {
+  margin: 0;
+  color: white;
+  visibility: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.lyric-lines [data-near] {
+  visibility: visible;
+  opacity: .46;
+  filter: blur(.045em);
+  transition: opacity .15s, filter .15s;
+}
+.lyric-lines [aria-current] {
+  opacity: 1;
+  filter: none;
+  transition-duration: .08s;
+}
+@container (width < 760px) and (height > 440px) {
+  #player:not(.compact) #lyrics {
+    left: max(328px, 50%);
+  }
+  #player:not(.compact)[data-lyrics] .stage {
+    width: max(328px, 50%);
+  }
+  #player.compact[data-lyrics] .stage {
+    width: 100%;
+    height: 48%;
+    --left-pane: 100%;
+  }
+  #player.compact #lyrics {
+    inset: 48% 0 0;
+  }
+}
+@container (width < 884px) and (height <= 440px) {
+  #player[data-lyrics] .stage {
+    width: 402px;
+  }
+  #player #lyrics {
+    left: 402px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lyrics, .lyric-lines, .lyric-lines p { transition: none; }
+}

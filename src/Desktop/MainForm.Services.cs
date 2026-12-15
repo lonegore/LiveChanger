@@ -9,17 +9,52 @@ internal sealed partial class MainForm
     private sealed record MusicPick(int Serial, int Index, bool Filtered, bool Favorites = false);
     private readonly OriginalIndex originals = new();
     private CancellationTokenSource? searchRequest;
+    private CancellationTokenSource? moreRequest;
+    private Task moreCovers = Task.CompletedTask;
+    private bool loadingMore;
+    private readonly Dictionary<MusicSearch, (long Until, MusicPage Page)> recentPages = [];
+    private readonly Dictionary<Uri, string> recentCovers = [];
     private MusicTrack[] searchTracks = [];
     private long searchAlbum;
     private int searchSerial;
     private bool searchFavorites;
     private long[]? searchMatches;
 
+    private async Task<MusicPage> PublicPageAsync(MusicSearch search, CancellationToken token)
+    {
+        var key = search with { Serial = 0 };
+        if (recentPages.TryGetValue(key, out var cached) && cached.Until > Environment.TickCount64)
+            return cached.Page;
+        var page = search.Source switch
+        {
+            "chart" => await YandexMusic.ChartAsync(search.Page, token),
+            "album" or "artist" or "artistTracks" => await YandexMusic.ProfileAsync(search.Source, search.Entity, search.Page, token),
+            _ => await YandexMusic.SearchAsync(search.Query!, search.Page, token)
+        };
+        token.ThrowIfCancellationRequested();
+        if (recentPages.Count >= 12) recentPages.Remove(recentPages.MinBy(item => item.Value.Until).Key);
+        recentPages[key] = (Environment.TickCount64 + 120_000, page);
+        return page;
+    }
+
+    private async Task<string?> CatalogCoverAsync(Uri uri, CancellationToken token)
+    {
+        if (recentCovers.TryGetValue(uri, out var cached)) return cached;
+        var image = await YandexMusic.ThumbnailAsync(uri, token);
+        if (image is { Length: <= 48_000 })
+        {
+            if (recentCovers.Count >= 96) recentCovers.Remove(recentCovers.Keys.First());
+            recentCovers[uri] = image;
+        }
+        return image;
+    }
+
     private async Task SearchMusicAsync(JsonElement value)
     {
         if (value.Deserialize<MusicSearch>(WebJson) is not { Query: { Length: <= 160 } query, Page: >= 0 and <= 999 } search)
             return;
         searchRequest?.Cancel();
+        CancelMore();
         searchSerial = search.Serial;
         searchFavorites = search.Source == "likes" || (search.Source == "queue" && queueFavorites);
         searchMatches = null;
@@ -30,12 +65,7 @@ internal sealed partial class MainForm
         if (search.Source is "albums" or "playlists" or "likes") librarySelection = null;
         libraryCards = [];
         bool library = search.Source is "likes" or "albums" or "playlists" or "detail";
-        if (library)
-        {
-            accountCheck?.Cancel();
-            accountCheck = null;
-        }
-        else if (accountCheck == null) CloseLibrary();
+        if (!library || search.Source == "likes") CloseLibrary();
         bool profile = search.Source is "artist" or "album" or "artistTracks";
         if (profile ? search.Entity <= 0 : !library && search.Source is not ("chart" or "queue") && string.IsNullOrWhiteSpace(query)) return;
 
@@ -45,23 +75,34 @@ internal sealed partial class MainForm
         try
         {
             var options = settings.Originals;
-            if (options.Info || options.Albums) await originals.UpdateAsync(false, token);
+            var corrections = options.Info || options.Albums ? originals.UpdateAsync(false, token) : Task.CompletedTask;
+            if (options.Albums && search.Source == "album") await corrections;
             bool restored = options.Albums && search.Source == "album" && originals.VirtualAlbum(search.Entity);
-            var page = restored ? null : library ? await CollectionAsync(search, token) : search.Source switch
+            MusicPage? page;
+            if (search.Source == "likes")
             {
-                "chart" => await YandexMusic.ChartAsync(search.Page, token),
-                "album" or "artist" or "artistTracks" => await YandexMusic.ProfileAsync(search.Source, search.Entity, search.Page, token),
-                "queue" => new MusicPage(musicQueue, musicQueue.Length, Math.Max(1, musicQueue.Length)),
-                _ => await YandexMusic.SearchAsync(query, search.Page, token),
-            };
+                if (favorites is { Dirty: true } or { End: "failed" or "login" or "empty" }) ClearFavorites();
+                var collection = StartFavorites();
+                page = await ReadFavoritesAsync(collection, false, token);
+                if (collection.End == "login")
+                {
+                    Send(new { type = "musicPage", search.Serial, status = "login" });
+                    return;
+                }
+            }
+            else page = restored ? null : library ? await CollectionAsync(search, token)
+                : search.Source == "queue" ? new MusicPage(musicQueue, musicQueue.Length, Math.Max(1, musicQueue.Length))
+                : await PublicPageAsync(search, token);
             if (token.IsCancellationRequested || (!restored && page == null)) return;
+            await corrections;
             if (options.Info || options.Albums)
                 page = await originals.PageAsync(page, search.Source, search.Entity, options, token);
             if (token.IsCancellationRequested || page == null) return;
             searchTracks = page.Tracks;
             if (search.Source == "album" && !restored && page.Profile?.Header.Id == search.Entity)
                 searchAlbum = search.Entity;
-            Send(new { type = "musicPage", search.Serial, page, canLikeAlbum = searchAlbum > 0, settings.ShowOriginalMatches });
+            Send(new { type = "musicPage", search.Serial, page, more = search.Source == "likes" && favorites?.More == true,
+                canLikeAlbum = searchAlbum > 0, settings.ShowOriginalMatches });
             await Task.WhenAll(UpdateOriginalsAsync(false, token), ShowProfileAsync(search.Serial, page.Profile, token),
                 ShowThumbnailsAsync(search.Serial, page.Tracks, token));
         }
@@ -76,6 +117,59 @@ internal sealed partial class MainForm
         }
     }
 
+    private void CancelMore()
+    {
+        moreRequest?.Cancel();
+        moreRequest?.Dispose();
+        moreRequest = null;
+        moreCovers = Task.CompletedTask;
+        loadingMore = false;
+    }
+
+    private async Task MoreFavoritesAsync(int serial)
+    {
+        if (!searchFavorites || loadingMore || favorites is not { More: true } index || searchTracks.Length == 0) return;
+        loadingMore = true;
+        var token = (moreRequest ??= new()).Token;
+        try
+        {
+            var page = await ReadFavoritesAsync(index, true, token);
+            token.ThrowIfCancellationRequested();
+            var tracks = page.Tracks.Select(t => originals.Correct(t, settings.Originals.Info)).ToArray();
+            var previous = searchTracks;
+            searchTracks = [.. previous, .. tracks];
+            // Going back from an artist restores the list in a new array.
+            var ordered = orderedQueue ?? musicQueue;
+            if (queueFavorites && ordered.Length == previous.Length &&
+                (ordered == previous || ordered.Select(t => t.Id).SequenceEqual(previous.Select(t => t.Id))))
+            {
+                if (orderedQueue == null) musicQueue = searchTracks;
+                else if (musicQueue.Length == previous.Length)
+                {
+                    orderedQueue = searchTracks;
+                    musicQueue = [.. musicQueue, .. tracks];
+                    Random.Shared.Shuffle(musicQueue.AsSpan(previous.Length));
+                }
+            }
+            searchMatches = originals.Match(searchTracks);
+            Send(new { type = "musicMore", serial, tracks, more = index.More, matches = searchMatches,
+                selected = searchMatches?.Where(UseOriginal).ToArray() });
+            // Let scrolling fetch more titles immediately, but keep the cover
+            // downloads in bounded batches even on a slow connection.
+            loadingMore = false;
+            moreCovers = ShowThumbnailsAsync(serial, tracks, token, moreCovers);
+            await moreCovers;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                loadingMore = false;
+                Send(new { type = "musicMore", serial, failed = true, restart = index.End == "failed" });
+            }
+        }
+    }
+
     private async Task ShowProfileAsync(int serial, MusicProfile? profile, CancellationToken token)
     {
         if (profile == null) return;
@@ -86,7 +180,7 @@ internal sealed partial class MainForm
             await Task.WhenAll(group.Select(async tile =>
             {
                 if (tile.Cover == null) return;
-                var image = await YandexMusic.ThumbnailAsync(tile.Cover, token);
+                var image = await CatalogCoverAsync(tile.Cover, token);
                 if (image != null && !token.IsCancellationRequested)
                     Send(new { type = "musicProfileCover", serial, tile.index, image });
             }));
@@ -138,14 +232,15 @@ internal sealed partial class MainForm
             await PlayMusicAsync(tracks, index, toggle: true, startFavorites: pick.Favorites && searchFavorites);
     }
 
-    private async Task ShowThumbnailsAsync(int serial, MusicTrack[] tracks, CancellationToken token)
+    private async Task ShowThumbnailsAsync(int serial, MusicTrack[] tracks, CancellationToken token, Task? previous = null)
     {
+        if (previous != null) await previous;
         foreach (var batch in tracks.Where(t => t.Thumbnail != null).GroupBy(t => t.Thumbnail!).Chunk(5))
         {
             token.ThrowIfCancellationRequested();
             await Task.WhenAll(batch.Select(async group =>
             {
-                string? image = await YandexMusic.ThumbnailAsync(group.Key, token);
+                string? image = await CatalogCoverAsync(group.Key, token);
                 if (image != null && !token.IsCancellationRequested)
                     Send(new { type = "musicCover", serial, ids = group.Select(t => t.Id), image });
             }));

@@ -4,7 +4,7 @@
 
 Change the speed of audio from a Windows app while it plays. Pitch follows speed, like a record player: at **0.85×**, a 440 Hz note becomes 374 Hz. You can move the slider from 0.75× to 1.25× without restarting playback.
 
-![LiveChanger playing a track at 0.85× with a 15.2 second delay](docs/screenshots/1.1.1/player-en.png)
+![LiveChanger playing BITCH! by Мэйби Бэйби at 0.90× in compact view](docs/screenshots/1.2.1/player.jpg)
 
 ## Download
 
@@ -19,13 +19,27 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 
 ## Yandex Music in LiveChanger
 
-1. Open **Services → Yandex Music → Sign in** and sign in on the Yandex page. Full playback and personal recommendations depend on your account, region and subscription.
-2. Choose **My Vibe**, open your collection or search for a track. Click the artwork to play it, the title to open its album or an artist’s name to see their releases.
+1. Open **Services** and sign in on the Yandex Music website. Full playback and personal recommendations depend on your account, region and subscription.
+2. Start **My Vibe**, open your collection or search for a track. The speed controls are right below the site. Click the sun icon to turn **My Vibe colors** on or off. Other tabs keep your usual theme.
 3. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start** to apply speed and effects. **Direct with effects** uses the web player without building up a capture queue. To use a separate output device, stop processing and choose **Settings → Audio → Yandex Music → Capture with effects**.
 
-**Originals** uses the [F_ckCensor community index](https://github.com/fcensor-data/FkCensorData). Click **FC** to switch versions for a matching song. Automatic replacement is off by default. Recordings, lyrics and artwork are fetched separately from the community repositories.
+![Yandex Music open in Services with LiveChanger matching the pink glow of My Vibe](docs/screenshots/1.2.1/services.jpg)
+
+**Catalog · Beta** opens LiveChanger’s own view of Yandex Music. Scroll through liked tracks without changing pages. Use **Site** to return to the full web player.
+
+**Originals** in the catalog uses the [F_ckCensor community index](https://github.com/fcensor-data/FkCensorData). Click **FC** to switch versions for a matching song. Automatic replacement is off by default. Recordings, lyrics and artwork are fetched separately from the community repositories.
 
 The integration is experimental and depends on the Yandex web player. The sign-in profile is stored in `Data/YandexMusic` beside the application.
+
+## Synced lyrics
+
+In **Player**, click **Lyrics** to the right of the heart. When Yandex Music provides synced lyrics, the current line follows playback even as you change speed. The lyrics panel also stays open in **Services**.
+
+![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics.jpg)
+
+Click the artwork to switch between compact and large covers. Hover over the speaker to adjust volume, or click it to mute and unmute.
+
+![Large artwork and the current line highlighted in LiveChanger](docs/screenshots/1.2.1/large.jpg)
 
 ## Effects and presets
 
@@ -73,8 +87,6 @@ The original player keeps sending one second of audio every second. At 0.85× yo
 - **Near 118 seconds**, the default is to fade out and reset the queue. To hear every sample in order, change **Settings → Player and queue → When the buffer is full** to **Keep the queue and switch to x1.00**.
 - **On pause** applies when you pause a single app from LiveChanger. **Keep the queue** is the default. **Reset and seek back** asks the player to return to the position you heard before clearing the queue. If the track has changed or the player rejects the seek, the queue is kept. **Reset the queue** skips the queued audio.
 - **Skip and seek** applies to commands issued in LiveChanger. By default they jump to live audio. Choose **Keep playing the queue** to finish the backlog. Automatic track changes and skips in another app do not trigger a reset.
-
-![Compact player with the artwork beside the controls](docs/screenshots/1.1.1/compact-en.png)
 
 Right-click the artwork to pick a player. Once selected, left-click the artwork to switch layouts. LiveChanger remembers the window size and whether it was maximized.
 

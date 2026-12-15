@@ -225,6 +225,7 @@ internal sealed partial class MainForm
                 if (track != null)
                     timelineBeforeTrack = lastTimelineUpdate;
                 track = current;
+                if (directMusic && !minimized && !readingMusicClock) _ = SyncMusicAsync();
                 metadataRetries = 0;
                 frozenAt = default;
                 ObserveMedia(frame);
@@ -281,11 +282,12 @@ internal sealed partial class MainForm
                 double duration = 0, position = 0;
                 // GSMTC may continue extrapolating at 1x after a browser rate
                 // change. Use the actual media clock when it matches this track.
-                if (directMusic && musicClock is { } clock && Environment.TickCount64 - clock.At < 800 &&
-                    (timeline == null || timeline.EndTime <= timeline.StartTime ||
+                if (directMusic && musicClock is { } clock && clock.TrackKey == currentTrack.Key &&
+                    Environment.TickCount64 - clock.At < 800 &&
+                    (clock.Identified || timeline == null || timeline.EndTime <= timeline.StartTime ||
                         Math.Abs((timeline.EndTime - timeline.StartTime).TotalSeconds - clock.Duration) < 1))
                 {
-                    rate = playing ? clock.Rate : 0;
+                    rate = clock.Rate;
                     duration = clock.Duration;
                     position = Math.Min(duration, clock.Position + (Environment.TickCount64 - clock.At) * rate / 1000);
                 }

@@ -2,23 +2,58 @@
 (() => {
   if (window !== top || !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin)) return;
 
+  // Only the four corners need blending. A shadow around the viewport
+  // snaps to whole pixels and leaves a dark seam at fractional DPI.
+  document.addEventListener('DOMContentLoaded', () => {
+    const corners = [];
+    for (const x of ['left', 'right']) for (const y of ['top', 'bottom']) {
+      const corner = document.createElement('div');
+      corner.setAttribute('aria-hidden', 'true');
+      corner.style.cssText = `position:fixed;${x}:0;${y}:0;` +
+        'pointer-events:none;z-index:2147483647;color:#323138';
+      const center = `${x === 'left' ? 'right' : 'left'} ${y === 'top' ? 'bottom' : 'top'}`;
+      corner.style.background = `radial-gradient(circle farthest-side at ${center}, ` +
+        'transparent calc(100% - var(--aa)), currentColor calc(100% + var(--aa)))';
+      corners.push(corner);
+    }
+    let scale;
+    function round() {
+      if (scale === devicePixelRatio) return;
+      scale = devicePixelRatio;
+      // Snap the 13px radius to a whole device pixel on all four sides.
+      const size = `${Math.round(13 * scale) / scale}px`;
+      for (const corner of corners) {
+        corner.style.width = corner.style.height = size;
+        corner.style.setProperty('--aa', `${.5 / scale}px`);
+      }
+    }
+    round();
+    window.addEventListener('resize', round);
+    window.liveChangerRim = color => {
+      const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      for (const corner of corners) {
+        corner.style.color = color;
+        corner.style.transition = animate ? 'color 1.25s cubic-bezier(.42,0,.2,1)' : 'none';
+      }
+    };
+    document.body.append(...corners);
+  }, { once: true });
+
   const players = new Set();
   let rate = 0, current, ended = 0, playbackSerial = 0;
+  function applyRate(audio) {
+    // The site can restore a stretched rate on source changes. The slider
+    // only controls playback while direct processing is running.
+    if (audio.defaultPlaybackRate !== 1) audio.defaultPlaybackRate = 1;
+    if (rate && audio.preservesPitch) audio.preservesPitch = false;
+    const target = rate || 1;
+    if (audio.playbackRate !== target) audio.playbackRate = target;
+  }
   function apply(player) {
     const audio = player.ref.deref();
-    if (!audio) {
-      players.delete(player);
-      return;
-    }
-    if (rate) {
-      player.original ??= { rate: audio.playbackRate, pitch: audio.preservesPitch };
-      audio.preservesPitch = false;
-      if (audio.playbackRate !== rate) audio.playbackRate = rate;
-    } else if (player.original) {
-      audio.preservesPitch = player.original.pitch;
-      audio.playbackRate = player.original.rate;
-      player.original = null;
-    }
+    if (!audio) return players.delete(player);
+    applyRate(audio);
+    if (replacement?.main === audio) applyRate(replacement.audio);
   }
 
   const modules = new WeakMap();
@@ -36,11 +71,19 @@
     node.gain.cancelAndHoldAtTime(now);
     node.gain.linearRampToValueAtTime(value, now + duration);
   }
+  function routeEffects(route) {
+    const enabled = !!settings;
+    if (route.processing === enabled) return;
+    route.processing = enabled;
+    fade(route.wet, enabled ? 1 : 0);
+    fade(route.dry, enabled ? 0 : 1);
+  }
   async function configure(player) {
     const route = player.route.deref();
     if (!route) return;
     if (route.fx) {
       route.fx.port.postMessage(settings);
+      if (route.ready) routeEffects(route);
       return;
     }
     if (!settings || settings.bypassed || route.loading || player.ref.deref()?.paused ||
@@ -64,15 +107,15 @@
         processorOptions: { ...window.liveChangerModel, settings },
       });
       route.fx = fx;
-      const wet = ctx.createGain();
+      const wet = route.wet = ctx.createGain();
+      route.processing = false;
       wet.gain.value = 0;
       fx.onprocessorerror = fallback;
       fx.port.onmessage = e => {
         route.peaks = e.data;
         if (!route.ready) {
           route.ready = true;
-          fade(wet, 1);
-          fade(dry, 0);
+          routeEffects(route);
         }
       };
       route.ready = false;
@@ -99,6 +142,7 @@
       node.connect = (...args) => route.output.connect(...args);
       node.disconnect = (...args) => route.output.disconnect(...args);
       const player = { ref: new WeakRef(element), node: new WeakRef(node), route: new WeakRef(route) };
+      for (const previous of players) if (!previous.ref.deref()) players.delete(previous);
       players.add(player);
       element.addEventListener('play', () => {
         if (solo && solo.audio !== element) stopSolo();
@@ -116,10 +160,10 @@
         if (player === current && player.track) ended = player.track;
       });
       for (const event of ['loadedmetadata', 'playing', 'ratechange']) {
-        element.addEventListener(event, () => { if (rate) apply(player); });
+        element.addEventListener(event, () => apply(player));
       }
       if (!element.paused) current = player;
-      if (rate) apply(player);
+      apply(player);
     }
     return node;
   };
@@ -141,6 +185,8 @@
         }
       }
     }
+    // preservesPitch changes alone don't raise ratechange.
+    if (audio && percent === undefined && !audio.paused) apply(current);
     if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return [];
     return [audio.currentTime, audio.duration, audio.paused || audio.readyState < 3 ? 0 : audio.playbackRate];
   };
@@ -283,8 +329,119 @@
     router.replace(path);
     return true;
   };
-  const playerBar = () => (location.pathname === '/' && document.querySelector('section[class*=VibePlayerBar_root]'))
+  const vibeBar = 'section[class*=VibePlayerBar_root],[data-test-id=VIBE_PLAYERBAR]';
+  const playerBar = () => (location.pathname === '/' && document.querySelector(vibeBar))
     || document.querySelector('section[class*=PlayerBar]');
+  // My Vibe renders plain text instead of a track link and puts lyrics in
+  // the player's "…" menu. Never operate on a track card or its menu.
+  const lyricControl = '[data-test-id="PLAYERBAR_DESKTOP_SYNC_LYRICS_BUTTON"],' +
+    'button[aria-label*="текстомузык" i],button[aria-label*="lyrics" i],button[class*=syncLyricsButton]';
+  const lyricMenu = '[data-test-id="VIBE_CONTEXT_MENU_SYNC_LYRICS_ITEM"]';
+  const fullscreen = '[class*=FullscreenPlayerDesktop_root]';
+  const scroller = '[class*=SyncLyricsScroller_root]';
+  let lyrics, openedPanel;
+  function closeLyricsMenu() {
+    const menu = lyrics?.menu;
+    if (!menu) return;
+    lyrics.menu = null;
+    if (menu.ariaExpanded === 'true' || document.querySelector(lyricMenu)) menu.click();
+  }
+  function restoreLyrics() {
+    closeLyricsMenu();
+    lyrics = null;
+    if (!openedPanel) return;
+    const { wasFull, panel } = openedPanel;
+    openedPanel = null;
+    if (panel && !panel.deref()?.isConnected) return;
+    const close = !wasFull && document.querySelector('button[class*=FullscreenPlayerDesktop_closeButton]');
+    if (close) close.click();
+    else {
+      const active = [...document.querySelectorAll(lyricControl)].find(item =>
+        item.ariaPressed === 'true' || item.className.includes('syncLyricsButton_active'));
+      active?.click();
+    }
+  }
+  function readLines(root) {
+    // Reopening an already loaded song need not produce another download.
+    // Only copy its lines once, then return changes of highlight.
+    const active = root.querySelector('[class*=SyncLyricsScroller_line_active]') ||
+      root.querySelector('[aria-current=true]')?.closest('[class*=SyncLyricsScroller_line],[data-test-id=SYNC_LYRICS_LINE]');
+    if (!lyrics.nodes || !lyrics.nodes[0].isConnected || (active && !lyrics.nodes.includes(active)) ||
+        lyrics.nodes[0].textContent !== lyrics.first || root.childElementCount !== lyrics.count) {
+      let nodes = [...root.querySelectorAll('[class*=SyncLyricsScroller_line]')];
+      if (!nodes.length) nodes = [...root.querySelectorAll('[data-test-id="SYNC_LYRICS_LINE"]')];
+      if (!nodes.length || nodes.length > 2000) return null;
+      lyrics.nodes = nodes;
+      lyrics.first = nodes[0].textContent;
+      lyrics.count = root.childElementCount;
+      lyrics.active = nodes.indexOf(active);
+      return { active: lyrics.active, rows: nodes.map(node => node.textContent.trim().slice(0, 1000)) };
+    }
+    const index = lyrics.nodes.indexOf(active);
+    if (index === lyrics.active) return null;
+    lyrics.active = index;
+    return { active: index };
+  }
+  window.liveChangerLyrics = (serial, request) => {
+    if (!request) {
+      if (!serial) restoreLyrics();
+      else if (lyrics?.serial === serial) {
+        closeLyricsMenu();
+        lyrics = null;
+      }
+      return;
+    }
+    const bar = playerBar();
+    const link = bar?.querySelector('a[href*="/track/"]');
+    const title = navigator.mediaSession?.metadata?.title || link?.textContent ||
+      bar?.querySelector('[data-test-id=VIBE_PLAYERBAR_TRACK_NAME]')?.innerText;
+    const normalize = value => value?.trim().toLowerCase().replace(/\s+/g, ' ');
+    const duration = window.liveChangerRate()?.[1] || request.duration;
+    if (!duration || normalize(title) !== normalize(request.title)) return null;
+    if (lyrics?.serial !== serial) {
+      // The fullscreen player stays mounted as Music advances the queue.
+      // Reset only the row cache; toggling the panel here races the next song.
+      closeLyricsMenu();
+      lyrics = { serial, retryAt: 0 };
+    }
+    const panel = document.querySelector(fullscreen);
+    if (openedPanel && panel && !openedPanel.panel) openedPanel.panel = new WeakRef(panel);
+    const root = document.querySelector(scroller);
+    if (root) {
+      lyrics.retryAt = 0;
+      return readLines(root);
+    }
+    if (duration <= 31) return request.duration > 31 ? null : { status: 'preview' };
+    if (performance.now() < lyrics.retryAt) return null;
+    const controls = [...(panel || bar)?.querySelectorAll(lyricControl) || []].filter(enabled);
+    if (controls.some(item => item.ariaPressed === 'true' || item.className.includes('syncLyricsButton_active')))
+      return { status: 'open' };
+    const menuItem = document.querySelector(lyricMenu) || [...document.querySelectorAll('[role=menuitem]')]
+      .find(node => visible(node) && /^(показать текст песни|show lyrics)$/i.test(node.innerText.trim()));
+    const button = menuItem || controls.find(visible) || controls[0];
+    if (enabled(button)) {
+      if (!openedPanel?.panel?.deref()?.isConnected)
+        openedPanel = { wasFull: !!panel, panel: panel && new WeakRef(panel) };
+      lyrics.menu = null;
+      lyrics.retryAt = performance.now() + 1800;
+      button.click();
+      return { status: 'open' };
+    } else if (lyrics.menu) {
+      if (performance.now() - lyrics.menuAt > 1100) {
+        closeLyricsMenu();
+        lyrics.retryAt = performance.now() + 650;
+      }
+    } else {
+      const menu = bar?.querySelector('[data-test-id=VIBE_CONTEXT_MENU_BUTTON]') ||
+        (bar?.matches(vibeBar) && bar.querySelector('button[aria-label="Контекстное меню"],button[aria-label="Context menu" i]'));
+      if (enabled(menu) && menu.ariaExpanded !== 'true') {
+        lyrics.menu = menu;
+        lyrics.menuAt = performance.now();
+        menu.click();
+      }
+    }
+    return null;
+  };
   // Keep the site's transport as the clock. Crossfade before the worklet so
   // speed, effects, mute and output gain apply to either recording exactly once.
   let replacement, pending, solo, soloContext, soloVolume, soloMuted = false;
@@ -397,8 +554,7 @@
         audio.pause();
         return;
       }
-      audio.preservesPitch = main.preservesPitch;
-      if (audio.playbackRate !== main.playbackRate) audio.playbackRate = main.playbackRate;
+      applyRate(audio);
       if (!audio.seeking && Math.abs(audio.currentTime - main.currentTime) > .09) audio.currentTime = main.currentTime;
       if (audio.paused && !r.starting) {
         r.starting = true;

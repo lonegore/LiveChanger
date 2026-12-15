@@ -12,7 +12,8 @@ internal sealed partial class MainForm
     private string? libraryPath;
     private LibraryRow[] libraryCards = [];
     private LibraryRow? librarySelection;
-    private CancellationTokenSource? accountCheck;
+    private CancellationTokenSource? favoriteReader;
+    private FavoriteIndex? favorites;
     private Task lastLike = Task.CompletedTask;
     private readonly CancellationTokenSource likeLifetime = new();
 
@@ -22,28 +23,94 @@ internal sealed partial class MainForm
             Send(new { type = "musicAccount", signedIn = status != "login" });
     }
 
-    // Guest profiles also have a profile button. Check whether Music renders
-    // the collection itself, without asking for any account identifiers.
-    private async Task CheckMusicAccountAsync()
+    // Keep only IDs until a batch is actually displayed. Changing the search
+    // cancels its metadata request, not the shared collection scan.
+    private sealed class FavoriteIndex
     {
-        if (libraryView != null || accountCheck != null) return;
-        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        accountCheck = request;
+        public List<long[]> Batches { get; } = [];
+        public List<MusicTrack> Loaded { get; } = [];
+        public int Consumed { get; set; }
+        public bool Dirty { get; set; }
+        public string? End { get; set; }
+        public TaskCompletionSource Changed { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool More => Consumed < Batches.Count || End is null or "failed";
+    }
+
+    private void ClearFavorites()
+    {
+        favorites = null;
+        favoriteReader?.Cancel();
+    }
+
+    private FavoriteIndex StartFavorites()
+    {
+        if (favorites != null) return favorites;
+        var index = favorites = new();
+        _ = IndexFavoritesAsync(index);
+        return index;
+    }
+
+    private async Task IndexFavoritesAsync(FavoriteIndex index)
+    {
+        using var request = new CancellationTokenSource();
+        favoriteReader = request;
+        var token = request.Token;
         try
         {
-            var result = await ReadLibraryAsync("/collection", "account", 0, request.Token);
-            if (!request.IsCancellationRequested) ReportAccount(result.Status);
+            using var view = NewMusicReader();
+            await OpenMusicReaderAsync(view, new Uri(YandexMusic.Home, "/collection"), token);
+            while (true)
+            {
+                var result = await PollLibraryAsync(view, "likes", index.Batches.Count, token);
+                token.ThrowIfCancellationRequested();
+                if (index.Batches.Count == 0) ReportAccount(result.Status);
+                if (result.Status != "ok" || result.Rows is not { Length: > 0 and <= YandexMusic.PageSize } rows)
+                {
+                    index.End = result.Status is "login" or "empty" ? result.Status : "failed";
+                    return;
+                }
+                var ids = rows.Select(row => row.Id).Where(id => id > 0).ToArray();
+                if (ids.Length == 0) return;
+                index.Batches.Add(ids);
+                Send(new { type = "musicFavoriteIds", ids });
+                if (!result.More)
+                {
+                    index.End = "ok";
+                    return;
+                }
+                index.Changed.SetResult();
+                index.Changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or
             UnauthorizedAccessException or ArgumentException or NotImplementedException or OperationCanceledException or JsonException) { }
         finally
         {
-            if (accountCheck == request)
-            {
-                accountCheck = null;
-                CloseLibrary();
-            }
+            if (favoriteReader == request) favoriteReader = null;
+            index.End ??= "failed";
+            index.Changed.TrySetResult();
         }
+    }
+
+    private async Task<MusicPage> ReadFavoritesAsync(FavoriteIndex index, bool append, CancellationToken token)
+    {
+        int start = append ? index.Loaded.Count : 0;
+        while (index.Loaded.Count == start && index.More)
+        {
+            if (index.Consumed == index.Batches.Count)
+            {
+                if (index.End == "failed") throw new JsonException();
+                await index.Changed.Task.WaitAsync(token);
+                continue;
+            }
+            var ids = index.Batches[index.Consumed];
+            var page = await YandexMusic.TracksAsync(ids, ids.Length, token);
+            token.ThrowIfCancellationRequested();
+            index.Loaded.AddRange(page.Tracks);
+            index.Consumed++;
+        }
+        if (favorites != index) throw new OperationCanceledException();
+        return new([.. index.Loaded.Skip(start)], index.Loaded.Count + (index.More ? 1 : 0), YandexMusic.PageSize);
     }
 
     private void CloseLibrary()
@@ -135,6 +202,7 @@ internal sealed partial class MainForm
                 liked = observed;
             }
             confirmed = pick.Liked == null || liked == pick.Liked;
+            if (confirmed && !pick.Album && favorites != null) favorites.Dirty = true;
             // The old virtualized list contains a snapshot from before this edit.
             if (pick.Liked != null && libraryView is { Visible: false }) CloseLibrary();
         }
@@ -158,13 +226,30 @@ internal sealed partial class MainForm
         }
         if (!libraryView!.Visible) SetMemoryTarget(libraryView, false);
         libraryView.Visible = true;
-        var browser = libraryView.CoreWebView2;
+        return await PollLibraryAsync(libraryView, source, page, token);
+    }
+
+    private async Task<LibraryResult> PollLibraryAsync(WebView2 view, string source, int page, CancellationToken token)
+    {
+        var browser = view.CoreWebView2;
         string command = FormattableString.Invariant(
             $"window.liveChangerLibrary?.({JsonSerializer.Serialize(source)},{page},{YandexMusic.PageSize})");
         long deadline = Environment.TickCount64 + 18000;
         while (Environment.TickCount64 < deadline)
         {
-            await Task.Delay(170, token);
+            await Task.Delay(source == "likes" ? 100 : 170, token);
+            // Pause the offscreen collection renderer, including mid-page.
+            // Time away from the catalog is not part of its loading timeout.
+            if (!watchingMusic || minimized)
+            {
+                long paused = Environment.TickCount64;
+                view.Visible = false;
+                SetMemoryTarget(view, true);
+                while (!watchingMusic || minimized) await Task.Delay(350, token);
+                SetMemoryTarget(view, false);
+                view.Visible = true;
+                deadline += Environment.TickCount64 - paused;
+            }
             if (Uri.TryCreate(browser.Source, UriKind.Absolute, out var current) &&
                 current.IdnHost is "passport.yandex.ru" or "passport.yandex.com" or "id.yandex.ru" or "id.yandex.com")
                 return new("login", false, null);
@@ -192,7 +277,6 @@ internal sealed partial class MainForm
         string source = search.Source!;
         string? path = source switch
         {
-            "likes" => "/collection",
             "detail" => librarySelection?.Path,
             _ => "/collection/" + source
         };
@@ -236,7 +320,7 @@ internal sealed partial class MainForm
                     if (item.card.Cover is not { Length: > 0 and <= 300 } cover) return;
                     var uri = CoverCatalog.CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, true);
                     if (uri == null) return;
-                    string? image = await YandexMusic.ThumbnailAsync(uri, token);
+                    string? image = await CatalogCoverAsync(uri, token);
                     if (image != null && !token.IsCancellationRequested)
                         Send(new { type = "musicCardCover", search.Serial, item.index, image });
                 }));

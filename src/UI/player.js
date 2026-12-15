@@ -3,7 +3,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const player = $('#player'),
   cover = $('.cover'),
   artwork = $('.art');
-const volumeHover = $('.volume-hover'),
+const volumeDock = $('.volume-dock'),
   volumeControl = $('#volume-control');
 const volume = $('#volume'),
   volumePopup = $('#volume-popup'),
@@ -73,6 +73,7 @@ function makeSlider(input, onValue, onCommit) {
       : (event.clientX - rect.left) / rect.width;
     target = Math.max(0, Math.min(1, position));
     input.value = min + range * target;
+    if (input === speed) wakeSpeed();
     interactiveFrames(180);
     onValue(min + range * target);
   }
@@ -100,12 +101,14 @@ function makeSlider(input, onValue, onCommit) {
     pointer = null;
     input.parentElement.removeAttribute('data-dragging');
     if (input !== seek) target = fraction();
+    if (input === speed) wakeSpeed();
     interactiveFrames(180);
   });
   function updateValue() {
     tween = null;
     target = fraction();
-    interactiveFrames(effectControl ? 320 : 180);
+    if (input === speed) wakeSpeed();
+    interactiveFrames(effectControl || input === speed ? 320 : 180);
     onValue(Number(input.value));
     onCommit?.(Number(input.value));
   }
@@ -181,11 +184,11 @@ function makeSlider(input, onValue, onCommit) {
         const t = Math.max(0, (time - tween.start) / tween.duration);
         painted = t >= 1 ? target : tween.from + (target - tween.from) * t * t * (3 - 2 * t);
         if (t >= 1) tween = null;
-      } else if (effectControl && pointer === null) {
+      } else if ((effectControl || input === speed) && pointer === null) {
         // Critically damped motion keeps velocity between wheel events.
         // Stop at the target, including when reversing or hitting an end.
         const dt = Math.min(delta, 32);
-        const rate = 1 / 28;
+        const rate = 1 / (input === speed ? 39 : 28);
         const decay = Math.exp(-dt * rate);
         const slope = velocity - gap * rate;
         const remaining = (gap - slope * dt) * decay;
@@ -386,8 +389,7 @@ const seekSlider = makeSlider(
   },
   (value) => desktopCommand?.('seek', value),
 );
-volumeSlider.orient(true);
-volumeSlider.enableWheel(volumeControl);
+volumeSlider.enableWheel(volumeDock);
 speedSlider.enableWheel($('.speed-meter'));
 
 const titleLine = $('.track h1'),
@@ -431,11 +433,27 @@ titleFit.observe(titleLine);
 titleFit.observe(titleText);
 reduceMotion.addEventListener('change', fitTitle);
 
+let closeVolumeTimer;
 function setVolumePopup(open) {
+  clearTimeout(closeVolumeTimer);
+  if (open && volumeToggle.disabled) return;
+  if (open && volumePopup.inert) desktopCommand?.('inspectVolume');
   volumeToggle.setAttribute('aria-expanded', open);
   volumePopup.inert = !open;
 }
-volumeToggle.onclick = () => setVolumePopup(volumePopup.inert);
+function leaveVolume() {
+  clearTimeout(closeVolumeTimer);
+  closeVolumeTimer = setTimeout(() => {
+    if (!volumeSlider.dragging && !volumeDock.matches(':hover, :has(:focus-visible)')) setVolumePopup(false);
+  }, 140);
+}
+volumeDock.addEventListener('pointerenter', () => setVolumePopup(true));
+volumeDock.addEventListener('pointerleave', leaveVolume);
+volume.addEventListener('lostpointercapture', leaveVolume);
+volumeToggle.addEventListener('focus', () => {
+  if (volumeToggle.matches(':focus-visible')) setVolumePopup(true);
+});
+volumeToggle.onclick = () => desktopCommand?.('mutePlayer');
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest('.volume-dock')) setVolumePopup(false);
 });
@@ -480,6 +498,13 @@ function hideHint() {
   tooltip.removeAttribute('data-visible');
 }
 function hintText(node) {
+  if (node === volumeToggle) return '';
+  if (node.id === 'lyrics-button') return node.getAttribute('aria-pressed') === 'true'
+    ? bilingual('Скрыть текст песни', 'Hide lyrics')
+    : bilingual('Показать текст песни', 'Show lyrics');
+  if (node.id === 'music-glow') return node.getAttribute('aria-pressed') === 'true'
+    ? bilingual('Отключить цвет «Моей волны»', 'Turn off My Vibe colors')
+    : bilingual('Включить цвет «Моей волны»', 'Turn on My Vibe colors');
   if (node.matches('#online-artwork') && node.value !== 'auto') return '';
   if (node.matches('#refresh-devices'))
     return bilingual('Найти доступные плееры и устройства звука.', 'Find available players and audio devices.');
@@ -517,6 +542,12 @@ function scheduleHint(event) {
     const above = anchor.top - bounds.top - height - 8;
     let x = box.left - bounds.left + (box.width - width) / 2;
     let y = above >= 10 ? above : anchor.bottom - bounds.top + 8;
+    if (node.closest('.music-tools')) {
+      // The native page covers any part of the hint below the toolbar.
+      y = Math.min(y, $('.music-site').getBoundingClientRect().top - bounds.top - height - 2);
+      if (above < 10) x = box.left - bounds.left - width - 8;
+    }
+    if (node.closest('.speed-panel[data-site]')) y = Math.max(y, speedPanel.getBoundingClientRect().top - bounds.top - 6);
     if (node === seek.parentElement && box.bottom + height + 12 < $('.audio').getBoundingClientRect().top)
       y = box.bottom - bounds.top + 6;
     if (node === cover && above < $('header').getBoundingClientRect().bottom - bounds.top) {
@@ -650,7 +681,7 @@ function scrollTabs(viewport) {
   leftEdge.onclick = () => page(-1);
   rightEdge.onclick = () => page(1);
   strip.onwheel = (event) => {
-    if (!limit || event.ctrlKey) return;
+    if (!limit || viewport.inert || event.ctrlKey) return;
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     event.preventDefault();
     // Accumulate against the destination, even if the previous glide is still in flight.
@@ -701,6 +732,24 @@ function connectIsland(island, changePanel) {
     };
   });
 }
+const speedPanel = $('.speed-panel');
+// Keep a single marble surface (and its animation clock) across all three screens.
+const musicDock = $('.music-dock');
+const speedRows = $$('.audio > :is(.speed-meter, .meters)');
+$('.audio').append(musicDock);
+function updateSpeedPanel() {
+  const services = $('#services.active');
+  const onSite = !!services && !$('.music-site').hidden;
+  const visible = !!services || player.classList.contains('active');
+  speedPanel.toggleAttribute('data-site', onSite);
+  speedPanel.classList.toggle('active', visible);
+  speedPanel.inert = !visible;
+  if (visible) {
+    musicDock.inert = !services || onSite;
+    for (const row of speedRows) row.inert = !musicDock.inert;
+  }
+  if (!visible || !musicDock.inert) closeEditor();
+}
 const tabs = $$('nav [role=tab]');
 tabs.forEach(
   (tab) =>
@@ -709,7 +758,8 @@ tabs.forEach(
       interactiveFrames(580);
       const previous = $('.view.active');
       const next = document.getElementById(tab.dataset.view);
-      const swapStrips = previous.querySelector('.effect-island') && next.querySelector('.effect-island');
+      const strip = '.effect-island:not([inert])';
+      const swapStrips = previous.querySelector(strip) && next.querySelector(strip);
       tabs.forEach((item) => item.setAttribute('aria-selected', item === tab));
       setVolumePopup(false);
       for (const view of $$('.view')) {
@@ -718,20 +768,15 @@ tabs.forEach(
         view.classList.toggle('active', selected);
         view.setAttribute('aria-hidden', !selected);
       }
+      updateSpeedPanel();
     }),
 );
 function setCompact(compact) {
   player.classList.toggle('compact', compact);
-  volumeToggle.parentElement.inert = !compact;
   setVolumePopup(false);
-  if (compact) volumePopup.append(volumeControl);
-  else volumeHover.append(volumeControl);
-  volumeSlider.orient(!compact);
   cover.setAttribute('aria-expanded', !compact);
   updateLabels();
 }
-volume.addEventListener('gotpointercapture', () => (artwork.dataset.volumeDrag = ''));
-volume.addEventListener('lostpointercapture', () => delete artwork.dataset.volumeDrag);
 
 // Follow the visible lines rather than the full-width track container. Move
 // across the bottom of the cover before rounding its corner (reverse on expand).
@@ -752,7 +797,6 @@ function layoutFrames(item, first, last, compact) {
   const line = item.matches('.track > *');
   const rail = item.matches('.painted-slider');
   // The expanded transport and time labels can be larger on a tall screen.
-  // Measure the buttons by height: the volume dock only takes up width in compact mode.
   const scale = line ? first.fontSize / last.fontSize
     : item.matches('.transport') ? first.height / last.height
     : rail ? 1 : first.width / last.width;
@@ -783,26 +827,62 @@ function layoutFrames(item, first, last, compact) {
 }
 cover.onclick = () => {
   if (artwork.hasAttribute('data-choose')) return;
+  changeLayout(() => setCompact(!player.classList.contains('compact')), true);
+};
+function changeLayout(change, flipCover = false) {
+  const lyrics = flipCover && player.hasAttribute('data-lyrics') && $('#lyrics');
+  const previous = lyrics && lyrics.getBoundingClientRect();
   const firstBounds = transitionItems.map(layoutBounds);
   coverAnimations.forEach((animation) => animation.cancel());
-  const compact = !player.classList.contains('compact');
-  setCompact(compact);
-  if (reduceMotion.matches) {
+  change();
+  const compact = player.classList.contains('compact');
+  if (reduceMotion.matches || !player.classList.contains('active')) {
     artwork.removeAttribute('data-moving');
     return;
   }
   artwork.setAttribute('data-moving', '');
   const duration = 440;
+  const timing = { duration, easing: 'cubic-bezier(.3,0,.7,1)' };
   interactiveFrames(duration + 20);
   const lastBounds = transitionItems.map(layoutBounds);
-  coverAnimations = transitionItems.map((item, index) =>
-    item.animate(layoutFrames(item, firstBounds[index], lastBounds[index], compact), {
-      duration, easing: 'cubic-bezier(.3,0,.7,1)',
-    }),
-  );
+  coverAnimations = transitionItems.map((item, index) => {
+    const first = firstBounds[index], last = lastBounds[index];
+    const frames = flipCover ? layoutFrames(item, first, last, compact) : [
+      { transformOrigin: 'top left', transform: `translate(${first.x - last.x}px, ${first.y - last.y}px) ` +
+          `scale(${item === artwork || item.matches('.painted-slider') ? first.width / last.width : 1}, ` +
+          `${item === artwork ? first.height / last.height : 1})` },
+      { transformOrigin: 'top left', transform: 'none' },
+    ];
+    return item.animate(frames, timing);
+  });
+  if (lyrics) {
+    // On narrow screens the lyrics move below the compact player. Follow
+    // the centre of the current line, independently of its scrolling.
+    const next = lyrics.getBoundingClientRect();
+    const dx = previous.x - next.x + (previous.width - next.width) / 2;
+    const dy = previous.y - next.y + (previous.height - next.height) / 2;
+    if (dx || dy) coverAnimations.push(lyrics.animate([
+      { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' },
+    ], timing));
+  }
   coverAnimations[0].onfinish = () => artwork.removeAttribute('data-moving');
-};
-const sliders = [speedSlider, volumeSlider, seekSlider];
+}
+const sliders = [volumeSlider, seekSlider];
+// The speed thumb can travel hundreds of pixels on a preset click. Give just
+// this rail every display refresh, without redrawing the entire UI at that rate.
+let speedFrame = 0, speedTime = 0;
+function moveSpeed(time) {
+  speedFrame = 0;
+  if (minimized || document.hidden) return;
+  speedSlider.animate(Math.max(0, time - speedTime), time);
+  speedTime = time;
+  if (speedSlider.moving) speedFrame = requestAnimationFrame(moveSpeed);
+}
+function wakeSpeed() {
+  if (speedFrame || minimized || document.hidden) return;
+  speedTime = performance.now();
+  speedFrame = requestAnimationFrame(moveSpeed);
+}
 // One display clock for progress, sliders and marble. Sleep between deadlines
 // instead of dispatching two callbacks per monitor refresh on high-Hz screens.
 const framePeriod = 1000 / 30, interactivePeriod = 1000 / 60;
@@ -852,6 +932,9 @@ function interactiveFrames(ms) {
   wakeFrame();
 }
 function visibilityChanged() {
+  cancelAnimationFrame(speedFrame);
+  speedFrame = 0;
+  if (speedSlider.moving) wakeSpeed();
   cancelAnimationFrame(frameId);
   clearTimeout(wakeTimer);
   frameId = wakeTimer = due = lastFrame = 0;
@@ -874,7 +957,7 @@ function frame(time) {
   const step = reduceMotion.matches ? 0 : Math.min(100, delta);
   marbleTime += step;
   // Measure visible panels before updating animated styles and slider geometry.
-  marbles.forEach((surface) => surface.paint(time, marbleTime));
+  if (marbles.length) paintMarbles(time, marbleTime);
   const rippling = reflections?.paint(delta) || bassWave?.paint(delta);
   if (step) {
     backgroundFrame?.(marbleTime);

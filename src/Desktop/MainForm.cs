@@ -98,7 +98,8 @@ internal sealed partial class MainForm : Form
         {
             updateRequest?.Cancel();
             searchRequest?.Cancel();
-            accountCheck?.Cancel();
+            ClearFavorites();
+            CancelMore();
             likeLifetime.Cancel();
             likeLifetime.Dispose();
             CloseLibrary();
@@ -387,8 +388,12 @@ internal sealed partial class MainForm : Form
             case "musicRecommendation" when value.ValueKind == JsonValueKind.Object:
                 await ChooseWaveAsync(value);
                 break;
-            case "musicAccount":
-                await CheckMusicAccountAsync();
+            case "musicFavorites":
+                if (value.ValueKind == JsonValueKind.True) StartFavorites();
+                else ClearFavorites();
+                break;
+            case "musicMore" when number == searchSerial:
+                await MoreFavoritesAsync(number);
                 break;
             case "musicLike" when value.ValueKind == JsonValueKind.Object:
                 await MusicLikeAsync(value);
@@ -416,6 +421,13 @@ internal sealed partial class MainForm : Form
             case "originalLyrics":
                 await ShowLyricsAsync();
                 break;
+            case "syncLyrics" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long song):
+                await ReadSyncLyricsAsync(song);
+                break;
+            case "lyricsVisible":
+                lyricsVisible = value.ValueKind == JsonValueKind.True;
+                if (lyricsRequest != null) LayoutMusicSite();
+                break;
             case "musicBadges":
                 SaveSettings(settings with { ShowOriginalMatches = value.ValueKind == JsonValueKind.True });
                 break;
@@ -435,6 +447,11 @@ internal sealed partial class MainForm : Form
                 break;
             case "musicBounds":
                 SetMusicBounds(value);
+                break;
+            case "musicRim" when number is >= 0 and <= 0xffffff:
+                if (musicRim == number) break;
+                musicRim = number;
+                if (musicReady) await UpdateMusicRimAsync();
                 break;
             case "musicSite":
                 await MusicSiteAsync(text, number);
@@ -581,6 +598,9 @@ internal sealed partial class MainForm : Form
             case "inspectVolume":
                 await InspectVolumeAsync();
                 break;
+            case "mutePlayer" when !MusicSelected:
+                await TogglePlayerMuteAsync();
+                break;
             case "volume" when number is >= 0 and <= 100:
                 await SetPlayerVolumeAsync(number);
                 break;
@@ -705,6 +725,7 @@ internal sealed partial class MainForm : Form
                 canPrevious = buttons.Previous,
                 canNext = buttons.Next,
                 embedded = MusicSelected,
+                lyricsKey = MusicSelected ? display?.Track.Key : null,
                 musicKey = music?.Key,
                 like = musicReadyForControls && CanRateMusic ? music!.Like : 0,
                 dislike = musicReadyForControls && CanRateMusic ? music!.Dislike : 0,
@@ -719,6 +740,7 @@ internal sealed partial class MainForm : Form
             {
                 phase = !MusicSelected ? volumePhase : music?.Volume != null ? "ready" : music == null ? "loading" : "unavailable",
                 percent = !MusicSelected ? volumePercent : music?.Mute == 2 ? 0 : music?.Volume,
+                muted = MusicSelected && music?.Mute == 2,
                 canOpen = !MusicSelected && PlayerProcess != null
             },
             error

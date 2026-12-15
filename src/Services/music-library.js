@@ -8,6 +8,7 @@
   const text = node => node?.textContent?.trim().slice(0, 240) || '';
   const links = node => [...node.querySelectorAll('a[href]')].filter(a => a.origin === location.origin);
   const entries = new Map();
+  const liked = [];
   function heart(root) {
     for (const button of root?.querySelectorAll('button') || []) {
       const icon = button.querySelector('use')?.href?.baseVal.split('#').pop()?.split('_')[0];
@@ -56,8 +57,6 @@
     const path = location.pathname.replace(/\/$/, '');
     if (!main) return null;
     if (!path && main.querySelector('[class*=VibePage]')) return { status: 'login' };
-    if (source === 'account') return path === '/collection' &&
-      main.querySelector('a[href^="/collection/"],[class*=CollectionPage_root]') ? { status: 'ok' } : null;
     const cards = source === 'playlists' || source === 'albums';
     if (source === 'likes' && ['/collection', '/collection/playlists'].includes(path)) {
       if (opening) return null;
@@ -88,7 +87,10 @@
         const id = Number(link.pathname.match(/\/track\/(\d+)\/?$/)?.[1]);
         const row = link.closest('[class*=CommonTrack_root], [data-index]');
         if (!id || !row) continue;
-        entries.set(id, { id, liked: source === 'likes' || heart(row)?.liked });
+        if (source === 'likes') {
+          if (!entries.has(id)) liked.push({ id });
+          entries.set(id, true);
+        } else entries.set(id, { id, liked: heart(row)?.liked });
       }
       first ??= link;
     }
@@ -112,6 +114,7 @@
       }
       if (performance.now() - stableSince < 850) return null;
     }
-    return { status: 'ok', more: entries.size > end, rows: [...entries.values()].slice(end - size, end) };
+    const rows = source === 'likes' ? liked : [...entries.values()];
+    return { status: 'ok', more: entries.size > end, rows: rows.slice(end - size, end) };
   };
 })();

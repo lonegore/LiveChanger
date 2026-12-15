@@ -134,7 +134,7 @@ internal sealed partial class MainForm
             dockState is not { } song || song.Key != key.GetString() || wavePending ||
             musicRequest != null || !musicReady || musicSite?.CoreWebView2 is not { } core) return;
         string? command = action.GetString();
-        if (fromPlayer && (!MusicSelected || command is not ("like" or "dislike" or "volume" or "shuffle" or "repeat") ||
+        if (fromPlayer && (!MusicSelected || command is not ("like" or "dislike" or "volume" or "mute" or "shuffle" or "repeat") ||
             (command is "like" or "dislike" && !CanRateMusic))) return;
         if (command is "volume" or "seek")
         {
@@ -204,6 +204,7 @@ internal sealed partial class MainForm
             }
             if (command is "like" or "dislike" or "seed" or "reset")
             {
+                if (command is "like" or "dislike" && favorites != null) favorites.Dirty = true;
                 // Never infer a track-based Vibe from the song that was playing.
                 // Wait for Yandex to display the actual reset chip or a login prompt.
                 for (int i = 0; i < 32; i++)
@@ -226,6 +227,12 @@ internal sealed partial class MainForm
                     }
                 }
                 Send(new { type = "musicNotice" });
+            }
+            else if (command == "mute")
+            {
+                // The next task on the page sees the updated mute button.
+                // Refresh the speaker and slider together before replying.
+                if (!readingDock) await ReadMusicDockAsync(core);
             }
             else await Task.Delay(300);
         }

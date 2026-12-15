@@ -27,6 +27,8 @@ jobs:
         run: dotnet run --project Checks -c Release --no-build
       - name: Check replacement recording levels
         run: node Checks/recording-level.mjs
+      - name: Check synchronized lyrics
+        run: node Checks/lyrics.mjs
       - name: Package Portable and Lite
         if: github.event_name != 'pull_request'
         run: ./scripts/package.ps1

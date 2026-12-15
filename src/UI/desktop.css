@@ -20,7 +20,7 @@ html.desktop,
   overflow: visible;
 }
 /* Avoid laying out hidden pages and their nested grids for every drag frame. */
-.desktop[data-sizing] :is(.view, .effect-panel, .service-panel):not(.active) {
+.desktop[data-sizing] :is(.view, .speed-panel, .effect-panel, .service-panel):not(.active) {
   content-visibility: hidden;
 }
 .desktop[data-sizing] .app::before,
@@ -129,7 +129,7 @@ html.desktop,
   animation: drift 15s ease-in-out infinite paused;
 }
 .desktop[data-sleeping] .glass-layer::before,
-.desktop .view:not(.active) .glass-layer::before {
+.desktop :is(.view, .speed-panel):not(.active) .glass-layer::before {
   animation-play-state: paused !important;
 }
 .desktop .app[data-motion] .app-glow::after {
@@ -251,9 +251,6 @@ html.desktop,
 .desktop .art:is([data-choose], [data-picking]) {
   z-index: 3;
 }
-.desktop .art:is([data-choose], [data-picking]) .volume-hover {
-  display: none;
-}
 .desktop .player-picker {
   --picker-width: clamp(136px, (100cqw - var(--cover-size)) / 2 - 8px, 180px);
   position: absolute;
@@ -334,6 +331,23 @@ html.desktop,
 }
 .desktop .app[data-theme='cover']:not([data-art]) .app-glow {
   opacity: 0;
+}
+/* Fade the cover out without discarding it: the player can change tracks
+   under the website and must return to the most recent artwork. */
+.desktop .app[data-theme][data-site-glow] .app-glow {
+  opacity: 0;
+}
+.desktop .site-light {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 68% 42%, var(--tone), transparent 88%);
+  opacity: 0;
+  transition: opacity var(--flow);
+}
+.desktop .app[data-site-glow] .site-light {
+  opacity: .34;
 }
 .desktop .cover img[src='cover-empty.svg'] {
   filter: grayscale(1) brightness(0.77);
@@ -430,29 +444,6 @@ html.desktop,
 .desktop .volume-control:not([data-phase='ready']) > :is(output, .painted-slider, svg) {
   display: none;
 }
-.desktop .volume-hover .volume-control:not([data-phase='ready']) {
-  width: clamp(64px, (100cqw - var(--cover-size)) / 2 - 14px, 163px);
-  padding: 9px;
-  overflow-wrap: anywhere;
-}
-.desktop .volume-hover #volume-help {
-  text-align: center;
-}
-.desktop .volume-hover .volume-control[data-phase='ready'] {
-  border-radius: 18px;
-  padding-block: 9px;
-}
-.desktop .volume-hover #open-player {
-  padding: 5px 2px;
-}
-@container (max-width:535px) {
-  .desktop .volume-hover #volume-help:has(#open-player:not([hidden])) #volume-message {
-    display: none;
-  }
-  .desktop .volume-hover #open-player {
-    margin: 0;
-  }
-}
 .desktop .volume-popup:has(#volume-help:not([hidden])) {
   width: 205px;
 }
@@ -547,7 +538,7 @@ html.desktop,
   height: auto;
 }
 .desktop .player:not(.compact) .progress {
-  width: min(100% - 26px, 360px + var(--room) * 0.28);
+  width: min(100% - 26px, 388px + var(--room) * 0.297);
   margin-top: calc(var(--expanded-height-room) * 0.127 + var(--room) * 0.013);
 }
 .desktop .player .progress {
@@ -645,15 +636,6 @@ html.desktop,
     width: clamp(27px, (100cqw - 494px) / 15 + 27px, 33px);
   }
 }
-.desktop .player.compact .volume-popup {
-  top: calc(100% + var(--time-size) + 19px);
-}
-@container (max-height: 340px) {
-  .desktop .player.compact .volume-popup {
-    top: auto;
-    bottom: calc(100% + 10px);
-  }
-}
 .desktop .audio {
   height: var(--audio-height);
   grid-template-rows: calc(25px + var(--room) * 0.013) auto;
@@ -668,10 +650,10 @@ html.desktop,
 .desktop .audio .queue-meters {
   font-size: calc(11px + var(--room) * 0.006);
 }
-.desktop .player :is(.progress, .audio) .slider-thumb {
+.desktop :is(.progress, .audio) .slider-thumb {
   r: calc(5px + var(--room) * 0.0025);
 }
-.desktop .player :is(.progress, .audio) .slider-rail line {
+.desktop :is(.progress, .audio) .slider-rail line {
   stroke-width: calc(4px + var(--room) * 0.002);
 }
 .desktop .config :is(.field, .action) {

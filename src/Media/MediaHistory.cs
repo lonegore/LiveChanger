@@ -84,6 +84,10 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public string Title { get; } = title;
     public string Artist { get; } = artist;
     public string Album { get; } = album;
+    // The Vibe player can present a title without a catalog link. Keep a
+    // stable identity as this observation moves through the capture queue.
+    private static long nextKey;
+    public long Key { get; } = Interlocked.Increment(ref nextKey);
     public string? Artwork { get; private set; }
     public ArtworkStatus ArtworkStatus { get; private set; }
     private int artworkEdge;

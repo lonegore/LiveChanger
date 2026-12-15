@@ -1,9 +1,11 @@
 function connectServices(send, timecode) {
   const input = $('#music-query'), filter = $('#music-filter'), list = $('#music-list');
   const items = $('#music-rows');
+  const more = $('#music-more');
+  let loadingMore = false, moreError = false, restartLikes = false;
   const status = $('#music-status'), next = $('#music-next'), back = $('#music-back');
   const rows = new Map();
-  const likedTracks = new Set(), pendingLikes = new Set();
+  const likedTracks = new Set(), pendingLikes = new Set(), ratedTracks = new Set();
   let selectedVersions = new Set();
   let serial = 0, query = '', page = 0, state = 'idle', results, matches;
   const view = $('#services'), catalog = $('.music-catalog'), site = $('.music-site');
@@ -95,6 +97,9 @@ function connectServices(send, timecode) {
     button.setAttribute('aria-busy', button.disabled);
   }
   function markLike(id, liked) {
+    // A confirmed change takes precedence over the background reader's
+    // earlier snapshot, even if it hasn't reached this track yet.
+    ratedTracks.add(id);
     if (liked) likedTracks.add(id);
     else likedTracks.delete(id);
     showLike(id);
@@ -269,9 +274,11 @@ function connectServices(send, timecode) {
     send('musicWave');
   };
   function foldLabel() {
-    fold.setAttribute('aria-label', view.hasAttribute('data-collapsed')
+    const collapsed = view.hasAttribute('data-collapsed');
+    const label = collapsed
       ? bilingual('Показать выбор сервиса', 'Show service picker')
-      : bilingual('Скрыть выбор сервиса', 'Hide service picker'));
+      : bilingual('Скрыть выбор сервиса', 'Hide service picker');
+    fold.setAttribute('aria-label', label);
   }
   function collapsePicker(collapsed) {
     view.toggleAttribute('data-collapsed', collapsed);
@@ -280,8 +287,19 @@ function connectServices(send, timecode) {
     foldLabel();
   }
   collapsePicker(!!appearance.servicesCollapsed);
+  // The catalog remembers its own fold state. The site only needs the space
+  // left beside the main tabs, measured inside the actual window gutters.
+  new ResizeObserver(([entry]) => {
+    const split = entry.contentRect.width >= 1030;
+    if (split === view.hasAttribute('data-split')) return;
+    view.toggleAttribute('data-split', split);
+    if (!site.hidden) {
+      island.inert = split;
+      if (view.classList.contains('active')) interactiveFrames(320);
+    }
+  }).observe(view);
   fold.onclick = () => {
-    interactiveFrames(420);
+    interactiveFrames(540);
     collapsePicker(!view.hasAttribute('data-collapsed'));
     saveAppearance();
   };
@@ -322,14 +340,15 @@ function connectServices(send, timecode) {
     const visible = site.hidden && view.classList.contains('active');
     if (!visible) showMenu(false);
     send('musicList', visible);
+    if (showing) requestAnimationFrame(loadMore);
   }
-  function showPlayback() {
-    showMatches();
+  function showPlayback(entries = rows) {
+    showMatches(entries);
     showDock();
     showFavorites();
     if (state === 'ready') updateCount();
     $('#music-retry').hidden = !playback.failed;
-    for (const [id, { row }] of rows) {
+    for (const [id, { row }] of entries) {
       const button = row.querySelector('.music-track');
       if (id === playback.id) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
@@ -338,23 +357,63 @@ function connectServices(send, timecode) {
       button.querySelector('use').setAttribute('href', id === playback.id && playback.playing ? '#pause' : '#play');
     }
   }
+  let sitePaint = 0, siteVisible = false, entering;
   function layoutSite() {
     if (site.hidden || !view.classList.contains('active')) {
-      send('musicBounds', null);
+      cancelAnimationFrame(sitePaint);
+      sitePaint = 0;
+      entering = null;
+      if (siteVisible) send('musicBounds', null);
+      siteVisible = false;
       return;
     }
-    // The tab slides horizontally on entry. Use its final, untransformed bounds.
+    // The native child bypasses the UI compositor. Wait for the rim to be
+    // opaque, then give Chromium a paint before exposing the page above it.
+    if (entering || sitePaint) return;
+    if (!siteVisible) {
+      const fade = site.getAnimations().find(a => a.animationName === 'site-frame-in');
+      if (fade && fade.playState !== 'finished') {
+        entering = fade;
+        const resume = () => {
+          if (entering !== fade) return;
+          entering = null;
+          layoutSite();
+        };
+        fade.finished.then(resume, resume);
+        return;
+      }
+      sitePaint = requestAnimationFrame(() => {
+        sitePaint = requestAnimationFrame(() => {
+          sitePaint = 0;
+          siteVisible = true;
+          layoutSite();
+        });
+      });
+      return;
+    }
     const px = n => Math.round(n * devicePixelRatio);
+    const box = frame.getBoundingClientRect();
     send('musicBounds', {
-      x: px(view.offsetLeft), y: px(view.offsetTop + frame.offsetTop),
-      width: px(frame.offsetWidth), height: px(frame.offsetHeight),
+      x: px(box.left), y: px(box.top), radius: px(13),
+      width: px(box.right) - px(box.left), height: px(box.bottom) - px(box.top),
     });
   }
   function showSite(show) {
-    if (show) visual.invalidate();
-    island.inert = show || view.hasAttribute('data-collapsed');
-    dock.inert = $('.service-surface').inert = show;
+    if (show) {
+      visual.invalidate();
+      if (site.hidden) send('musicFavorites', false);
+    }
+    if (show === site.hidden && view.classList.contains('active')) {
+      view.setAttribute('data-switching', '');
+      interactiveFrames(360);
+    }
+    fold.hidden = show;
+    island.inert = view.hasAttribute(show ? 'data-split' : 'data-collapsed');
+    island.querySelector('.nav-window').inert = show;
+    $('.music-tools').inert = !show;
+    $('.service-surface').inert = show;
     site.hidden = !show;
+    updateSpeedPanel();
     hideHint();
     layoutSite();
     watchList();
@@ -368,7 +427,13 @@ function connectServices(send, timecode) {
     showSite(true);
     send('musicSite', target);
   }
-  $('#music-home').onclick = () => siteOpen ? showSite(true) : openSite('home');
+  function showHome() {
+    if (siteOpen) showSite(true);
+    else openSite('home');
+  }
+  $('#music-home').onclick = showHome;
+  // Choose the initial screen before the tab starts its first transition.
+  $('[data-view=services]').addEventListener('click', showHome, { capture: true, once: true });
   $('#music-continue').onclick = () => openSite('home');
   $('#music-login').onclick = () => openSite(signedIn ? 'account' : 'login');
   for (const link of $$('.music-links [data-destination]'))
@@ -378,19 +443,25 @@ function connectServices(send, timecode) {
       search('', 0, link.dataset.destination);
     };
   $('#music-retry').onclick = () => $('#music-home').click();
-  $('#music-return').onclick = () => {
+  function showCatalog() {
+    const reload = state !== 'idle' && (source === 'likes' || (isLibrary() && state === 'login'));
+    likedTracks.clear();
+    ratedTracks.clear();
+    for (const id of rows.keys()) showLike(id);
     showSite(false);
-    if (isLibrary() && state === 'login') search('', 0, source);
-    else send('musicAccount');
-  };
+    if (reload) search('', 0, source);
+    if (source !== 'likes') send('musicFavorites', true);
+  }
+  $('#music-return').onclick = showCatalog;
   $('#music-close').onclick = () => {
-    showSite(false);
+    showCatalog();
     send('musicSite', 'close');
     siteOpen = false;
   };
   $('#music-reload').onclick = () => openSite('reload');
   new ResizeObserver(() => { if (!site.hidden) layoutSite(); }).observe(frame);
   new MutationObserver(() => {
+    if (!view.classList.contains('active')) view.removeAttribute('data-switching');
     if (!site.hidden) layoutSite();
     watchList();
   }).observe(view, { attributeFilter: ['class'] });
@@ -439,11 +510,11 @@ function connectServices(send, timecode) {
     send('originalOptions', Object.fromEntries(switches.map(b => [b.dataset.original, b.getAttribute('aria-checked') === 'true'])));
   };
   refresh.onclick = () => loadDatabase(true);
-  function showMatches() {
+  function showMatches(entries = rows) {
     const show = badges.getAttribute('aria-checked') === 'true';
-    for (const [id, { row, track }] of rows) {
+    for (const [id, { row, track }] of entries) {
       const badge = row.querySelector('.music-badge');
-      badge.hidden = !show || !matches?.includes(id);
+      badge.hidden = !show || !matches?.has(id);
       if (badge.hidden) continue;
       const mode = id === playback.id ? playback.originalState : 0;
       const selected = id === playback.id ? playback.selected : selectedVersions.has(id);
@@ -529,9 +600,8 @@ function connectServices(send, timecode) {
     $('#music-refresh').textContent = state === 'login' ? bilingual('Войти', 'Sign in') : bilingual('Повторить', 'Retry');
     showDatabase();
     filter.hidden = isGrid() || !results?.tracks?.length;
-    filter.disabled = !matches?.length;
-    filter.textContent = 'F_ckCensor' + (!found ? '' : matches === null
-      ? bilingual(' · недоступно', ' · offline') : ` · ${matches?.length ?? '…'}`);
+    filterLabel();
+    moreLabel();
     filter.dataset.hint = bilingual(
       'Показать только треки, для которых в F_ckCensor есть запись.',
       'Show only tracks with a recording in F_ckCensor.',
@@ -541,14 +611,42 @@ function connectServices(send, timecode) {
     updateCount();
     back.disabled = page === 0;
     next.disabled = (isGrid() ? !results.more : (page + 1) * results.perPage >= results.total) || page >= 999;
-    back.hidden = next.hidden = back.disabled && next.disabled;
+    back.hidden = next.hidden = source === 'likes' || (back.disabled && next.disabled);
     for (const { row } of rows.values()) {
       row.querySelector('.music-external').setAttribute('aria-label', bilingual('Открыть в браузере', 'Open in browser'));
     }
   }
 
+  function filterLabel() {
+    filter.disabled = !matches?.size;
+    filter.textContent = 'F_ckCensor' + (state !== 'ready' ? '' : matches === null
+      ? bilingual(' · недоступно', ' · offline') : ` · ${matches?.size ?? '…'}`);
+  }
+  function moreLabel() {
+    more.hidden = source !== 'likes' || !results?.more;
+    more.disabled = loadingMore;
+    more.textContent = moreError ? bilingual('Повторить загрузку', 'Retry loading')
+      : loadingMore ? bilingual('Загружаем…', 'Loading…') : bilingual('Загрузить ещё', 'Load more');
+  }
+  function loadMore(force = false) {
+    if (more.hidden || loadingMore || !site.hidden || catalog.hidden || !view.classList.contains('active')) return;
+    if (force !== true && (moreError || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 420)) return;
+    if (restartLikes) return search('');
+    loadingMore = true;
+    moreError = false;
+    moreLabel();
+    send('musicMore', serial);
+  }
+  more.onclick = () => loadMore(true);
   function updateCount() {
     $('#music-count').hidden = !!playback.failed || (!!results.profile && filter.getAttribute('aria-pressed') !== 'true');
+    if (source === 'likes') {
+      const count = results.tracks.length;
+      $('#music-count').textContent = filter.getAttribute('aria-pressed') === 'true'
+        ? `${matches.size} ${bilingual('из', 'of')} ${count}`
+        : (results.more ? bilingual('Загружено: ', 'Loaded: ') : bilingual('Треков: ', 'Tracks: ')) + count;
+      return;
+    }
     if (isLibrary() && filter.getAttribute('aria-pressed') !== 'true') {
       $('#music-count').textContent = bilingual(`Страница ${page + 1}`, `Page ${page + 1}`);
       return;
@@ -556,7 +654,7 @@ function connectServices(send, timecode) {
     const first = page * results.perPage + 1;
     const last = first + results.tracks.length - 1;
     $('#music-count').textContent = filter.getAttribute('aria-pressed') === 'true'
-      ? bilingual(`На странице: ${matches.length} из ${results.tracks.length}`, `On this page: ${matches.length} of ${results.tracks.length}`)
+      ? bilingual(`На странице: ${matches.size} из ${results.tracks.length}`, `On this page: ${matches.size} of ${results.tracks.length}`)
       : `${first}–${last} ${bilingual('из', 'of')} ${results.total}`;
   }
 
@@ -564,6 +662,7 @@ function connectServices(send, timecode) {
   let scroller = list, rowOffset = 0;
   function rememberPosition() {
     copy.hidden = true;
+    loadMore();
     if (scroller.scrollHeight <= scroller.clientHeight) return;
     rowOffset = scroller.scrollTop - (scroller === list ? 0 : list.offsetTop);
   }
@@ -576,6 +675,7 @@ function connectServices(send, timecode) {
     if (!catalog.offsetHeight || state !== 'ready') return;
     if ((getComputedStyle(pageScroll).overflowY === 'auto') !== (scroller === pageScroll))
       restorePosition(Math.max(0, rowOffset));
+    loadMore();
   }).observe(catalog);
   function visit(section, id, title, card) {
     history.push({query, page, source, entity, detailTitle, top: rowOffset, only: filter.getAttribute('aria-pressed') === 'true'});
@@ -592,6 +692,8 @@ function connectServices(send, timecode) {
     query = text.trim();
     source = section;
     page = number;
+    loadingMore = moreError = restartLikes = false;
+    items.classList.toggle('favorites', source === 'likes');
     matches = results = undefined;
     rows.clear();
     items.replaceChildren();
@@ -632,7 +734,7 @@ function connectServices(send, timecode) {
   $('#artist-tracks').onclick = () => visit('artistTracks', entity, results.profile.header.name);
   heart.onclick = () => {
     const filtered = filter.getAttribute('aria-pressed') === 'true';
-    const index = results.tracks.findIndex(track => !filtered || matches?.includes(track.id));
+    const index = results.tracks.findIndex(track => !filtered || matches?.has(track.id));
     if (index < 0) return;
     siteOpen = true;
     send('musicPlay', {serial, index, filtered, favorites: true});
@@ -641,8 +743,9 @@ function connectServices(send, timecode) {
   next.onclick = () => search(query, page + 1, source, undefined, entity);
   function applyFilter(only) {
     filter.setAttribute('aria-pressed', only);
-    for (const { row, track } of rows.values()) row.hidden = only && !matches.includes(track.id);
+    for (const { row, track } of rows.values()) row.hidden = only && !matches.has(track.id);
     updateCount();
+    requestAnimationFrame(loadMore);
   }
   filter.onclick = () => {
     applyFilter(filter.getAttribute('aria-pressed') !== 'true');
@@ -788,6 +891,14 @@ function connectServices(send, timecode) {
       visual.receive(data);
       return;
     }
+    if (data.type === 'musicFavoriteIds') {
+      for (const id of data.ids) {
+        if (ratedTracks.has(id)) continue;
+        likedTracks.add(id);
+        showLike(id);
+      }
+      return;
+    }
     if (data.type === 'musicAccount') {
       if (signedIn !== data.signedIn) visual.invalidate();
       signedIn = data.signedIn;
@@ -796,6 +907,7 @@ function connectServices(send, timecode) {
         albumLiked = undefined;
         showAlbumLike();
         likedTracks.clear();
+        ratedTracks.clear();
         for (const id of rows.keys()) showLike(id);
       }
       showDock();
@@ -896,7 +1008,7 @@ function connectServices(send, timecode) {
       siteOpen = !data.failed;
       $('#music-host').textContent = data.host;
       $('#music-continue').hidden = data.host === 'music.yandex.ru' || data.host === 'music.yandex.com';
-      frame.firstElementChild.hidden = data.failed;
+      frame.firstElementChild.hidden = true;
       frame.lastElementChild.hidden = !data.failed;
       return;
     }
@@ -938,12 +1050,27 @@ function connectServices(send, timecode) {
       items.children[data.index].querySelector('img').src = data.image;
     } else if (data.type === 'musicProfileCover') {
       covers[data.index].src = data.image;
-    } else if (data.type === 'musicPage') {
+    } else if (data.type === 'musicPage' || data.type === 'musicMore') {
+      const append = data.type === 'musicMore', added = new Map();
+      if (append) loadingMore = false;
+      if (append && data.failed) {
+        moreError = true;
+        restartLikes = data.restart;
+        moreLabel();
+        return;
+      }
+      const offset = append ? results.tracks.length : 0;
       if (data.showOriginalMatches !== undefined) badges.setAttribute('aria-checked', data.showOriginalMatches);
-      results = data.page;
+      if (append) {
+        results.tracks.push(...data.tracks);
+        matches = data.matches && new Set(data.matches);
+        selectedVersions = new Set(data.selected);
+      } else results = data.page;
+      if (results) results.more = data.more;
       state = data.status ?? (!results ? 'failed' : results.tracks.length || results.profile ? 'ready' : 'empty');
       if (results?.profile) renderProfile(results.profile, data.canLikeAlbum);
-      results?.tracks.forEach((track, i) => {
+      (append ? data.tracks : results?.tracks)?.forEach((track, local) => {
+        const i = offset + local;
         const row = $('#music-row').content.firstElementChild.cloneNode(true);
         row.querySelector('strong').append(link(track.title, 'album', track.albumId));
         credits(row.querySelector('.music-text span'), track.artists || [{name:track.artist}]);
@@ -959,8 +1086,10 @@ function connectServices(send, timecode) {
         row.querySelector('.music-external').style.visibility = track.standalone ? 'hidden' : '';
         const like = row.querySelector('.track-like');
         like.hidden = track.standalone;
-        if (source === 'likes' || track.liked === true) likedTracks.add(track.id);
-        else if (track.liked === false && source !== 'queue') likedTracks.delete(track.id);
+        if (source !== 'queue' && !ratedTracks.has(track.id)) {
+          if (track.liked === true) likedTracks.add(track.id);
+          else if (track.liked === false) likedTracks.delete(track.id);
+        }
         like.onclick = () => likeTrack(track.id, i);
         const badge = row.querySelector('.music-badge');
         badge.onclick = () => {
@@ -974,22 +1103,35 @@ function connectServices(send, timecode) {
         };
         row.querySelector('.music-external').oncontextmenu = event => copyMenu(event, i);
         rows.set(track.id, { row, track });
+        if (append) {
+          added.set(track.id, { row, track });
+          row.hidden = filter.getAttribute('aria-pressed') === 'true' && !matches?.has(track.id);
+          row.querySelector('.music-external').setAttribute('aria-label', bilingual('Открыть в браузере', 'Open in browser'));
+          showLike(track.id);
+        }
         items.append(row);
       });
+      if (append) {
+        moreLabel();
+        filterLabel();
+        showPlayback(added);
+        requestAnimationFrame(loadMore);
+        return;
+      }
       labels();
       showPlayback();
       watchList();
       restorePosition(restore?.top);
     } else if (data.type === 'musicMatches') {
-      matches = data.matches;
+      matches = data.matches && new Set(data.matches);
       selectedVersions = new Set(data.selected);
       showMatches();
-      if (restore?.only && matches?.length) {
+      if (restore?.only && matches?.size) {
         applyFilter(true);
         restorePosition(restore.top);
         restore = undefined;
       }
-      if (filter.getAttribute('aria-pressed') === 'true') applyFilter(!!matches?.length);
+      if (filter.getAttribute('aria-pressed') === 'true') applyFilter(!!matches?.size);
       labels();
     } else if (data.type === 'musicCover') {
       for (const id of data.ids) {

@@ -121,6 +121,7 @@ internal sealed partial class MainForm
         if (!hidden)
             maximized = WindowState == FormWindowState.Maximized;
         if (!pageReady || IsDisposed || Disposing) return;
+        if (wasMinimized != minimized) LayoutMusicSite();
         SendWindowState();
         if (wasMinimized) SendState();
     }

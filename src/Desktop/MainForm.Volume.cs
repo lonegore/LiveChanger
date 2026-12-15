@@ -9,8 +9,9 @@ internal sealed partial class MainForm
     private int volumeRequest;
     private DateTime lastVolumeLookup;
     private long lastVolumeWrite;
-    private bool settingVolume, inspectingVolume;
-    private int? pendingVolume;
+    private bool settingVolume;
+    private int? pendingVolume, beforeMute;
+    private Task? volumeInspection;
 
     private void SyncVolumeSource()
     {
@@ -18,22 +19,42 @@ internal sealed partial class MainForm
         if (source?.Id == volumeSource?.Id && source?.Started == volumeSource?.Started)
             return;
         volumeSource = source;
+        volumeInspection = null;
         volumeControl = null;
         volumePercent = null;
         pendingVolume = null;
+        beforeMute = null;
         lastVolumeLookup = default;
         lastVolumeWrite = 0;
         volumeRequest++;
         volumePhase = "idle";
     }
 
-    private async Task InspectVolumeAsync()
+    private Task InspectVolumeAsync() => volumeInspection is { IsCompleted: false }
+        ? volumeInspection : volumeInspection = ReadVolumeAsync();
+
+    private async Task TogglePlayerMuteAsync()
     {
         SyncVolumeSource();
-        if (volumeSource is not { } source || inspectingVolume || settingVolume ||
+        var source = volumeSource;
+        if (source == null) return;
+        await InspectVolumeAsync();
+        if (IsDisposed || MusicSelected || source != volumeSource || volumePercent is not { } current) return;
+        if (current > 0)
+        {
+            beforeMute = current;
+            await SetPlayerVolumeAsync(0);
+        }
+        else if (beforeMute is > 0)
+            await SetPlayerVolumeAsync(beforeMute.Value);
+    }
+
+    private async Task ReadVolumeAsync()
+    {
+        SyncVolumeSource();
+        if (volumeSource is not { } source || settingVolume ||
             DateTime.UtcNow - lastVolumeLookup < TimeSpan.FromMilliseconds(500))
             return;
-        inspectingVolume = true;
         lastVolumeLookup = DateTime.UtcNow;
         int request = ++volumeRequest;
         // Keep the last result visible when rechecking the same player.
@@ -57,7 +78,6 @@ internal sealed partial class MainForm
             if (request == volumeRequest && volumeControl == null)
                 volumePhase = "timeout";
         }
-        finally { inspectingVolume = false; }
     }
 
     private async Task SetPlayerVolumeAsync(int percent)

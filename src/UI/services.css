@@ -1,18 +1,21 @@
 .services {
   --slide: 18px;
+  --picker-width: calc(576px + var(--room) * 0.24);
+  --picker-height: calc(2.8 * .94em + 8px);
+  bottom: calc(var(--gutter) + var(--audio-space));
   display: grid;
-  grid-template: max-content minmax(0, 1fr) auto / minmax(0, 1fr);
+  grid-template: max-content minmax(0, 1fr) / minmax(0, 1fr);
   justify-items: center;
   font-size: calc(14px + var(--room) * 0.005);
   container-type: size;
 }
 .services .effect-island {
-  --track-width: calc(576px + var(--room) * 0.24);
+  --track-width: var(--picker-width);
   grid-template-rows: 2.8em;
   margin-bottom: 12px;
   align-self: start;
 }
-.services[data-collapsed] #service-picker {
+.services #service-picker[inert] {
   margin-bottom: calc(-2.8em - 2 * var(--inset));
   translate: 0 -12px;
   opacity: 0;
@@ -20,6 +23,7 @@
 }
 #service-fold {
   position: absolute;
+  grid-row: 2;
   top: 0;
   left: 50%;
   translate: -50% 0;
@@ -31,6 +35,15 @@
   place-items: center;
   color: var(--muted);
   border-radius: 0 0 12px 12px;
+}
+/* Keep the native window's target fixed while the toolbar moves. */
+.view.services:has(.music-tools:not([inert])) {
+  transform: none;
+  transition: none;
+  z-index: 4;
+}
+.services:not(.active) .music-site {
+  visibility: hidden;
 }
 #service-fold .icon {
   width: 1.15em;
@@ -56,6 +69,7 @@
 }
 .service-surface {
   position: relative;
+  margin-bottom: 6px;
   width: 100%;
   border-radius: 18px;
   background: color-mix(in srgb, var(--tone) 8%, #101013c9);
@@ -118,38 +132,271 @@
 .music-catalog[data-detail] :is(.wave-card, .music-links) {
   display: none;
 }
-.services > [inert] {
+.service-surface[inert] {
   visibility: hidden;
+}
+.catalog-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .28em .8em;
+  color: var(--muted);
+  font-size: .88em;
+  margin: 0 .25em .8em;
+}
+.catalog-note strong {
+  color: var(--accent);
 }
 .music-site {
   position: absolute;
-  inset: 0;
+  grid-row: 1 / -1;
+  inset: calc(var(--picker-height) + 12px) 0 0;
   width: 100%;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 10px;
+  padding: 5px;
+  border-radius: 18px;
+  isolation: isolate;
+  background: color-mix(in srgb, var(--tone) 32%, #16141c);
+  box-shadow: inset 0 0 0 1px #ffffff26, 0 2px 5px #0005, 0 10px 24px -8px #0009;
+}
+.music-site > canvas, .music-site::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.music-site > canvas {
+  z-index: -1;
+  object-fit: cover;
+  mix-blend-mode: soft-light;
+}
+.music-site::before {
+  content: '';
+  background: linear-gradient(120deg, #ffffff1a, transparent 38%, #0003);
+}
+.services[data-split] .music-site {
+  top: 0;
+}
+/* The native site window paints above the UI. Keep popups inside the bar. */
+.speed-panel[data-site] #speed-tip {
+  bottom: auto;
+  top: 100%;
+  transform-origin: top;
+  z-index: 1;
+}
+.speed-panel[data-site] #speed-tip svg {
+  transform: scaleY(-1);
+}
+.speed-panel[data-site] #speed-tip b {
+  inset: 18% 0 0;
+}
+.speed-panel[data-site] #preset-editor {
+  bottom: 50%;
+  translate: 0 50%;
+  width: min(558px, 100%);
+  grid-template-columns: auto minmax(54px, 1fr) auto auto auto auto;
+  gap: 7px;
+  padding: 12px;
+}
+.speed-panel[data-site] #preset-label {
+  grid-column: auto;
+}
+.speed-panel[data-site] #preset-close {
+  position: static;
+  order: 1;
 }
 .music-tools {
+  --half: min(50cqw, (var(--picker-width) + 8px) / 2);
+  --anchor: var(--half);
+  --lift: calc((var(--header-height) + 100%) / -2);
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--picker-height);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 2;
+}
+.music-tools .tab-strip {
+  position: absolute;
+  top: 0;
+  height: 100%;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 4px;
+  box-shadow: none;
+  background: transparent;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.services.active .music-tools:not([inert]) .tab-strip {
+  pointer-events: auto;
+}
+.music-tools .tab-strip::before {
+  content: none;
+}
+.music-tools .tab-strip > .glass-layer,
+.music-tools .tab-strip::after {
+  opacity: 0;
+}
+.catalog-wing { left: calc(50% - var(--anchor)); }
+.site-wing { right: calc(50% - var(--anchor)); }
+/* At the breakpoint the slot centre is 24.5px outside the strip. Anchor
+   extra width directly to the header so dragging never chases a transition. */
+.services[data-split] .music-tools {
+  --travel: 24.5px;
+  --slot: calc(25cqw + var(--gutter) / 2 + 51px + var(--room) * .055);
+  --anchor: calc(var(--slot) - var(--travel));
+}
+.services[data-split] .music-tools .tab-strip {
+  transform: translateY(var(--lift));
+  box-shadow: 0 2px 4px -1px #0005, 0 8px 18px -5px #0006;
+}
+.services[data-split] .catalog-wing {
+  translate: calc(-50% - var(--travel)) 0;
+}
+.services[data-split] .site-wing {
+  translate: calc(50% + var(--travel)) 0;
+}
+.services[data-split] .music-tools .glass-layer,
+.services[data-split] .music-tools .tab-strip::after {
+  opacity: 1;
+}
+.services[data-split] #music-host {
+  opacity: 0;
+  visibility: hidden;
+}
+.services[data-split] #music-continue span,
+.services:not([data-split]) #music-continue svg {
+  display: none;
+}
+#service-picker .nav-window[inert], .music-tools[inert] {
+  opacity: 0;
+  translate: 0 -7px;
+}
+.music-tools[inert] {
+  translate: 0 7px;
+}
+#service-picker:has(.nav-window[inert]) .nav-edge {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .services.active:not([data-switching]):has(.music-tools:not([inert]))
+    :is(#service-picker, .music-tools) {
+    animation: site-tools-in .26s var(--ease) var(--fade-delay, 0s) backwards;
+  }
+  @keyframes site-tools-in {
+    from { opacity: 0; transform: translateY(-6px); }
+  }
+  .services.active .music-site:not([hidden]) {
+    animation: site-frame-in 85ms ease-out;
+  }
+  @keyframes site-frame-in {
+    from { opacity: 0; }
+  }
+  .services[data-switching] :is(.music-tools, #service-picker .nav-window),
+  .speed-panel.active .audio > :is(.music-dock, .speed-meter, .meters) {
+    transition: opacity .2s ease-out .12s, translate .25s var(--ease) .1s, visibility 0s;
+  }
+  .services[data-switching] :is(.music-tools, #service-picker .nav-window)[inert],
+  .speed-panel.active .audio > :is(.music-dock, .speed-meter, .meters)[inert] {
+    transition: opacity .12s ease-in, translate .15s ease-in, visibility .12s;
+  }
+  .services.active .music-tools:not([inert]) .tab-strip {
+    transition: transform .19s var(--ease), translate .19s var(--ease) .07s;
+  }
+  .services.active[data-split] .music-tools:not([inert]) .tab-strip {
+    transition: translate .19s var(--ease), transform .19s var(--ease) .07s;
+  }
+  .music-tools .glass-layer, .music-tools .tab-strip::after, #music-host {
+    transition: opacity .16s, visibility .16s;
+  }
+  .services:has(.music-tools:not([inert])) #service-picker {
+    translate: none;
+    transition: opacity .16s, visibility .16s;
+  }
+  .services.active[data-split] .music-site {
+    /* Let the buttons clear the page, then resize the native WebView once. */
+    transition: top 0s .16s;
+  }
+  .services.active:not([data-split]) #music-host {
+    transition-delay: .06s;
+  }
 }
 #music-host {
-  margin: auto;
-  color: var(--muted);
+  max-width: calc(2 * var(--half) - 30em);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
 }
-.music-tools .action {
-  display: grid;
-  place-items: center;
-  height: 32px;
-  padding-block: 0;
+.music-tools button {
+  font-size: calc(13px + var(--room) * .006);
+  flex: none;
+  height: 100%;
+  min-width: 3em;
+  padding-inline: 1em;
+  background: #ffffff0b;
+}
+.music-tools .icon {
+  width: 1.16em;
+  height: 1.16em;
+}
+.site-wing:has(#music-continue:not([hidden])) #music-glow {
+  display: none;
+}
+#music-glow .icon {
+  width: 1.35em;
+  height: 1.35em;
+  stroke-linecap: round;
+  transition: rotate .32s var(--ease), scale .24s var(--ease), color .24s;
+}
+#music-glow[aria-pressed=true] {
+  background: color-mix(in srgb, var(--tone) 24%, #ffffff12);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--bright);
+}
+#music-glow[aria-pressed=true] .icon {
+  filter: drop-shadow(0 0 4px var(--tone));
+}
+@media (prefers-reduced-motion: no-preference) {
+  #music-glow:hover .icon { rotate: 45deg; scale: 1.12; }
+  #music-glow:active .icon { scale: .88; }
+}
+.music-tools button:hover, #music-return {
+  background: #ffffff19;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px #ffffff15;
+}
+#music-return:hover {
+  background: #ffffff2b;
 }
 #music-frame {
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   color: var(--muted);
-  background: var(--surface);
-  border-radius: 12px;
+  background-color: #323138;
+  border-radius: 13px;
+}
+/* Extend the solid colour under both sides of the native clip. Otherwise
+   the textured outer rim meets opaque corner pixels at a hard GDI edge. */
+#music-frame::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 16px;
+  background-color: inherit;
+  z-index: -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #music-frame {
+    transition: background-color var(--flow);
+  }
 }
 .music-heading, .music-caption, #music-search, #music-search label, .music-pages, .music-pager,
 .music-catalog .action, .wave-heading {
@@ -508,7 +755,6 @@
 #music-filter {
   font-size: 0.96em;
   margin-left: auto;
-  transition: background-color .32s, color .28s, box-shadow .38s, scale .32s var(--ease);
 }
 #music-filter:disabled {
   color: var(--muted);
@@ -517,8 +763,6 @@
 }
 #music-filter:enabled:is(:hover, :focus-visible) {
   background: var(--subtle);
-  scale: 1.035;
-  box-shadow: 0 0 13px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 #music-filter[aria-pressed='true']:enabled,
 #music-filter[aria-pressed='true']:enabled:is(:hover, :focus-visible) {
@@ -589,10 +833,10 @@
 }
 /* If less than one complete row fits, scroll the whole catalog as a
    single document. The toolbar and track spacing stay at their full size. */
-@container (height < 26em) {
+@container (height < 29em) {
   .music-catalog:not([data-detail]) { --scroll-page: auto; }
 }
-@container (height < 17em) {
+@container (height < 20em) {
   .music-catalog[data-detail] { --scroll-page: auto; }
 }
 @container style(--scroll-page: auto) {
@@ -689,6 +933,11 @@
   padding-inline: .54em .6em;
 }
 .music-row:not(.music-card) { position: relative; overflow: clip; }
+#music-rows.favorites .music-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 4.18em;
+}
+#music-more { display: block; margin: .6em auto; }
 .row-glint {
   pointer-events: none;
   position: absolute;
@@ -875,18 +1124,37 @@
 .music-row .music-badge {
   padding: 0.36em;
   text-align: center;
-  transition: color .28s, background-color .32s, box-shadow .38s, scale .32s var(--ease);
 }
 .music-row .music-badge:is(:hover, :focus-visible) {
-  scale: 1.09;
   background-color: color-mix(in srgb, var(--accent) 25%, transparent);
-  box-shadow: 0 0 13px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .music-row .music-badge[aria-pressed=true] {
   box-shadow: inset 0 0 0 1px var(--accent), 0 0 10px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.music-row .music-badge[data-pulse] {
-  scale: .92;
+/* Only the backplate grows. Scaling the text layer re-rasterizes its baseline
+   as the compositor hands it back to layout at the end of a hover. */
+#services .service-surface button:not(.effect-banner, [role=switch], .music-link, .wheel-arc *) {
+  isolation: isolate;
+  scale: none;
+  transition: background-color .32s, color .28s, box-shadow .38s;
+  &:not(#copy-track) { position: relative; }
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--accent) 11%, transparent);
+    box-shadow: 0 0 13px color-mix(in srgb, var(--accent) 15%, transparent);
+    opacity: 0;
+    transition: opacity .38s, scale .32s var(--ease);
+  }
+  &:enabled:is(:hover, :focus-visible)::before {
+    opacity: 1;
+    scale: 1.035 1.065;
+  }
+  &:enabled:is(:active, [data-pulse])::before { scale: .95; }
 }
 .music-row .music-badge[data-playing] {
   background: var(--accent);
@@ -921,12 +1189,22 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.speed-panel .audio > [inert] {
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 7px;
+}
+.speed-panel .music-dock[inert] {
+  translate: 0 -7px;
+}
 .desktop .music-dock {
-  width: 100%;
-  margin-top: 16px;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) min(42%, 640px) minmax(0, 1fr);
   gap: clamp(6px, 1.5cqw, 30px);
-  padding-block: 0;
+  padding-inline: calc(16px + var(--room) * .008);
   font-size: calc(14px + var(--room) * .006);
 }
 .music-dock .transport {

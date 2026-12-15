@@ -20,6 +20,11 @@ The milestones follow the planned development order. Version numbers are tentati
 - [x] Change speed and apply effects during direct playback without accumulating delay.
 - [x] Integrate F_ckCensor and let listeners switch versions of individual songs.
 
+## 1.2.1 · Synced lyrics
+
+- [x] Show synced Yandex Music lyrics beside the player in both artwork layouts.
+- [x] Add speed controls and optional My Vibe colors to the embedded website.
+
 ## Next · Local files
 
 - [ ] Play MP3, FLAC, WAV and OGG files directly without audio capture. Support dragging files into the window.

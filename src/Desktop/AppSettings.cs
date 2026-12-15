@@ -4,7 +4,7 @@ namespace LiveChanger;
 
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
     int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false,
-    bool ServicesCollapsed = false);
+    bool ServicesCollapsed = false, bool SiteGlow = true);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {

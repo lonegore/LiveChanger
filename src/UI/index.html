@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="effects.css" />
     <link rel="stylesheet" href="atmospheres.css" />
     <link rel="stylesheet" href="services.css" />
+    <link rel="stylesheet" href="lyrics.css" />
   </head>
   <body>
     <svg
@@ -95,6 +96,7 @@
     </svg>
     <main class="board">
       <div class="app">
+        <div class="site-light" aria-hidden="true"></div>
         <header>
           <div class="wordmark"><img class="brand-icon" src="LiveChanger.svg" alt="" draggable="false" />LiveChanger</div>
           <nav class="tab-strip" aria-label="Разделы" data-en-label="Sections">
@@ -155,35 +157,34 @@
                   data-en-label="Choose a player"
                 ></div>
               </div>
-              <div class="volume-hover">
-                <div class="volume-control" id="volume-control">
-                  <output id="volume-value" for="volume">0%</output>
-                  <div class="painted-slider">
-                    <input
-                      id="volume"
-                      type="range"
-                      min="0"
-                      max="100"
-                      value="0"
-                      aria-label="Громкость в плеере"
-                      data-en-label="Player volume"
-                    />
-                  </div>
-                  <svg class="icon" aria-hidden="true"><use href="#speaker" /></svg>
-                  <div id="volume-help">
-                    <p id="volume-message"></p>
-                    <button class="action" id="open-player" data-en="Open player window">
-                      Открыть окно плеера
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
             <div class="track">
               <h1><span></span></h1>
               <p></p>
             </div>
             <div class="transport">
+              <div class="volume-dock">
+                <button type="button" class="round volume-toggle" aria-label="Громкость"
+                  aria-expanded="false" aria-controls="volume-popup">
+                  <svg class="icon"><use href="#speaker" /></svg>
+                </button>
+                <div class="volume-popup" id="volume-popup" inert>
+                  <div class="volume-control" id="volume-control">
+                    <output id="volume-value" for="volume">0%</output>
+                    <div class="painted-slider">
+                      <input id="volume" type="range" min="0" max="100" value="0"
+                        aria-label="Громкость в плеере" data-en-label="Player volume"/>
+                    </div>
+                    <svg class="icon" aria-hidden="true"><use href="#speaker" /></svg>
+                    <div id="volume-help">
+                      <p id="volume-message"></p>
+                      <button class="action" id="open-player" data-en="Open player window">
+                        Открыть окно плеера
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <button class="round" id="dislike-button" aria-label="Не нравится" data-en-label="Dislike" hidden disabled>
                 <svg class="icon" viewBox="0 0 24 24"><use href="#heart"/><path d="m3 2 18 20" /></svg>
               </button>
@@ -222,19 +223,12 @@
               <button class="round" id="like-button" aria-label="Мне нравится" data-en-label="Like" hidden disabled>
                 <svg class="icon"><use href="#heart"/></svg>
               </button>
-              <div class="volume-dock">
-                <button
-                  type="button"
-                  class="round volume-toggle"
-                  aria-label="Громкость"
-                  data-en-label="Volume"
-                  aria-expanded="false"
-                  aria-controls="volume-popup"
-                >
-                  <svg class="icon"><use href="#speaker" /></svg>
-                </button>
-                <div class="volume-popup" id="volume-popup" inert></div>
-              </div>
+              <button class="round" id="lyrics-button" aria-label="Текст песни" data-en-label="Lyrics"
+                aria-controls="lyrics" aria-pressed="false" hidden>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M4 5h16M4 10h10M4 15h15M4 20h8"/>
+                </svg>
+              </button>
             </div>
             <div class="progress">
               <span id="elapsed">0:00</span>
@@ -253,6 +247,12 @@
               <span id="duration">0:00</span>
             </div>
           </div>
+          <aside id="lyrics" inert>
+            <p role="status"></p>
+            <div class="lyric-lines"></div>
+          </aside>
+        </section>
+        <section class="speed-panel active">
           <div class="audio">
             <span class="glass-layer" aria-hidden="true"></span>
             <div class="speed-meter">
@@ -573,7 +573,7 @@
           <button id="resume-effects" hidden data-en="Effects bypassed · Enable">Эффекты отключены · Включить</button>
         </section>
         <section class="view services" id="services" aria-hidden="true" role="tabpanel">
-          <div class="tab-strip effect-island" id="service-picker" role="group" aria-label="Выбор сервиса" data-en-label="Choose a service">
+          <div class="tab-strip effect-island" id="service-picker" role="group" aria-label="Музыкальные сервисы" data-en-label="Music services">
             <span class="glass-layer" aria-hidden="true"></span>
             <div class="nav-window">
               <div class="nav-track">
@@ -599,13 +599,44 @@
               <svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
             </button>
           </div>
-          <div class="service-surface">
+          <div class="music-tools" inert>
+            <div class="tab-strip catalog-wing">
+              <span class="glass-layer" aria-hidden="true"></span>
+              <button id="music-return" data-en="Catalog · Beta">Каталог · Бета</button>
+            </div>
+            <span id="music-host"></span>
+            <div class="tab-strip site-wing">
+              <span class="glass-layer" aria-hidden="true"></span>
+              <button id="music-glow" aria-pressed="true" aria-label="Цвет «Моей волны»" data-en-label="My Vibe colors">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>
+                  <path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>
+                </svg>
+              </button>
+              <button id="music-continue" aria-label="К музыке" data-en-label="To music" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#music" /></svg>
+                <span data-en="To music">К музыке</span>
+              </button>
+              <button id="music-reload" aria-label="Обновить страницу" data-en-label="Reload page">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8 8 0 1 0-2 6" /></svg>
+              </button>
+              <button id="music-close" aria-label="Закрыть сайт и остановить музыку" data-en-label="Close site and stop music">
+                <svg class="icon"><use href="#close" /></svg>
+              </button>
+            </div>
+          </div>
           <button id="service-fold" aria-controls="service-picker" aria-expanded="true" data-hint="">
             <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>
           </button>
+          <div class="service-surface">
           <div class="service-panel active" id="yandex-panel">
           <div class="music-catalog">
           <div class="catalog-scroll">
+            <div>
+            <div class="catalog-note">
+              <strong data-en="Experimental catalog">Экспериментальный каталог</strong>
+              <span data-en="For the full experience, we recommend the Yandex Music site.">Для доступа ко всем функциям рекомендуем сайт Яндекс Музыки.</span>
+            </div>
             <form id="music-search" role="search">
               <button type="button" class="action" id="music-chart" aria-label="Назад" data-en-label="Back" hidden>
                 <svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
@@ -623,6 +654,7 @@
                   <span>Войти</span>
               </button>
             </form>
+            </div>
             <div class="wave-card effect-banner">
               <span class="glass-layer" aria-hidden="true"></span>
               <div class="wave-heading">
@@ -707,6 +739,7 @@
                   </h3>
                 </div>
                 <div id="music-rows"></div><div id="music-related"></div>
+                <button id="music-more" class="action" hidden></button>
               </div>
               <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
             </div>
@@ -780,8 +813,7 @@
             <svg class="icon"><use href="#music" /></svg><h1>Apple Music</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
           </div>
           </div>
-          <div class="audio music-dock">
-            <span class="glass-layer" aria-hidden="true"></span>
+          <div class="music-dock" inert>
             <div class="transport dock-info">
               <div class="dock-song">
                 <img src="cover-empty.svg" alt="" draggable="false"/>
@@ -834,17 +866,6 @@
             <span id="dock-note" role="status"></span>
           </div>
           <div class="music-site" hidden>
-            <div class="music-tools">
-              <button class="action" id="music-return" data-en="Back">Назад</button>
-              <span id="music-host"></span>
-              <button class="action" id="music-continue" data-en="To music" hidden>К музыке</button>
-              <button class="action" id="music-reload" aria-label="Обновить страницу" data-en-label="Reload page">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8 8 0 1 0-2 6" /></svg>
-              </button>
-              <button class="action" id="music-close" aria-label="Закрыть сайт и остановить музыку" data-en-label="Close site and stop music">
-                <svg class="icon"><use href="#close" /></svg>
-              </button>
-            </div>
             <div id="music-frame" role="status">
               <span data-en="Opening Yandex Music…">Открываем Яндекс Музыку…</span>
               <span data-en="Could not open the page. Try reloading." hidden>Не удалось открыть страницу. Попробуйте обновить.</span>
@@ -1085,6 +1106,7 @@
     <script src="marble.js"></script>
     <script src="wave.js"></script>
     <script src="services.js"></script>
+    <script src="lyrics.js"></script>
     <script src="desktop.js"></script>
   </body>
 </html>

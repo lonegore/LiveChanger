@@ -9,6 +9,12 @@ internal sealed partial class MainForm
 {
     private WebView2? musicSite;
     private Rectangle musicBounds;
+    private int musicRadius, clippedRadius;
+    private int musicRim = 0x323138;
+    private long trimMusicAt;
+    private long nextGlowCheck;
+    private bool readingGlow;
+    private int[]? siteGlow;
     private Uri musicDestination = YandexMusic.Home;
     private bool musicReady;
     private ulong musicNavigation;
@@ -22,7 +28,8 @@ internal sealed partial class MainForm
     private bool DirectSelected => byProcess && MusicSelected && !settings.CaptureMusic;
     private bool directMusic, readingMusicClock;
     private int musicRevision;
-    private (double Position, double Duration, double Rate, long At)? musicClock;
+    private sealed record MusicSample(double[]? Clock, string? Title);
+    private (double Position, double Duration, double Rate, long At, long? TrackKey, bool Identified)? musicClock;
 
     private sealed class MusicRequest(long id, bool play, bool fromSearch)
     {
@@ -226,8 +233,19 @@ internal sealed partial class MainForm
 
     private void PollMusicTrack()
     {
-        if (wavePending) return;
         long now = Environment.TickCount64;
+        if (!minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
+            settings.Appearance?.SiteGlow != false && musicReady && musicSite?.CoreWebView2 is { } page)
+        {
+            nextGlowCheck = now + 650;
+            _ = ReadSiteGlowAsync(page, musicNavigation);
+        }
+        if (trimMusicAt != 0 && now >= trimMusicAt)
+        {
+            trimMusicAt = 0;
+            if (musicSite is { Visible: false } hidden) SetMemoryTarget(hidden, true);
+        }
+        if (wavePending) return;
         // The first list opens a collection reader. Let it finish starting up
         // before restoring the player, with a bound for slow collections.
         if (restoreMusicBy != 0 && watchingMusic &&
@@ -420,17 +438,37 @@ internal sealed partial class MainForm
                 musicBassPeak = musicReverbPeak = 0;
                 configure = $"window.liveChangerEffects?.({JsonSerializer.Serialize(sentEffects, WebJson)});";
             }
-            string json = await core.ExecuteScriptAsync($"{configure}window.liveChangerRate?.({value})");
+            var observed = track;
+            string json = await core.ExecuteScriptAsync(
+                $"{configure}({{clock:window.liveChangerRate?.({value}),title:navigator.mediaSession?.metadata?.title}})");
             if (revision != musicRevision || !directMusic) return;
-            if (json == "null" && requirePlayer)
+            var sample = json.Length <= 4096 ? JsonSerializer.Deserialize<MusicSample>(json, WebJson) : null;
+            if (sample?.Clock == null && requirePlayer)
             {
                 Stop(new("Включите трек в Яндекс Музыке или выберите «Захват с эффектами» в настройках звука.",
                     "Play a track in Yandex Music or choose “Capture with effects” in Audio settings."));
                 return;
             }
-            if (json.Length <= 128 && JsonSerializer.Deserialize<double[]>(json) is [var position, var duration, var rate] &&
+            if (observed == track && sample?.Clock is [var position, var duration, var rate] &&
                 duration is > 0 and <= 86400 && position >= 0 && position <= duration && rate is >= 0 and <= 1.25)
-                musicClock = (position, duration, rate, Environment.TickCount64);
+            {
+                bool identified = !string.IsNullOrWhiteSpace(sample.Title);
+                bool matches = !identified || string.Equals(sample.Title?.Trim(), observed?.Title.Trim(), StringComparison.OrdinalIgnoreCase);
+                long now = Environment.TickCount64;
+                var previous = musicClock;
+                musicClock = (position, duration, rate, now, matches ? observed?.Key : null, identified);
+                // Don't wait for the next Windows timeline update on a new song,
+                // pause, seek or speed change. It may still describe the old song.
+                if (matches && observed != null && !readingTitle && !metadataPending &&
+                    (previous is not { } last || last.TrackKey != observed.Key || last.Rate != rate ||
+                     last.Duration != duration || now - last.At >= 800 ||
+                     Math.Abs(position - last.Position - (now - last.At) * last.Rate / 1000) > .08))
+                {
+                    ObserveMedia();
+                    PaintMedia();
+                    SendState();
+                }
+            }
             if (!percent.HasValue && sentEffects is { Bypassed: false })
             {
                 string levels = await core.ExecuteScriptAsync("window.liveChangerLevels?.()");
@@ -498,42 +536,111 @@ internal sealed partial class MainForm
         SendState();
     }
 
+    private async Task ReadSiteGlowAsync(CoreWebView2 core, ulong navigation)
+    {
+        readingGlow = true;
+        try
+        {
+            string json = await core.ExecuteScriptAsync("window.liveChangerGlow?.()");
+            if (musicSite?.CoreWebView2 != core || musicNavigation != navigation || !musicReady ||
+                minimized || musicBounds.IsEmpty || settings.Appearance?.SiteGlow == false || json.Length > 16) return;
+            int[]? rgb = JsonSerializer.Deserialize<int[]>(json);
+            if (rgb == null && siteGlow == null) return;
+            if (rgb != null)
+            {
+                if (rgb.Length != 3 || rgb.Any(c => c is < 0 or > 255)) return;
+                // Don't restart the theme transition on tiny variations in the glow.
+                if (siteGlow != null && Math.Abs(siteGlow[0] - rgb[0]) < 10 &&
+                    Math.Abs(siteGlow[1] - rgb[1]) < 10 && Math.Abs(siteGlow[2] - rgb[2]) < 10) return;
+            }
+            siteGlow = rgb;
+            Send(new { type = "musicGlow", rgb });
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException) { }
+        finally { readingGlow = false; }
+    }
+
+    private async Task UpdateMusicRimAsync()
+    {
+        if (musicSite?.CoreWebView2 is not { } core) return;
+        try { await core.ExecuteScriptAsync($"window.liveChangerRim?.('#{musicRim:x6}')"); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+    }
+
     private void SetMusicBounds(JsonElement value)
     {
+        if (musicBounds.IsEmpty) nextGlowCheck = 0;
         musicBounds = value.ValueKind == JsonValueKind.Object ? value.Deserialize<Rectangle>(WebJson) : Rectangle.Empty;
-        if (!musicBounds.IsEmpty) restoreMusicUntil = 0;
+        if (!musicBounds.IsEmpty)
+        {
+            musicRadius = value.TryGetProperty("radius", out var r) && r.TryGetInt32(out int pixels) &&
+                pixels is >= 6 and <= 104 ? pixels : LogicalToDeviceUnits(13);
+            restoreMusicUntil = 0;
+        }
         LayoutMusicSite();
     }
 
     private void LayoutMusicSite()
     {
         if (musicSite is not { } site) return;
-        var bounds = Rectangle.Intersect(ClientRectangle, musicBounds);
+        var bounds = minimized ? Rectangle.Empty : Rectangle.Intersect(ClientRectangle, musicBounds);
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
             // WebView2 suspends rendering in a hidden view. Give the track
             // modal a desktop viewport outside the client area until it starts.
             bool preparing = musicRequest != null || wavePending || controllingMusic || readingWheel ||
-                restoreMusicUntil != 0;
+                (lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
             if (preparing)
             {
+                site.Region = null;
                 int width = LogicalToDeviceUnits(1100);
                 site.Bounds = new(-width - 1, 0, width, LogicalToDeviceUnits(760));
             }
             if (site.Visible != preparing)
             {
                 site.Visible = preparing;
-                SetMemoryTarget(site, minimized || !preparing);
+                // Rapid tab switches should not evict and reload the site renderer.
+                if (!preparing && !minimized) trimMusicAt = Environment.TickCount64 + 2500;
+                else SetMemoryTarget(site, minimized);
             }
             return;
         }
-        site.Bounds = bounds;
-        site.Visible = musicReady;
-        SetMemoryTarget(site, minimized);
+        if (site.Region == null || site.Size != bounds.Size || clippedRadius != musicRadius)
+        {
+            // Mirror the same pixel rows at every corner. GDI+ rounds arcs
+            // differently at the bottom/right, exposing the native rectangle.
+            // Cut halfway through the solid 3px overlap outside the site's AA.
+            int radius = Math.Min(musicRadius, Math.Min(bounds.Width, bounds.Height) / 2);
+            double outer = radius * (14.5 / 13);
+            var region = new Region(new Rectangle(Point.Empty, bounds.Size));
+            for (int y = 0; y < radius; y++)
+            {
+                double dy = radius - y - .5;
+                int cut = (int)Math.Round(radius - Math.Sqrt(outer * outer - dy * dy));
+                if (cut <= 0) break;
+                region.Exclude(new Rectangle(0, y, cut, 1));
+                region.Exclude(new Rectangle(bounds.Width - cut, y, cut, 1));
+                region.Exclude(new Rectangle(0, bounds.Height - 1 - y, cut, 1));
+                region.Exclude(new Rectangle(bounds.Width - cut, bounds.Height - 1 - y, cut, 1));
+            }
+            site.Region = region;
+            clippedRadius = musicRadius;
+        }
+        if (site.Bounds != bounds) site.Bounds = bounds;
+        if (site.Visible != musicReady)
+        {
+            site.Visible = musicReady;
+            if (trimMusicAt == 0) SetMemoryTarget(site, minimized);
+        }
+        trimMusicAt = 0;
     }
 
     private void CloseMusicSite()
     {
+        lyricsRequest?.Cancel();
+        lastLyrics = default;
+        siteGlow = null;
+        trimMusicAt = 0;
         restoreMusicBy = restoreMusicUntil = 0;
         ClearRecording();
         wheelRequest?.Cancel();
@@ -711,6 +818,8 @@ internal sealed partial class MainForm
                     return;
                 }
                 musicReady = true;
+                nextGlowCheck = 0;
+                _ = UpdateMusicRimAsync();
                 if (directMusic) _ = SyncMusicAsync(speed);
                 LayoutMusicSite();
                 Send(new { type = "musicSite", host = new Uri(core.Source).IdnHost, failed = false });
