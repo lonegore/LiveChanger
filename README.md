@@ -2,18 +2,13 @@
 
 <h1><img src="src/UI/LiveChanger.svg" width="32" height="32" align="absmiddle" alt=""> LiveChanger</h1>
 
-**Your music. Your speed. Your sound.**
+<h2>Your music. Your speed. Your sound.</h2>
 
-LiveChanger is a free, open-source Windows app that lets you change the speed and sound of your music as you listen.
+LiveChanger is a free Windows app for changing music speed and adding effects in real time.
 
-Try **Slowed + Reverb** or **Sped Up** in your usual music app or through a built-in streaming service. No need to download or edit audio files.
+Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-in streaming service.
 
-[![Latest release](https://img.shields.io/github/v/release/lonegore/LiveChanger?label=release&color=f5b4d2)](https://github.com/lonegore/LiveChanger/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/lonegore/LiveChanger/total?color=f5b4d2)](https://github.com/lonegore/LiveChanger/releases)
-![Windows 10 and 11 x64](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-f5b4d2)
-[![MIT license](https://img.shields.io/badge/license-MIT-f5b4d2)](LICENSE)
-
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-f5b4d2?style=for-the-badge)](https://github.com/lonegore/LiveChanger/releases/latest)
+[![Download LiveChanger for Windows 10 and 11 x64](docs/icons/download-en.svg)](https://github.com/lonegore/LiveChanger/releases/latest)
 
 [Русский](README.ru.md) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
 
@@ -82,6 +77,12 @@ Try **0.85×** with a touch of **Reverb** for a Slowed + Reverb mix. Or blend tw
 </details>
 
 ## Download for Windows
+
+[![Latest release](https://img.shields.io/github/v/release/lonegore/LiveChanger?label=release&labelColor=21262d&color=343b45)](https://github.com/lonegore/LiveChanger/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/lonegore/LiveChanger/total?labelColor=21262d&color=343b45)](https://github.com/lonegore/LiveChanger/releases)
+[![MIT license](https://img.shields.io/badge/license-MIT-343b45?labelColor=21262d)](LICENSE)
+
+LiveChanger is free and open source. Both editions have the same features.
 
 Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger/releases/latest). Extract the `LiveChanger` folder to your desktop or another writable location, then run `LiveChanger.exe` inside that folder.
 
