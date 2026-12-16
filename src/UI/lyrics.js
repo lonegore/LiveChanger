@@ -18,6 +18,7 @@ function timedLyrics(source) {
 
 function connectLyrics(send) {
   const button = $('#lyrics-button'), pane = $('#lyrics'), stack = $('.lyric-lines');
+  const options = $('#lyrics-options'), layoutSwitch = $('#lyrics-auto-layout');
   const message = pane.querySelector('p');
   const labels = {
     preview: ['Для текста песни открой полную версию в Яндекс Музыке.', 'Play the full track in Yandex Music to see lyrics.'],
@@ -26,6 +27,8 @@ function connectLyrics(send) {
     waiting: ['Выбери трек в Яндекс Музыке', 'Choose a track in Yandex Music'],
   };
   let preferred = appearance.lyricsEnabled === true;
+  let autoLayout = appearance.lyricsAutoLayout !== false;
+  layoutSwitch.setAttribute('aria-checked', autoLayout);
   let enabled = false, media, id = 0, pending = false, lines = [], index = -2, status = '', mirroring = false;
   let retry, retried = false, unavailable = false, layoutTimer, settleAt = 0;
   let scrollPosition, resumeTimer, selectedRow;
@@ -123,13 +126,13 @@ function connectLyrics(send) {
   }
   function label() {
     const text = status ? bilingual(...labels[status]) : '';
-    const hint = status === 'reading' ? text : '';
+    const hint = status === 'reading' || !autoLayout ? text : '';
+    message.toggleAttribute('data-loading', status === 'reading');
     if (message.textContent !== hint) message.textContent = hint;
-    if (text) button.dataset.lyricStatus = text;
+    if (text) button.dataset.lyricStatus = status === 'missing' ? `${text}.` : text;
     else delete button.dataset.lyricStatus;
   }
-  // The button remembers the listener's choice. Only actual lyrics need a
-  // column. Keep an existing column during the handoff between two songs.
+  // In auto layout keep an existing column during the handoff between songs.
   function showColumn(show, immediate = false) {
     clearTimeout(layoutTimer);
     if (player.hasAttribute('data-lyrics') === show) return;
@@ -168,7 +171,8 @@ function connectLyrics(send) {
       stack.replaceChildren();
       pending = !!id;
       status = pending ? 'reading' : 'waiting';
-      if (!pending) showColumn(false);
+      if (!autoLayout) showColumn(true, true);
+      else if (!pending) showColumn(false);
       if (pending) send('syncLyrics', id);
     }
     label();
@@ -196,22 +200,48 @@ function connectLyrics(send) {
     applyPreference();
     saveAppearance();
   };
+  button.oncontextmenu = event => {
+    event.preventDefault();
+    hideHint();
+    const rect = button.getBoundingClientRect();
+    options.showPopover();
+    const left = rect.left + (rect.width - options.offsetWidth) / 2;
+    options.style.left = `${Math.max(10, Math.min(left, innerWidth - options.offsetWidth - 10))}px`;
+    options.style.top = `${rect.top > options.offsetHeight + 18
+      ? rect.top - options.offsetHeight - 8 : rect.bottom + 8}px`;
+    layoutSwitch.focus({ preventScroll: true });
+  };
+  layoutSwitch.onclick = () => {
+    autoLayout = !autoLayout;
+    layoutSwitch.setAttribute('aria-checked', autoLayout);
+    if (enabled) {
+      label();
+      showColumn(!autoLayout || lines.length > 0, true);
+    }
+    saveAppearance();
+  };
+  window.addEventListener('resize', () => options.hidePopover());
   let visible = player.classList.contains('active');
   new MutationObserver(() => {
     const active = player.classList.contains('active');
     if (active === visible) return;
     visible = active;
-    if (!active) resume(false);
+    if (!active) {
+      options.hidePopover();
+      resume(false);
+    }
     if (pending) send('lyricsVisible', active);
     sync();
   }).observe(player, { attributes: true, attributeFilter: ['class'] });
   return {
     follow,
     get preferred() { return preferred; },
+    get autoLayout() { return autoLayout; },
     update(value) {
       media = value;
       pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
       button.hidden = !media.embedded;
+      if (button.hidden && options.matches(':popover-open')) options.hidePopover();
       applyPreference();
     },
     receive(data) {
@@ -240,7 +270,7 @@ function connectLyrics(send) {
           send('syncLyrics', id);
         }, 2500);
       }
-      showColumn(lines.length > 0);
+      showColumn(!autoLayout || lines.length > 0);
       label();
       stack.replaceChildren(...lines.map((line, row) => {
         const node = document.createElement('p');

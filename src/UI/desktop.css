@@ -54,18 +54,7 @@ html.desktop,
 .desktop [hidden] {
   display: none !important;
 }
-.desktop header::before {
-  content: '';
-  position: absolute;
-  inset: 7px 7px 0;
-}
-.desktop .app[data-maximized] header::before {
-  inset: 0;
-}
-.desktop .app:has(.player.active.compact):not(:has(.art[data-moving], #app-error:not([hidden]))) header::before {
-  bottom: -24px;
-}
-.desktop .app[data-native-drag] header::before {
+.desktop .app[data-native-drag] header {
   -webkit-app-region: drag;
   app-region: drag;
 }
@@ -74,7 +63,9 @@ html.desktop,
   justify-self: end;
   position: relative;
 }
-.desktop .app[data-native-drag] :is(nav, .chrome) {
+/* The clipped tab track can be wider than the window. Only its visible
+   viewport and the visible scroll arrows belong to the controls. */
+.desktop .app[data-native-drag] header :is(.nav-window, .nav-edge[data-show], .chrome button) {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -112,7 +103,7 @@ html.desktop,
   pointer-events: none;
   transition: opacity var(--flow);
 }
-.desktop .app:has(#player.active) .app-glow {
+.desktop .app:has(#player.active, .speed-panel[data-site]):not([data-site-glow]) .app-glow {
   transition: opacity var(--flow), --tone var(--flow);
 }
 .desktop .app:has(.compact) .app-glow {
@@ -195,7 +186,7 @@ html.desktop,
   opacity: 0.22;
 }
 .desktop .app[data-theme='custom'] {
-  --accent: color-mix(in srgb, var(--tone) 60%, white);
+  --accent-weight: 60%;
 }
 .desktop .accent-chip {
   display: flex;
@@ -348,9 +339,10 @@ html.desktop,
   inset: 0;
   z-index: -3;
   pointer-events: none;
-  background: radial-gradient(ellipse at 68% 42%, var(--tone), transparent 88%);
+  background-color: var(--tone);
+  mask-image: radial-gradient(ellipse at 68% 42%, black, transparent 88%);
   opacity: 0;
-  transition: opacity var(--flow);
+  transition: opacity var(--flow), background-color var(--flow);
 }
 .desktop .app[data-site-glow] .site-light {
   opacity: .34;

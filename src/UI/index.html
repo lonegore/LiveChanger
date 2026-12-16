@@ -225,7 +225,7 @@
                 <svg class="icon"><use href="#heart"/></svg>
               </button>
               <button class="round" id="lyrics-button" aria-label="Текст песни" data-en-label="Lyrics"
-                aria-controls="lyrics" aria-pressed="false" hidden>
+                aria-controls="lyrics lyrics-options" aria-pressed="false" hidden>
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                   <path d="M4 5h16M4 10h10M4 15h15M4 20h8"/>
                 </svg>
@@ -247,6 +247,12 @@
               </div>
               <span id="duration">0:00</span>
             </div>
+          </div>
+          <div id="lyrics-options" popover>
+            <button id="lyrics-auto-layout" role="switch" aria-checked="true" aria-describedby="lyrics-layout-help">
+              <span data-en="Auto layout">Автосмещение</span>
+            </button>
+            <small id="lyrics-layout-help" data-en="Hide the panel when lyrics are unavailable.">Скрывать панель, если у песни нет текста.</small>
           </div>
           <aside id="lyrics" inert>
             <p role="status"></p>

@@ -53,7 +53,9 @@ The integration depends on the Yandex web player. Full playback and personal rec
 
 ## Synced lyrics
 
-In **Player**, click **Lyrics** to the right of the heart. LiveChanger remembers your choice. When synced lyrics are available, they appear beside the artwork and stay open in **Services**. Otherwise, the player stays centered.
+In **Player**, click **Lyrics** to the right of the heart. When synced lyrics are available, they appear beside the artwork and stay open in **Services**.
+
+By default, the player stays centered when a song has no synced lyrics. To keep the panel open and the artwork in place, right-click **Lyrics** and turn off **Auto layout**. LiveChanger remembers both settings.
 
 ![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics-en.png)
 

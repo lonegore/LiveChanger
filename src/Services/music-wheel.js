@@ -32,9 +32,16 @@
 
   // The Wave draws its own colours, independently of the album and the
   // page's CSS track colour. Sample only its animation, never the page.
-  let sample;
+  let sample, lastGlow = null, resumeSampling = 0;
+  // Reading pixels can wait for the GPU. Keep the last colour while a
+  // nested list is scrolling; the next normal poll will refresh it.
+  window.addEventListener('scroll', () => {
+    resumeSampling = performance.now() + 180;
+  }, { capture: true, passive: true });
   window.liveChangerGlow = () => {
+    if (performance.now() < resumeSampling) return lastGlow;
     const canvas = document.querySelector('main [class*=VibePage_vibeAnimation] canvas');
+    lastGlow = null;
     if (!canvas?.width || !canvas.height || !canvas.checkVisibility({ opacityProperty: true })) return null;
     const bounds = canvas.getBoundingClientRect();
     if (bounds.bottom <= 0 || bounds.top >= innerHeight || bounds.right <= 0 || bounds.left >= innerWidth) return null;
@@ -56,7 +63,8 @@
       rgb[1] += g * w;
       rgb[2] += b * w;
     }
-    return weight ? rgb.map(value => Math.round(value / weight)) : null;
+    if (weight) lastGlow = rgb.map(value => Math.round(value / weight));
+    return lastGlow;
   };
 
   // On a client-side return to Home the desktop wheel sometimes starts with

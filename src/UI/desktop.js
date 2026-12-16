@@ -213,7 +213,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     edge.style.inset = inset;
     edge.style.cursor = `${cursor}-resize`;
     if (cursor !== 'ns') edge.style.width = '7px';
-    if (cursor !== 'ew') edge.style.height = '7px';
+    if (cursor !== 'ew') edge.style.height = i === 2 ? '3px' : '7px';
     edge.onpointerdown = (event) => {
       if (event.button !== 0 || maximized) return;
       event.preventDefault();
@@ -740,12 +740,13 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   glow.setAttribute('aria-hidden', 'true');
   app.prepend(glow);
   const playerTints = [glow, $('header'), $('.stage'), $('.audio')];
+  const siteTints = [$('.site-light'), $('header'), $('.music-tools'), $('#service-picker'), $('.music-site'), $('.audio')];
   const motion = $('#background-motion');
   const theme = $('#theme'),
     accent = $('#accent-color');
   const neutral = [146, 146, 152];
   const glowButton = $('#music-glow');
-  let coverTint = neutral, siteTint, appliedTint;
+  let coverTint = neutral, siteTint, appliedTint, waveActive = false;
   let followGlow = appearance.siteGlow !== false;
   glowButton.setAttribute('aria-pressed', followGlow);
   glowButton.onclick = () => {
@@ -770,6 +771,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       motion: motion.value === 'on',
       expanded: !player.classList.contains('compact'),
       lyricsEnabled: lyrics.preferred,
+      lyricsAutoLayout: lyrics.autoLayout,
       speedPresets: presets.map((button) => Number(button.value)),
       detailedReverb: $('#reverb-detailed').getAttribute('aria-pressed') === 'true',
       detailedBass: $('#bass-detailed').getAttribute('aria-pressed') === 'true',
@@ -781,7 +783,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   startupTab.onchange = saveAppearance;
   function applyTheme() {
     const custom = theme.value === 'custom';
-    const wave = followGlow && speedPanel.hasAttribute('data-site') && siteTint;
+    const onSite = speedPanel.hasAttribute('data-site');
+    const wave = followGlow && onSite && siteTint;
     const tint = wave || (custom
       ? accent.value
           .slice(1)
@@ -794,19 +797,25 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     app.toggleAttribute('data-site-glow', !!wave);
     $('#accent-row').hidden = !custom;
     text($('#accent-hex'), accent.value.toUpperCase());
-    if (speedPanel.hasAttribute('data-site')) {
+    if (onSite) {
       // Give both compositors the same opaque backing for the corner pixels.
       const [r, g, b] = tint.map((channel, i) => Math.round(channel * .24 + [15, 14, 19][i]));
       $('#music-frame').style.backgroundColor = `rgb(${r} ${g} ${b})`;
       send('musicRim', (r << 16) | (g << 8) | b);
     }
     const color = `rgb(${tint.join(' ')})`;
-    if (appliedTint === color) return;
+    if (appliedTint === color && waveActive === !!wave) return;
     appliedTint = color;
-    app.style.setProperty('--tone', color);
-    const onPlayer = player.classList.contains('active');
-    for (const region of onPlayer ? playerTints : [app]) {
-      for (const animation of region.getAnimations({ subtree: onPlayer })) {
+    // Keep recurring Vibe changes out of the player, lyrics and catalog.
+    // Even a single inherited change can start transitions on hidden rows.
+    if (wave || waveActive) {
+      for (const region of siteTints) region.style.setProperty('--tone', wave ? color : '');
+    }
+    waveActive = !!wave;
+    if (!wave) app.style.setProperty('--tone', color);
+    const surfaces = onSite ? [glow, ...siteTints] : player.classList.contains('active') ? playerTints : [app];
+    for (const region of surfaces) {
+      for (const animation of region.getAnimations({ subtree: region !== app })) {
         if (animation.transitionProperty && animation.currentTime === 0 &&
             ['--tone', 'color', 'background-color', 'stroke', 'fill'].includes(animation.transitionProperty)) {
           syncTransition(animation);
@@ -830,7 +839,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const layers = glow.getAnimations({ subtree: true })
       .filter((a) => a.animationName === 'drift' || a.animationName === 'light-pool');
     backgroundFrame = layers.length ? (tick) => {
-      if (app.dataset.theme === 'cover' && !app.hasAttribute('data-art')) return;
+      if (app.hasAttribute('data-site-glow') || (app.dataset.theme === 'cover' && !app.hasAttribute('data-art'))) return;
       for (const layer of layers) layer.currentTime = tick;
     } : null;
     wakeFrame();
@@ -1131,9 +1140,15 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     saveAppearance();
     showVolume();
   });
-  $('header').addEventListener('pointerdown', (event) => {
-    if (event.button === 0 && !app.hasAttribute('data-native-drag') && !event.target.closest('nav, .chrome'))
-      send('drag');
+  // WebView2 normally takes the native caption hit. Handle any remaining
+  // gaps here, including the floating service strips during a layout change.
+  const header = $('header');
+  app.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary || event.target.closest('button, input, select, a, .sizing-edge')) return;
+    if (!header.contains(event.target) &&
+        !(event.target.closest('.music-tools') && event.clientY < header.getBoundingClientRect().bottom)) return;
+    event.preventDefault();
+    send('drag');
   });
   send('ready');
   if (startupTab.value !== 'player') {

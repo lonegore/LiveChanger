@@ -521,11 +521,11 @@ function hideHint() {
 function hintText(node) {
   if (node === volumeToggle) return '';
   if (node.id === 'lyrics-button') {
-    if (node.dataset.lyricStatus)
-      return `${node.dataset.lyricStatus}\n${bilingual('Нажмите, чтобы выключить текст.', 'Click to turn lyrics off.')}`;
-    return node.getAttribute('aria-pressed') === 'true'
+    const action = node.getAttribute('aria-pressed') === 'true'
       ? bilingual('Скрыть текст песни', 'Hide lyrics')
       : bilingual('Показать текст песни', 'Show lyrics');
+    return [node.dataset.lyricStatus, action, bilingual('ПКМ — автосмещение', 'Right-click for auto layout')]
+      .filter(Boolean).join('\n');
   }
   if (node.id === 'music-glow') return node.getAttribute('aria-pressed') === 'true'
     ? bilingual('Отключить цвет «Моей волны»', 'Turn off My Vibe colors')

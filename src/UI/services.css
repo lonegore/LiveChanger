@@ -157,6 +157,7 @@
   border-radius: 18px;
   isolation: isolate;
   background: color-mix(in srgb, var(--tone) 32%, #16141c);
+  transition: background-color var(--flow);
   box-shadow: inset 0 0 0 1px #ffffff26, 0 2px 5px #0005, 0 10px 24px -8px #0009;
 }
 .music-site > canvas, .music-site::before {
@@ -227,6 +228,8 @@
   gap: 4px;
   box-shadow: none;
   background: transparent;
+}
+.services.active .music-tools:not([inert]) button {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -320,7 +323,7 @@
   }
   .services.active[data-split] .music-site {
     /* Let the buttons clear the page, then resize the native WebView once. */
-    transition: top 0s .16s;
+    transition: top 0s .16s, background-color var(--flow);
   }
   .services.active:not([data-split]) #music-host {
     transition-delay: .06s;

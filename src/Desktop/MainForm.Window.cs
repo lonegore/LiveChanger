@@ -10,6 +10,7 @@ internal sealed partial class MainForm
     private const string LocalOrigin = "https://livechanger.local";
     private const string Page = LocalOrigin + "/index.html";
     private const int Grip = 7;
+    private const int TopGrip = 3;
     private const int ThickFrame = 0x00040000;
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly WebView2 web = new() { DefaultBackgroundColor = Color.FromArgb(16, 16, 17), AllowExternalDrop = false };
@@ -200,7 +201,8 @@ internal sealed partial class MainForm
             var point = PointToClient(new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16))));
             int grip = LogicalToDeviceUnits(Grip);
             int horizontal = point.X < grip ? left : point.X >= ClientSize.Width - grip ? right : 0;
-            int vertical = point.Y < grip ? top : point.Y >= ClientSize.Height - grip ? bottom : 0;
+            int topGrip = horizontal == 0 ? LogicalToDeviceUnits(TopGrip) : grip;
+            int vertical = point.Y < topGrip ? top : point.Y >= ClientSize.Height - grip ? bottom : 0;
             if (horizontal != 0 || vertical != 0)
             {
                 m.Result = horizontal != 0 && vertical != 0
@@ -481,10 +483,11 @@ internal sealed partial class MainForm
                     timer.Start();
                     await RefreshSessionsAsync();
                 }
-                else if (command == "drag" && !nativeDrag)
+                else if (command == "drag" && !sizing && GetAsyncKeyState(SystemInformation.MouseButtonsSwapped ? 2 : 1) < 0)
                 {
+                    var cursor = Cursor.Position;
                     ReleaseCapture();
-                    SendMessage(Handle, 0xA1, 2, 0); // WM_NCLBUTTONDOWN, HTCAPTION
+                    SendMessage(Handle, 0xA1, 2, (cursor.Y << 16) | (cursor.X & 0xffff)); // WM_NCLBUTTONDOWN, HTCAPTION
                 }
                 else if (command == "resize" && WindowState == FormWindowState.Normal &&
                     value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int edge) && edge is >= 1 and <= 8)

@@ -2,6 +2,47 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
+#lyrics-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 14px 16px;
+  width: 238px;
+  color: var(--bright);
+  background: var(--popup-surface);
+  border: var(--popup-border);
+  border-radius: 16px;
+  box-shadow: var(--popup-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #lyrics-options {
+    transition: opacity .18s ease, transform .18s var(--ease),
+      display .18s allow-discrete, overlay .18s allow-discrete;
+  }
+  #lyrics-options:not(:popover-open) {
+    opacity: 0;
+    transform: translateY(3px) scale(.98);
+    pointer-events: none;
+  }
+  @starting-style {
+    #lyrics-options:popover-open {
+      opacity: 0;
+      transform: translateY(3px) scale(.98);
+    }
+  }
+}
+#lyrics-auto-layout {
+  width: 100%;
+  justify-content: start;
+  font-size: 14px;
+}
+#lyrics-layout-help {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
 #player {
   /* The two cover layouts share a column, including the space for controls.
      Changing the cover must not reflow an entire song. */
@@ -69,7 +110,10 @@
 }
 #lyrics > p:not(:empty) {
   opacity: 1;
-  transition: opacity .16s .85s;
+  transition: opacity .16s;
+}
+#lyrics > p[data-loading] {
+  transition-delay: .85s;
 }
 .lyric-lines {
   position: absolute;

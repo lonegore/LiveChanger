@@ -44,8 +44,17 @@ body {
   --audio-space: calc(var(--audio-height) + 10px);
   --tone: #929298;
   --ink: #f6f6f7;
+  --flow: 1.25s cubic-bezier(0.42, 0, 0.2, 1);
+  overflow: hidden;
+  color: var(--ink);
+  background: #101011;
+  position: relative;
+  isolation: isolate;
+}
+/* Resolve the palette locally when My Vibe supplies its own tone. */
+.app, .app[data-site-glow] :is(header, .audio, .music-tools, #service-picker) {
   --muted: color-mix(in srgb, var(--tone) 24%, #bdbdc0);
-  --accent: color-mix(in srgb, var(--tone) 38%, #fff);
+  --accent: color-mix(in srgb, var(--tone) var(--accent-weight, 38%), #fff);
   --bright: color-mix(in srgb, var(--tone) 19%, #fff);
   --accent-ink: color-mix(in srgb, var(--tone) 15%, #0b0b0d);
   --subtle: color-mix(in srgb, var(--tone) 26%, transparent);
@@ -60,28 +69,22 @@ body {
   --choice-highlight: color-mix(in srgb, var(--tone) 23%, transparent);
   --choice-focus: var(--accent);
   --choice-icon: var(--muted);
-  --flow: 1.25s cubic-bezier(0.42, 0, 0.2, 1);
-  overflow: hidden;
-  color: var(--ink);
-  background: #101011;
-  position: relative;
-  isolation: isolate;
 }
-/* During a song change fade the painted colours, not the inherited palette.
-   Otherwise every lyric and every hidden catalog row is restyled per frame. */
-.app:not(:has(#player.active)) {
+/* The Wave can change colour before the previous transition has finished.
+   Fade painted colours here and in the player, never the entire hidden DOM. */
+.app:not(:has(#player.active, .speed-panel[data-site])) {
   transition: --tone var(--flow);
 }
-.app:has(#player.active) :is(.track p, .progress, .speed-meter .icon, #rate, .queue-meters, #start-tip) {
+.app:has(#player.active, .speed-panel[data-site]) :is(.track p, .progress, .speed-meter .icon, #rate, .queue-meters, #start-tip) {
   transition: color var(--flow);
 }
-.app:has(#player.active) :is(nav.tab-strip, .audio, .glass-layer:has(.flat-stone)) {
+.app:has(#player.active, .speed-panel[data-site]) :is(nav.tab-strip, .audio, .glass-layer:has(.flat-stone)) {
   transition: background-color var(--flow);
 }
-.app:has(#player.active) :is(.stage, .audio) :is(.slider-track, .slider-fill) {
+.app:has(#player.active, .speed-panel[data-site]) :is(.stage, .audio) :is(.slider-track, .slider-fill) {
   transition: stroke var(--flow);
 }
-.app:has(#player.active) :is(.stage, .audio) .slider-thumb {
+.app:has(#player.active, .speed-panel[data-site]) :is(.stage, .audio) .slider-thumb {
   transition: transform .18s var(--ease), fill var(--flow);
 }
 .app::before {
