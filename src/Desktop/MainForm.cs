@@ -61,6 +61,8 @@ internal sealed partial class MainForm : Form
         };
         settings = settings with
         {
+            // Older versions saved an empty ID for the optional website output.
+            OutputId = settings.OutputId == "" ? null : settings.OutputId,
             SoundPresets = (settings.SoundPresets ?? []).Where(p => p?.IsValid() == true).Take(48).ToArray(),
             MusicLikes = (settings.MusicLikes ?? []).Where(id => id > 0).Distinct().Take(20000).ToArray()
         };
@@ -135,9 +137,7 @@ internal sealed partial class MainForm : Form
             processes = AudioDevices.GetAudioProcesses();
             cable = endpoints.FirstOrDefault(e => e.Id == settings.CableId);
             // A disconnected device remains the preferred one until the user picks another.
-            output = endpoints.FirstOrDefault(e => e.Id == settings.OutputId);
-            if (output == null && settings.OutputId != "")
-                output = AudioDevices.GetDefaultOutput();
+            output = endpoints.FirstOrDefault(e => e.Id == settings.OutputId) ?? AudioDevices.GetDefaultOutput();
             process = processes.FirstOrDefault(p => p.Id == oldProcess?.Id && p.Started == oldProcess.Started);
         }
         catch (Exception ex)
@@ -153,7 +153,7 @@ internal sealed partial class MainForm : Form
     {
         if (audio == null && !directMusic) return pendingStart;
         if (!byProcess) return new("system");
-        if (directMusic || process?.Id == musicBrowserId) return new(MusicKey);
+        if (directMusic || audio?.WebInput != null) return new(MusicKey);
         if (process == null || (string.IsNullOrEmpty(process.Executable) && string.IsNullOrEmpty(process.AppUserModelId)))
             return null;
         return new("app", process.Executable, process.AppUserModelId);
@@ -165,7 +165,6 @@ internal sealed partial class MainForm : Form
         switch (saved.Kind)
         {
             case MusicKey when byProcess && MusicSelected && musicReady && musicDetected:
-                if (!DirectSelected && process?.Id != musicBrowserId) return;
                 break;
             case "system" when !byProcess && settings.EntireComputer:
                 break;
@@ -215,7 +214,7 @@ internal sealed partial class MainForm : Form
     {
         get
         {
-            if (!byProcess || !Idle || DirectSelected || manualSource || process != null || selectedSession == null)
+            if (!byProcess || !Idle || MusicSelected || manualSource || process != null || selectedSession == null)
                 return null;
             var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
             return choice != null && !processes.Any(p => MatchesPlayer(p, choice)) ? choice : null;
@@ -318,50 +317,35 @@ internal sealed partial class MainForm : Form
     private bool Idle => audio == null && !directMusic && !starting;
     private bool SameEndpoint => !byProcess && cable != null && cable.Id == output?.Id;
     private bool CanStart => Idle && updatePhase != "downloading" &&
-        (DirectSelected ? musicReady : output != null && !SameEndpoint &&
+        (byProcess && MusicSelected ? musicReady && (DirectSelected || output != null) : output != null && !SameEndpoint &&
             (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null));
-
-    private async Task<AudioProcess?> FindMusicSourceAsync(int browser)
-    {
-        if (browser <= 0 || !AudioRun.CanTryProcessLoopback || output == null) return null;
-        if (process?.Id == browser) return process;
-        // IsDocumentPlayingAudioChanged can precede both the device list
-        // refresh and registration of the browser's first WASAPI session.
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            if (attempt != 0) await Task.Delay(100);
-            if (closeAfterStart || browser != musicBrowserId || !DirectSelected) return null;
-            var available = await Task.Run(AudioDevices.GetAudioProcesses);
-            if (browser != musicBrowserId || !DirectSelected) return null;
-            processes = available;
-            if (available.FirstOrDefault(p => p.Id == browser) is { } source)
-                return process = source;
-        }
-        return null;
-    }
 
     private async Task<AudioRun?> OpenOutputAsync(bool direct, int browser)
     {
         if (output is not { } target) return null;
-        var source = direct ? await FindMusicSourceAsync(browser) : byProcess ? process : null;
-        if (closeAfterStart || (direct && source == null)) return null;
-        bool embedded = browser > 0 && source?.Id == browser;
-        if (source != null && !embedded && !volumeGuardStarted)
+        var source = byProcess ? process : null;
+        if (byProcess && (MusicSelected || (browser > 0 && source?.Id == browser)))
+        {
+            var run = AudioRun.OpenWeb(target, speed / 100.0, limit, direct);
+            try
+            {
+                run.Queue.ConfigureEffects(effects);
+                await PrepareWebOutputAsync(browser, run.WebInput!);
+                return run;
+            }
+            catch
+            {
+                try { run.Dispose(); }
+                finally { ReleaseWebOutput(); }
+                throw;
+            }
+        }
+        if (source != null && !volumeGuardStarted)
         {
             VolumeRecovery.StartGuard();
             volumeGuardStarted = true;
         }
-        try
-        {
-            return await AudioRun.OpenAsync(source, byProcess ? null : cable, target,
-                direct ? 1 : speed / 100.0, limit, directOutput: direct,
-                prepareWebOutput: embedded ? () => PrepareWebOutputAsync(browser) : null);
-        }
-        catch
-        {
-            ReleaseWebOutput();
-            throw;
-        }
+        return await AudioRun.OpenAsync(source, byProcess ? null : cable, target, speed / 100.0, limit);
     }
 
     private async Task ToggleAsync()
@@ -394,8 +378,7 @@ internal sealed partial class MainForm : Form
             }
             catch (Exception ex) when (direct)
             {
-                // Older Windows builds or unavailable devices must not prevent
-                // playback. AudioRun restores the source before returning here.
+                // Older runtimes and unavailable devices can still play via the site.
                 System.Diagnostics.Debug.WriteLine(ex);
                 opened = null;
             }
@@ -408,7 +391,7 @@ internal sealed partial class MainForm : Form
             if (opened != null)
             {
                 audio = opened;
-                audio.Queue.ConfigureEffects(effects);
+                if (audio.WebInput == null) audio.Queue.ConfigureEffects(effects);
                 history.Clear();
                 ObserveMedia(0);
             }
@@ -623,9 +606,10 @@ internal sealed partial class MainForm : Form
                 BindMedia();
                 break;
             case "output" when Idle:
+                if (endpoints.FirstOrDefault(e => e.Id == text) is not { } selectedOutput) break;
                 error = null;
-                output = endpoints.FirstOrDefault(e => e.Id == text);
-                SaveSettings(settings with { OutputId = output?.Id ?? "" });
+                output = selectedOutput;
+                SaveSettings(settings with { OutputId = selectedOutput.Id });
                 break;
             case "cable" when Idle && !byProcess:
                 error = null;
@@ -766,7 +750,7 @@ internal sealed partial class MainForm : Form
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null || directMusic ? null : meter!.Value.Seconds + current.OutputSeconds;
-        var diagnostic = directMusic && current != null ? new Notice("Яндекс Музыка · Вывод через LiveChanger", "Yandex Music · Output via LiveChanger") :
+        var diagnostic = current?.WebInput != null ? new Notice("Яндекс Музыка · Вывод через LiveChanger", "Yandex Music · Output via LiveChanger") :
             bassPreview ? new("Яндекс Музыка · Прослушивание баса на 1×", "Yandex Music · Bass preview at 1×") :
             directMusic ? new("Вывод через сайт · Звук окна может быть недоступен", "Web output · Window audio may be unavailable") :
             DirectSelected ? new("Яндекс Музыка · Обработка выключена", "Yandex Music · Processing off") :
@@ -774,13 +758,13 @@ internal sealed partial class MainForm : Form
             current == null ? new("Захват выключен", "Capture stopped") :
             byProcess ? new("Захват приложения включён, оригинал приглушён", "App capture active, original audio attenuated") :
             new("Захват выхода виртуального кабеля", "Capturing the virtual cable output");
-        if (byProcess && !DirectSelected && !AudioRun.CanTryProcessLoopback)
+        if (byProcess && !MusicSelected && !AudioRun.CanTryProcessLoopback)
             diagnostic = new("Захват по процессу недоступен на этой сборке Windows.", "App capture is unavailable on this Windows build.");
         else if (SameEndpoint)
             diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
         bool waitingForAudio = PendingPlayer != null;
-        bool needsProcess = byProcess && !DirectSelected && (manualSource || (choice != null && !waitingForAudio &&
+        bool needsProcess = byProcess && !MusicSelected && (manualSource || (choice != null && !waitingForAudio &&
             (process == null || MatchProcess(choice) != process)));
         var display = heardDisplay;
         SyncCoverLookup(display);

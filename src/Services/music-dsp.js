@@ -351,6 +351,39 @@ class LiveEffects extends AudioWorkletProcessor {
 }
 registerProcessor('live-effects', LiveEffects);
 
+// WebAudioInput reads this ring from the WASAPI render callback. Transfer the
+// mapping once, not 375 audio packets per second through the browser UI.
+class LiveOutput extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.written = 0;
+    this.port.onmessage = ({ data }) => {
+      if (!data) { this.closed = true; return; }
+      this.cursor = new Uint32Array(data, 0, 1);
+      this.pcm = new Float32Array(data, 4);
+      this.port.postMessage('ready');
+    };
+  }
+  process(inputs, outputs) {
+    if (this.closed) return false;
+    if (!this.pcm) return true;
+    const left = inputs[0][0], right = inputs[0][1] || left;
+    const frames = outputs[0][0].length;
+    const pcm = this.pcm;
+    let offset = (this.written * 2) % pcm.length;
+    for (let i = 0; i < frames; i++) {
+      pcm[offset++] = left ? left[i] : 0;
+      pcm[offset++] = right ? right[i] : 0;
+      if (offset === pcm.length) offset = 0;
+    }
+    this.written = (this.written + frames) >>> 0;
+    Atomics.store(this.cursor, 0, this.written);
+    // The Web Audio output is deliberately silent.
+    return true;
+  }
+}
+registerProcessor('live-output', LiveOutput);
+
 // Compare the two recordings before effects at the listener's actual volume.
 // The site track remains audible during measurement. Never boost a quieter
 // master, and use one gain for both channels to preserve the stereo image.

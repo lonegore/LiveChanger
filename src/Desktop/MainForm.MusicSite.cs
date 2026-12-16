@@ -409,46 +409,6 @@ internal sealed partial class MainForm
     private double musicReverbPeak, musicBassPeak;
     private bool musicEffectsFailed;
     private EffectSettings? sentEffects;
-    private string? webOutputScript;
-
-    // Install the same send level for future documents before changing the
-    // current one. A reload must not start a new track at uncompensated gain.
-    private async Task PrepareWebOutputAsync(int browser)
-    {
-        const string unavailable = "Не удалось подготовить вывод звука Яндекс Музыки.";
-        if (musicBrowserId != browser || musicSite?.CoreWebView2 is not { } core)
-            throw new InvalidOperationException(unavailable);
-        var gain = JsonSerializer.Serialize(SourceVolume.Attenuation);
-        var script = await core.AddScriptToExecuteOnDocumentCreatedAsync(
-            $"if (window === top && ['https://music.yandex.ru','https://music.yandex.com'].includes(location.origin)) " +
-            $"{{ window.liveChangerInitialSend={gain}; window.liveChangerSend?.({gain}); }}");
-        if (musicSite?.CoreWebView2 != core) throw new InvalidOperationException(unavailable);
-        webOutputScript = script;
-        if (await core.ExecuteScriptAsync($"window.liveChangerSend?.({gain})") != "true")
-            throw new InvalidOperationException(unavailable);
-        // Let the gain ramp and any earlier render packets drain before
-        // enabling float loopback compensation, even at very low volume.
-        await Task.Delay(45);
-        if (await core.ExecuteScriptAsync("window.liveChangerSend?.()") != "true" || musicSite?.CoreWebView2 != core)
-            throw new InvalidOperationException(unavailable);
-    }
-
-    private void ReleaseWebOutput()
-    {
-        if (webOutputScript is not { } script) return;
-        webOutputScript = null;
-        if (musicSite?.CoreWebView2 is not { } core) return;
-        try
-        {
-            core.RemoveScriptToExecuteOnDocumentCreated(script);
-            _ = core.ExecuteScriptAsync("window.liveChangerSend?.(1)");
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
-        {
-            System.Diagnostics.Debug.WriteLine(ex);
-        }
-    }
-
     private static void InstallMusicProcessor(CoreWebView2 core)
     {
         const string path = "/.livechanger/audio.js";
@@ -573,8 +533,6 @@ internal sealed partial class MainForm
 
     private void MusicStarted()
     {
-        int browser = musicBrowserId;
-        if (browser > 0) _ = Task.Run(() => AudioDevices.NameMusicSession(browser));
         if (musicDetected) return;
         musicDetected = true;
         IncludeMusicPlayer();
@@ -768,7 +726,8 @@ internal sealed partial class MainForm
         musicRevision++;
         bassPreview = false;
         sentEffects = null;
-        if (directMusic) Stop();
+        if (directMusic || audio?.WebInput != null) Stop();
+        else ReleaseWebOutput();
         if (process?.Id == musicBrowserId)
         {
             if (byProcess && audio != null) Stop();
@@ -916,6 +875,8 @@ internal sealed partial class MainForm
                     MusicStarted();
             };
             ConfigureMusicView(core);
+            core.Settings.IsWebMessageEnabled = true;
+            core.WebMessageReceived += ReceiveWebOutput;
             InstallMusicProcessor(core);
             InstallOriginals(core);
             core.NewWindowRequested += (_, e) =>
@@ -933,6 +894,7 @@ internal sealed partial class MainForm
                 else
                 {
                     musicNavigation = e.NavigationId;
+                    webOutputSerial = 0;
                     musicRevision++;
                     musicClock = null;
                     sentEffects = null;
@@ -948,7 +910,7 @@ internal sealed partial class MainForm
                     return;
                 }
                 musicReady = true;
-                if (webOutputScript == null) _ = core.ExecuteScriptAsync("window.liveChangerSend?.(1)");
+                if (webInput == null) _ = core.ExecuteScriptAsync("window.liveChangerOutput?.(0)");
                 nextGlowCheck = 0;
                 _ = UpdateMusicRimAsync();
                 if (directMusic) _ = SyncMusicAsync(speed);

@@ -10,7 +10,7 @@ internal sealed class AudioRun : IDisposable
     private const int IoMilliseconds = 35;
     private readonly MMDevice output;
     private readonly MMDevice? cable;
-    private readonly WasapiRecorder capture;
+    private readonly WasapiRecorder? capture;
     private readonly WasapiPlayer player;
     private readonly WasapiPlayer? cableClock;
     private readonly Process? sourceProcess;
@@ -19,7 +19,7 @@ internal sealed class AudioRun : IDisposable
     private Exception? failure;
     private bool disposed;
 
-    private AudioRun(MMDevice output, MMDevice? cable, WasapiRecorder capture, WasapiPlayer player,
+    private AudioRun(MMDevice output, MMDevice? cable, WasapiRecorder? capture, WasapiPlayer player,
         WasapiPlayer? cableClock, Process? sourceProcess, SourceVolume? sourceVolume, VarispeedQueue queue)
     {
         this.output = output;
@@ -30,23 +30,50 @@ internal sealed class AudioRun : IDisposable
         this.sourceProcess = sourceProcess;
         this.sourceVolume = sourceVolume;
         Queue = queue;
-        capture.DataAvailable += Captured;
-        capture.RecordingStopped += (_, e) => RecordFailure(e.Exception);
+        if (capture != null)
+        {
+            capture.DataAvailable += Captured;
+            capture.RecordingStopped += (_, e) => RecordFailure(e.Exception);
+        }
         player.PlaybackStopped += (_, e) => RecordFailure(e.Exception);
         if (cableClock != null)
             cableClock.PlaybackStopped += (_, e) => RecordFailure(e.Exception);
     }
 
     public VarispeedQueue Queue { get; }
+    public WebAudioInput? WebInput { get; private init; }
     public double OutputSeconds => player.CurrentLatency.TotalSeconds;
     public Exception? Failure => Volatile.Read(ref failure);
     public bool SourceExited => sourceProcess?.HasExited == true;
     public bool IsPaused { get; private set; }
     public static bool CanTryProcessLoopback => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
+    public static AudioRun OpenWeb(Endpoint output, double speed, BufferLimitBehavior behavior, bool direct)
+    {
+        SincInterpolator.Prepare();
+        var queue = new VarispeedQueue(direct);
+        queue.Configure(direct ? 1 : speed, behavior);
+        var input = new WebAudioInput(queue);
+        using var enumerator = new MMDeviceEnumerator();
+        var device = enumerator.GetDevice(output.Id);
+        WasapiPlayer? player = null;
+        try
+        {
+            player = CreatePlayer(device, input);
+            var run = new AudioRun(device, null, null, player, null, null, null, queue) { WebInput = input };
+            player.Play();
+            return run;
+        }
+        catch
+        {
+            player?.Dispose();
+            device.Dispose();
+            throw;
+        }
+    }
+
     public static async Task<AudioRun> OpenAsync(AudioProcess? process, Endpoint? cable, Endpoint output,
-        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive, bool directOutput = false,
-        Func<Task>? prepareWebOutput = null)
+        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive)
     {
         if ((process == null) == (cable == null))
             throw new ArgumentException("Выберите либо приложение, либо выход виртуального кабеля.");
@@ -54,7 +81,7 @@ internal sealed class AudioRun : IDisposable
             throw new ArgumentException("Источник и выход должны быть разными устройствами.");
 
         SincInterpolator.Prepare();
-        var queue = new VarispeedQueue(directOutput);
+        var queue = new VarispeedQueue();
         queue.Configure(speed, behavior);
         using var enumerator = new MMDeviceEnumerator();
         MMDevice? outputDevice = null, cableDevice = null;
@@ -87,19 +114,10 @@ internal sealed class AudioRun : IDisposable
             {
                 if (sourceProcess.HasExited)
                     throw new InvalidOperationException("Источник закрылся. Обновите список приложений.");
-                if (prepareWebOutput != null)
-                {
-                    // Web Audio reduces the original before Windows sees it.
-                    // Never write a second attenuation into the session mixer.
-                    await prepareWebOutput();
-                }
-                else
-                {
-                    VolumeRecovery.Restore();
-                    sourceVolume = new SourceVolume(sourceProcess.Id);
-                    if (!sourceVolume.Refresh())
-                        throw new InvalidOperationException("Не найдена аудиосессия источника. Включите звук и обновите список.");
-                }
+                VolumeRecovery.Restore();
+                sourceVolume = new SourceVolume(sourceProcess.Id);
+                if (!sourceVolume.Refresh())
+                    throw new InvalidOperationException("Не найдена аудиосессия источника. Включите звук и обновите список.");
             }
             var run = new AudioRun(outputDevice, cableDevice, capture, player, cableClock, sourceProcess, sourceVolume, queue);
             cableClock?.Play();
@@ -192,6 +210,8 @@ internal sealed class AudioRun : IDisposable
             return;
         if (paused)
             player.Pause();
+        else
+            WebInput?.DiscardPending();
         Queue.PauseInput(paused);
         IsPaused = paused;
         if (!paused && Failure == null)
@@ -238,7 +258,7 @@ internal sealed class AudioRun : IDisposable
         try
         {
             player.Dispose();
-            capture.Dispose();
+            capture?.Dispose();
             cableClock?.Dispose();
             sourceProcess?.Dispose();
             cable?.Dispose();

@@ -6,17 +6,39 @@ import { runInNewContext } from 'node:vm';
 // network, audio device or per-machine volume settings.
 const script = readFileSync(new URL('../src/Services/music-dsp.js', import.meta.url), 'utf8');
 for (const sampleRate of [44100, 48000, 96000]) {
-  let Guard, Effects, switches = 0;
+  let Guard, Effects, Output, switches = 0;
   runInNewContext(script, {
     sampleRate,
     AudioWorkletProcessor: class { port = { postMessage() { switches++; } }; },
     registerProcessor(name, ctor) {
       if (name === 'recording-level') Guard = ctor;
       if (name === 'live-effects') Effects = ctor;
+      if (name === 'live-output') Output = ctor;
     },
   });
   let guard = new Guard();
   const block = value => new Float32Array(128).fill(value);
+  if (sampleRate === 48000) {
+    const output = new Output(), silent = block(0);
+    const mapping = new ArrayBuffer(4 + 320 * 8);
+    const frames = new Uint32Array(mapping, 0, 1), ring = new Float32Array(mapping, 4);
+    output.port.postMessage = message => assert.equal(message, 'ready');
+    output.port.onmessage({ data: mapping });
+    for (const channels of [[block(.25)], [], [block(.5), block(-.25)], []]) {
+      const start = frames[0];
+      assert.equal(output.process([channels], [[silent]]), true);
+      assert.equal(frames[0], start + 128);
+      assert.ok(silent.every(x => x === 0), 'no parallel browser playback');
+      for (let i = 0; i < 128; i++) {
+        const index = (start + i) % 320 * 2;
+        assert.equal(ring[index], channels[0]?.[i] ?? 0);
+        assert.equal(ring[index + 1], (channels[1] ?? channels[0])?.[i] ?? 0);
+      }
+    }
+    output.port.onmessage({ data: null });
+    assert.equal(output.process([[block(1)]], [[silent]]), false);
+    assert.equal(frames[0], 512);
+  }
   const fx = new Effects({ processorOptions: { hz: [32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] } });
   fx.port.postMessage = () => {};
   const pcm = [block(.1), block(-.05)], result = [block(0), block(0)];

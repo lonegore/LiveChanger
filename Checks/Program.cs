@@ -65,6 +65,7 @@ switch (args.FirstOrDefault())
         CheckSeekWaveform();
         CheckNormalSpeed();
         CheckDirectOutput();
+        CheckWebAudioInput();
         CheckBoost();
         CheckMediaHistory();
         await CheckLateArtworkAsync();
@@ -1111,6 +1112,52 @@ static void CheckDirectOutput()
                 "Direct output stalled or accumulated delay.");
     }
     Console.WriteLine("Direct output: continuous stereo across buffer wraps with no delay buildup.");
+}
+
+static void CheckWebAudioInput()
+{
+    var queue = new VarispeedQueue(directOutput: true);
+    var reference = new VarispeedQueue(directOutput: true);
+    var input = new WebAudioInput(queue);
+    var mapping = new byte[WebAudioInput.Bytes];
+    var pin = GCHandle.Alloc(mapping, GCHandleType.Pinned);
+    try
+    {
+        input.Attach(pin.AddrOfPinnedObject());
+        var pcm = MemoryMarshal.Cast<byte, float>(mapping.AsSpan(sizeof(int)));
+        var block = new float[BlockFrames * 2];
+        var expected = new float[block.Length];
+        var actual = new float[block.Length];
+        // Resume near the 32-bit counter rollover, skipping everything before it.
+        uint cursor = uint.MaxValue - 149;
+        BitConverter.TryWriteBytes(mapping, cursor);
+        input.DiscardPending();
+        for (int n = 0; n < 180; n++)
+        {
+            for (int i = 0; i < BlockFrames; i++)
+            {
+                int offset = (int)(cursor++ % WebAudioInput.Frames) * 2;
+                pcm[offset] = block[2 * i] = (i - 240) / 1024f;
+                pcm[offset + 1] = block[2 * i + 1] = -n / 512f;
+                if (i == 0) pcm[offset + 1] = float.NaN;
+            }
+            block[1] = 0;
+            BitConverter.TryWriteBytes(mapping, cursor);
+            input.Pump();
+            input.Pump();
+            reference.Append(block, 1);
+            queue.Render(actual);
+            reference.Render(expected);
+            Require(actual.AsSpan().SequenceEqual(expected), "Web audio lost, duplicated or corrupted stereo frames.");
+        }
+        double before = queue.Status.Seconds;
+        BitConverter.TryWriteBytes(mapping, cursor + WebAudioInput.Frames + 1);
+        input.Pump();
+        Require(queue.Status.Seconds - before is > 0 and < .1, "Web audio replayed a stale ring after a device stall.");
+        input.Attach(IntPtr.Zero);
+    }
+    finally { pin.Free(); }
+    Console.WriteLine("Web audio: stereo, resume, ring and counter wrap, invalid samples and overrun passed.");
 }
 
 static void CheckBoost()

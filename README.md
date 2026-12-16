@@ -102,7 +102,7 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 2. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start**, then move the speed slider or try **×0.9**.
 3. Open **Effects** to adjust the sound. **Direct with effects** changes playback speed without accumulating delay. To change the output device, stop processing and open **Settings → Audio**.
 
-To stream in Discord, start processing and share the **LiveChanger** window with sound. Check **Settings → Diagnostics** to see whether audio is playing through LiveChanger. Discord may miss the window’s audio when the website handles output.
+To stream in Discord, start processing and share the **LiveChanger** window with sound. Look for **Output via LiveChanger** in **Settings → Diagnostics**. If direct output is unavailable, playback automatically falls back to the website and Discord may miss the audio.
 
 ### Your usual music app
 
@@ -121,7 +121,7 @@ If you select a player before playback starts, play music on this computer. Live
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
-**Built-in Yandex Music** attenuates the original inside the web player. LiveChanger leaves its Windows mixer level alone. If you hear nothing, check that neither the web player nor LiveChanger is muted or set to zero in the mixer. Check your headphones or speakers under **Settings → Audio → Output device**.
+**Built-in Yandex Music** sends stereo audio directly to LiveChanger before the Windows mixer. When **Diagnostics** shows **Output via LiveChanger**, only LiveChanger plays the sound. Adjust the volume in the player or use the LiveChanger slider on the device selected in **Settings → Audio → Output device**. After you press **Stop**, playback returns to the web player.
 
 **Why does an external app’s Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
 

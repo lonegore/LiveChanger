@@ -1,4 +1,4 @@
-// Only the top-level Music player. The site keeps transport, gain and output.
+// Only the top-level Music player. The site keeps transport and gain.
 (() => {
   if (window !== top || !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin)) return;
 
@@ -150,28 +150,123 @@
   };
   window.liveChangerLevels = () => failed ? [-1, -1] : current?.route.deref()?.peaks ?? [0, 0];
 
-  // Keep the Windows session slider independent of loopback suppression.
-  // This last gain is separate from site volume, quiet steps and FC fades.
-  const validSend = value => value === 1 || value === .0001;
-  let sendGain = validSend(window.liveChangerInitialSend) ? window.liveChangerInitialSend : 1;
-  window.liveChangerSend = value => {
-    if (value !== undefined && !validSend(value)) return false;
-    if (value !== undefined) sendGain = value;
-    let found = false;
-    for (const player of players) {
-      const send = player.route.deref()?.send;
-      if (!send || send.context.state === 'closed') continue;
-      found = true;
-      if (value !== undefined) {
-        if (send.context.state === 'running') fade(send, value, .012);
-        else {
-          send.gain.cancelScheduledValues(0);
-          send.gain.value = value;
-        }
-      } else if (Math.abs(send.gain.value - sendGain) > sendGain * .001) return false;
+  // Tap the final stereo mix, including the site's own volume, mute and
+  // normalization. A media element alone can still be at full volume here.
+  const host = window.chrome?.webview;
+  const outputs = new WeakMap();
+  let activeOutput, onPlayerStart, outputId = 0, serial = 0;
+  if (host && window.AudioNode && AudioContext.prototype.setSinkId) {
+    const connect = AudioNode.prototype.connect, disconnect = AudioNode.prototype.disconnect;
+    window.AudioContext = new Proxy(AudioContext, {
+      construct(target, [options], ctor) {
+        return Reflect.construct(target, [{ ...options, sampleRate: 48000,
+          ...(outputId ? { sinkId: { type: 'none' } } : {}) }], ctor);
+      }
+    });
+    AudioNode.prototype.connect = function (destination, ...args) {
+      const ctx = this.context;
+      if (destination !== ctx.destination || !(ctx instanceof AudioContext))
+        return connect.call(this, destination, ...args);
+      let out = outputs.get(ctx);
+      if (!out) {
+        const bus = ctx.createGain(), monitor = ctx.createGain();
+        connect.call(bus, monitor);
+        connect.call(monitor, destination);
+        monitor.gain.value = outputId ? 0 : 1;
+        out = { ctx, bus, monitor };
+        outputs.set(ctx, out);
+      }
+      connect.call(this, out.bus, ...args);
+      return destination;
+    };
+    AudioNode.prototype.disconnect = function (...args) {
+      if (args[0] === this.context.destination && outputs.has(this.context))
+        args[0] = outputs.get(this.context).bus;
+      return disconnect.apply(this, args);
+    };
+    host.addEventListener('sharedbufferreceived', e => {
+      const buffer = e.getBuffer(), out = activeOutput;
+      if (!out?.node || e.additionalData !== out.key) {
+        host.releaseBuffer(buffer);
+        return;
+      }
+      try { out.node.port.postMessage(buffer, [buffer]); }
+      catch { failOutput(out.key); }
+    });
+    function failOutput(key) {
+      if (activeOutput?.key === key) host.postMessage(key + ':error');
     }
-    return found && sendGain < 1;
-  };
+    function detach(out) {
+      if (!out) return;
+      out.key = null;
+      if (out.node) {
+        out.node.port.postMessage(null);
+        out.bus.disconnect(out.node);
+        out.node.disconnect();
+        out.node = null;
+      }
+    }
+    async function route(out) {
+      if (out === activeOutput || !outputId) return;
+      detach(activeOutput);
+      activeOutput = out;
+      const { ctx, bus, monitor } = out;
+      const key = out.key = outputId + ':' + (++serial);
+      try {
+        await loadProcessors(ctx);
+        if (out.key !== key) return;
+        if (ctx.state === 'running' && monitor.gain.value > 0) {
+          fade(monitor, 0, .012);
+          await new Promise(resolve => setTimeout(resolve, 16));
+          if (out.key !== key) return;
+        }
+        monitor.gain.cancelScheduledValues(0);
+        monitor.gain.value = 0;
+        if (ctx.sinkId?.type !== 'none') await ctx.setSinkId({ type: 'none' });
+        if (out.key !== key) return;
+        const node = out.node = new AudioWorkletNode(ctx, 'live-output', {
+          channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [1]
+        });
+        node.onprocessorerror = () => failOutput(key);
+        node.port.onmessage = () => { if (out.key === key) host.postMessage(key + ':ready'); };
+        bus.connect(node);
+        connect.call(node, ctx.destination);
+        host.postMessage(key + ':buffer');
+      } catch { failOutput(key); }
+    }
+    function restore(out) {
+      if (!out || out.ctx.state === 'closed') return;
+      const { ctx, monitor } = out;
+      ctx.setSinkId('').then(() => {
+        if (outputId || ctx.state === 'closed') return;
+        if (ctx.state === 'running') fade(monitor, 1, .012);
+        else { monitor.gain.cancelScheduledValues(0); monitor.gain.value = 1; }
+      }).catch(() => {});
+    }
+    window.liveChangerOutput = id => {
+      if (outputId === id) return true;
+      detach(activeOutput);
+      activeOutput = null;
+      outputId = id;
+      if (!id) {
+        const contexts = new Set([...players].map(p => p.route.deref()?.output.context));
+        for (const ctx of contexts) restore(outputs.get(ctx));
+        return true;
+      }
+      const owner = current ?? [...players].find(p => p.route.deref());
+      if (!owner) return true; // new document: wait for the first play
+      return selectOutput(owner);
+    };
+    function selectOutput(player) {
+      const out = outputs.get(player.route.deref()?.output.context);
+      if (!out || out.ctx.sampleRate !== 48000) return false;
+      if (outputId) route(out);
+      return true;
+    }
+    onPlayerStart = () => {
+      if (outputId && !selectOutput(current)) host.postMessage(outputId + ':0:error');
+    };
+  }
 
   // Music creates detached audio elements, including a second player for
   // trailers. Give each element one route to the site's existing graph.
@@ -180,13 +275,12 @@
     const node = create.apply(this, arguments);
     if (element instanceof HTMLAudioElement) {
       const source = this.createGain(), input = this.createGain(), dry = this.createGain();
-      const send = this.createGain(), output = this.createGain();
-      send.gain.value = sendGain;
+      const output = this.createGain();
       output.gain.value = quiet;
-      node.connect(source).connect(input).connect(dry).connect(output).connect(send);
-      const route = { source, input, dry, output, send, reference: node };
-      node.connect = (...args) => route.send.connect(...args);
-      node.disconnect = (...args) => route.send.disconnect(...args);
+      node.connect(source).connect(input).connect(dry).connect(output);
+      const route = { source, input, dry, output, reference: node };
+      node.connect = (...args) => route.output.connect(...args);
+      node.disconnect = (...args) => route.output.disconnect(...args);
       const player = { ref: new WeakRef(element), route: new WeakRef(route) };
       for (const previous of players) if (!previous.ref.deref()) players.delete(previous);
       players.add(player);
@@ -194,6 +288,7 @@
         if (solo && solo.audio !== element) stopSolo();
         if (replacement && replacement.main !== element) stopReplacement();
         current = player;
+        onPlayerStart?.();
         apply(player);
         configure(player);
         startPrepared(player);

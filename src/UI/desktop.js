@@ -266,7 +266,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const signature = JSON.stringify([placeholder, options]);
     if (signature !== optionSignatures.get(select)) {
       select.replaceChildren(
-        new Option(placeholder, ''),
+        ...(placeholder == null ? [] : [new Option(placeholder, '')]),
         ...options.map((item) => new Option(item.name, item.id)),
       );
       optionSignatures.set(select, signature);
@@ -433,7 +433,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (audio.directSelected)
       return bilingual('Включить скорость и эффекты без накопления задержки.', 'Apply speed and effects without building up delay.');
     if (audio.canStart) return bilingual('Начать обработку звука.', 'Start audio processing.');
-    if (audio.byProcess && !audio.source) {
+    if (audio.byProcess && !state.media.embedded && !audio.source) {
       if (devices.waitingForAudio) return playerAudioHint();
       if (devices.manualSource || devices.session)
         return bilingual('Выберите аудиопроцесс в настройках звука.', 'Choose an audio process in Audio settings.');
@@ -499,13 +499,13 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
           'Click Stop to change the mode, source or output.'));
     for (const selector of ['#mode', '#process', '#cable', '#refresh-devices'])
       $(selector).disabled = !audio.idle;
-    $('#output').disabled = !audio.idle;
+    $('#output').disabled = !audio.idle || !devices.endpoints.length;
     const embeddedName = bilingual('Яндекс Музыка (встроенная)', 'Yandex Music (built-in)');
     populate('#process', devices.processes.map((item) =>
       item.embedded ? { id: item.id, name: embeddedName } : item), audio.source, choose);
     populate('#cable', devices.endpoints, audio.cable, choose);
-    populate('#output', devices.endpoints, audio.output,
-      audio.directSelected ? bilingual('Через сайт', 'Via website') : choose);
+    populate('#output', devices.endpoints, audio.output, devices.endpoints.length
+      ? null : bilingual('Нет устройств вывода', 'No output devices'));
     const players = devices.sessions.map((item) => ({
       id: item.id, embedded: item.embedded, name: item.embedded ? embeddedName : item.name.replace(/\.exe$/i, ''),
     }));

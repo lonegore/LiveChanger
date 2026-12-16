@@ -136,28 +136,6 @@ internal static class AudioDevices
         }
     }
 
-    // The WebView audio process is separate from the UI and other WebViews.
-    // Set presentation metadata only on sessions in its dedicated process tree.
-    internal static void NameMusicSession(int browserId)
-    {
-        if (browserId <= 0) return;
-        try
-        {
-            var belongs = GetProcessTreeFilter(browserId);
-            VisitRenderSessions((_, session) =>
-            {
-                if (!belongs((int)session.GetProcessID) || session.IsSystemSoundsSession ||
-                    session.State != AudioSessionState.AudioSessionStateActive) return;
-                if (session.DisplayName != "LiveChanger") session.DisplayName = "LiveChanger";
-                if (Environment.ProcessPath is { } exe && session.IconPath != exe) session.IconPath = exe;
-            });
-        }
-        catch (Exception ex) when (ex is COMException or Win32Exception or InvalidOperationException or UnauthorizedAccessException)
-        {
-            // Some devices do not allow session metadata changes.
-        }
-    }
-
     public static void VisitRenderSessions(Action<string, AudioSessionControl> visit)
     {
         using var enumerator = new MMDeviceEnumerator();
