@@ -1,33 +1,41 @@
 function createEqualizer(saved, apply) {
   const frequencies = [32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  const sound = { enabled: saved?.enabled ?? false, halfDb: saved?.halfDb ?? frequencies.map(() => 0) };
+  const sound = { enabled: saved?.enabled ?? false, halfDb: saved?.halfDb ?? frequencies.map(() => 0),
+    levelHalfDb: saved?.levelHalfDb ?? 0 };
   const curve = $('#eq-curve');
   const line = curve.querySelector('path');
-  const bands = frequencies.map((frequency, index) => {
+  function makeFader(frequency, index) {
+    const level = index === undefined;
+    const read = () => level ? sound.levelHalfDb : sound.halfDb[index];
+    function write(value) {
+      if (level) sound.levelHalfDb = value;
+      else sound.halfDb[index] = value;
+    }
     const column = document.createElement('div');
     column.className = 'eq-band';
-    const id = `eq-${frequency}`;
+    const id = `eq-${frequency ?? 'level'}`;
     column.innerHTML = `
       <output for="${id}"></output>
       <div class="painted-slider">
         <input id="${id}" type="range" min="-24" max="24" value="0" aria-orientation="vertical" aria-describedby="eq-help" />
       </div>
-      <label for="${id}">${frequency >= 1000 ? `${frequency / 1000}k` : frequency}</label>`;
+      <label for="${id}">${level ? '' : frequency >= 1000 ? `${frequency / 1000}k` : frequency}</label>`;
+    if (level) column.classList.add('eq-level');
     $('#eq-bands').append(column);
     const input = column.querySelector('input');
-    input.value = sound.halfDb[index];
+    input.value = read();
     const slider = makeSlider(input, () => {
       const value = Number(input.value);
-      if (value === sound.halfDb[index]) return;
-      sound.halfDb[index] = value;
+      if (value === read()) return;
+      write(value);
       apply();
     });
     slider.orient(true);
     slider.enableWheel(column);
     sliders.push(slider);
     function reset() {
-      if (!sound.halfDb[index]) return;
-      sound.halfDb[index] = 0;
+      if (!read()) return;
+      write(0);
       slider.follow(0, 280);
     }
     column.oncontextmenu = event => {
@@ -35,26 +43,68 @@ function createEqualizer(saved, apply) {
       reset();
       apply();
     };
-    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    return { input, output: column.querySelector('output'), slider, column, reset };
+  }
+  const level = makeFader();
+  let pointer = null;
+  const bands = frequencies.map((frequency, index) => {
+    const band = makeFader(frequency, index);
+    const dot = document.createElementNS(curve.namespaceURI, 'circle');
     dot.setAttribute('r', 2.6);
     dot.setAttribute('cx', 15 + index * 30);
-    curve.append(dot);
-    return { input, output: column.querySelector('output'), slider, dot, reset };
+    // Capture a whole frequency lane so a sideways drift never moves a neighbour.
+    const lane = document.createElementNS(curve.namespaceURI, 'rect');
+    lane.setAttribute('x', index * 30);
+    lane.setAttribute('width', 30);
+    lane.setAttribute('height', 100);
+    lane.setAttribute('fill', 'transparent');
+    curve.append(dot, lane);
+    function highlight(active) {
+      dot.classList.toggle('highlight', active);
+      band.column.classList.toggle('highlight', active);
+    }
+    function drag(event) {
+      if (event.pointerId !== pointer) return;
+      const bounds = curve.getBoundingClientRect();
+      const value = Math.round((50 - (event.clientY - bounds.top) * 100 / bounds.height) / 1.5);
+      band.input.value = value;
+      if (Number(band.input.value) !== sound.halfDb[index]) band.input.dispatchEvent(new Event('input'));
+    }
+    lane.onpointerenter = () => highlight(true);
+    lane.onpointerleave = () => { if (pointer === null) highlight(false); };
+    lane.onpointerdown = event => {
+      if (event.button !== 0 || pointer !== null) return;
+      event.preventDefault();
+      pointer = event.pointerId;
+      lane.setPointerCapture(pointer);
+      drag(event);
+    };
+    lane.onpointermove = lane.onpointerup = drag;
+    lane.onlostpointercapture = () => {
+      pointer = null;
+      highlight(lane.matches(':hover'));
+    };
+    lane.oncontextmenu = band.column.oncontextmenu;
+    band.slider.enableWheel(lane);
+    return { ...band, dot };
   });
   const defaults = $('#equalizer-default');
   defaults.onclick = () => {
     pulse(defaults);
+    level.reset();
     for (const band of bands) band.reset();
     apply();
   };
 
   function paint() {
-    bands.forEach(({ input, output }, index) => {
-      const value = sound.halfDb[index] / 2;
+    level.column.querySelector('label').textContent = bilingual('Уровень', 'Level');
+    [...bands, level].forEach(({ input, output }, index) => {
+      const value = Number(input.value) / 2;
       const decimal = String(Math.abs(value));
       output.value = (value > 0 ? '+' : value < 0 ? '−' : '') + bilingual(decimal.replace('.', ','), decimal);
       input.setAttribute('aria-valuetext', `${output.value} ${bilingual('дБ', 'dB')}`);
-      input.setAttribute('aria-label', `${frequencies[index]} ${bilingual('Гц', 'Hz')}`);
+      input.setAttribute('aria-label', index === bands.length ? bilingual('Общий уровень', 'Overall level')
+        : `${frequencies[index]} ${bilingual('Гц', 'Hz')}`);
     });
   }
 
@@ -87,6 +137,8 @@ function createEqualizer(saved, apply) {
   function load(values) {
     sound.enabled = values.enabled;
     sound.halfDb = [...values.halfDb];
+    sound.levelHalfDb = values.levelHalfDb ?? 0;
+    level.slider.follow(sound.levelHalfDb, 280);
     bands.forEach(({ slider }, index) => slider.follow(sound.halfDb[index], 280));
   }
   return { sound, toggle: $('#equalizer-toggle'), paint, drawCurve, load };

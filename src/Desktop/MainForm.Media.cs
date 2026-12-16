@@ -24,6 +24,7 @@ internal sealed partial class MainForm
     private bool pauseObserved;
     private SeekBurst? pendingSeek;
     private TrackInfo? lookupTrack;
+    private string? lookupPlayerCover;
     private CancellationTokenSource? coverRequest;
     private CatalogCover? catalogCover;
 
@@ -35,28 +36,31 @@ internal sealed partial class MainForm
             string.IsNullOrWhiteSpace(target.Title) || target.Artist.Length > 200 || target.Title.Length > 300)
             target = null;
         if (catalogCover is { } cover && target?.CanUpgradeTo(cover.Edge) != true) catalogCover = null;
-        if (lookupTrack == target) return;
+        var playerCover = target?.PlayerCover;
+        if (lookupTrack == target && lookupPlayerCover == playerCover) return;
         coverRequest?.Cancel();
         coverRequest = null;
-        catalogCover = null;
+        if (lookupTrack != target) catalogCover = null;
         lookupTrack = target;
+        lookupPlayerCover = playerCover;
         if (target == null) return;
 
         coverRequest = new CancellationTokenSource();
-        _ = FindCoverAsync(target, coverRequest);
+        _ = FindCoverAsync(target, playerCover, coverRequest);
     }
 
-    private async Task FindCoverAsync(TrackInfo target, CancellationTokenSource request)
+    private async Task FindCoverAsync(TrackInfo target, string? playerCover, CancellationTokenSource request)
     {
         try
         {
             // Debounce rapid skips and let Windows supply the duration and thumbnail first.
-            await Task.Delay(600, request.Token);
+            await Task.Delay(playerCover == null ? 600 : 150, request.Token);
             if (heardDisplay is not { } heard || heard.Track != target || !target.NeedsCoverUpgrade) return;
             var query = new CoverQuery(target.Artist.Trim(), target.Title.Trim(), target.Album,
                 (int)Math.Round(heard.Duration));
-            var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token), request.Token);
-            if (request == coverRequest && heardDisplay?.Track == target && !IsDisposed)
+            var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token, playerCover), request.Token);
+            if (request == coverRequest && heardDisplay?.Track == target && !IsDisposed &&
+                result is { } image && target.CanUpgradeTo(image.Edge) && image.Edge >= (catalogCover?.Edge ?? 0))
                 catalogCover = result;
         }
         catch (OperationCanceledException) { }
@@ -129,6 +133,11 @@ internal sealed partial class MainForm
 
     private void BindMedia(bool refresh = false)
     {
+        if (bassPreview && !(byProcess && MusicSelected))
+        {
+            bassPreview = false;
+            _ = SyncMusicAsync(0);
+        }
         if (loadingSessions)
             return;
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
@@ -504,7 +513,7 @@ internal sealed partial class MainForm
                 error = new($"Плеер не принял команду «{name.Ru}».", $"The player did not accept “{name.En}”.");
             if (current != null && ReferenceEquals(audio, current))
             {
-                if (accepted && pause is { } shouldPause && byProcess)
+                if (accepted && pause is { } shouldPause && byProcess && !directMusic)
                 {
                     if (shouldPause)
                         await PauseAudioAsync(current, session, pauseBehavior);
@@ -533,6 +542,9 @@ internal sealed partial class MainForm
 
     private void JumpToLive(MediaDisplay? compensated = null)
     {
+        // Direct playback has no backlog to skip. Let its short output buffer
+        // drain normally across seeks instead of inserting another startup gap.
+        if (directMusic) return;
         audio?.JumpToLive();
         if (audio is { IsPaused: true } run)
         {

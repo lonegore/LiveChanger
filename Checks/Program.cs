@@ -64,6 +64,7 @@ switch (args.FirstOrDefault())
         CheckSeekCapture();
         CheckSeekWaveform();
         CheckNormalSpeed();
+        CheckDirectOutput();
         CheckBoost();
         CheckMediaHistory();
         await CheckLateArtworkAsync();
@@ -160,6 +161,26 @@ static void CheckBass()
         Measure(narrow with { Frequency = 160 }, 160).Gain > 8.98, "Bass width or frequency ignored.");
 
     BassSettings sub = new(true, 180, 60, 20);
+    static double ThirdHarmonic(BassSettings settings)
+    {
+        var tone = new StereoTone();
+        tone.Configure(settings, new());
+        double harmonic = 0;
+        for (int i = 0; i < Rate; i++)
+        {
+            double phase = Math.Tau * 60 * i / Rate;
+            float left = (float)(0.1 * Math.Sin(phase)), right = 0;
+            tone.Process(ref left, ref right);
+            Require(right == 0 && Math.Abs(left) <= 1, "Bass saturation leaked or overloaded.");
+            if (i >= Rate / 2) harmonic += left * Math.Sin(3 * phase);
+        }
+        return Math.Abs(4 * harmonic / Rate);
+    }
+
+    Require(ThirdHarmonic(sub) < 1e-5 && ThirdHarmonic(sub with { Saturation = 100 }) > .01 &&
+        ThirdHarmonic(sub with { Saturation = 100, GainTenths = 0 }) < 1e-5,
+        "Saturation must add harmonics only to boosted bass.");
+    Require(!(sub with { Saturation = 101 }).IsValid(), "Bass saturation out of bounds.");
     var low = Measure(sub, 40);
     var mid = Measure(sub, 60);
     var upper = Measure(sub, 80);
@@ -190,6 +211,20 @@ static void CheckEqualizer()
     Require(!new EqualizerSettings { HalfDb = [10] }.IsValid() && eq.IsValid(), "Incorrect EQ band validation.");
     tone.Configure(new(), eq);
     Require(!tone.Active, "Flat EQ must bypass processing.");
+    Require(!(eq with { LevelHalfDb = 25 }).IsValid(), "EQ level out of range.");
+    float previous = .1f;
+    foreach (int value in new[] { -24, 13, 24, 0 })
+    {
+        tone.Configure(new(), eq with { LevelHalfDb = value });
+        for (int i = 0; i < Rate / 10; i++)
+        {
+            float left = .1f, right = -.05f;
+            tone.Process(ref left, ref right);
+            Require(Math.Abs(left - previous) < .001f && right == -.5f * left, "EQ level step or stereo imbalance.");
+            previous = left;
+        }
+        Require(Math.Abs(20 * Math.Log10(previous / .1) - value * .5) < .01, "Incorrect master EQ gain.");
+    }
     for (int band = 0; band < eq.HalfDb.Length; band++)
     {
         int frequency = EqualizerSettings.Frequencies[band];
@@ -575,6 +610,23 @@ static void CheckServices()
 
 static void CheckCoverSearch()
 {
+    var heard = new TrackInfo("First", "Artist", "Album");
+    var next = new TrackInfo("Second", "Artist", "Album");
+    var history = new MediaHistory();
+    history.Add(0, heard, 0, 180, 1);
+    heard.RememberPlayerCover("First", "Artist", "12/album-1");
+    history.Add(48000, next, 0, 180, 1);
+    next.RememberPlayerCover("First", "Artist", "12/album-1");
+    next.RememberPlayerCover("Second", "Other", "13/wrong");
+    next.RememberPlayerCover("Second", "Artist", "../other");
+    Require(next.PlayerCover == null, "Reject stale player covers, other artists and invalid image paths.");
+    next.RememberPlayerCover("Second", "Artist", "13/album-2");
+    Require(CoverCatalog.PlayerCoverUri(history.At(23999)?.Track.PlayerCover)?.AbsoluteUri ==
+        "https://avatars.yandex.net/get-music-content/12/album-1/1000x1000" &&
+        CoverCatalog.PlayerCoverUri(history.At(48000)?.Track.PlayerCover, true)?.AbsoluteUri ==
+        "https://avatars.yandex.net/get-music-content/13/album-2/100x100",
+        "HD player artwork follows the heard track, independently of dock thumbnails.");
+
     using var results = JsonDocument.Parse("""
         {"result":{"tracks":{"results":[
           {"title":"Полёт","artists":[{"name":"Другой"}],"coverUri":"avatars.yandex.net/get-music-content/other/%%"},
@@ -1020,6 +1072,36 @@ static void CheckNormalSpeed()
             "Returning to normal speed must stabilize at the current delay.");
     }
     Console.WriteLine("Normal speed: preserved the queue after slowdown and acceleration.");
+}
+
+static void CheckDirectOutput()
+{
+    var direct = new VarispeedQueue(directOutput: true);
+    var reference = new VarispeedQueue();
+    var input = new float[BlockFrames * 2];
+    var expected = new float[input.Length];
+    var actual = new float[input.Length];
+    for (int block = 0; block < 900; block++)
+    {
+        for (int i = 0; i < BlockFrames; i++)
+        {
+            double phase = (block * BlockFrames + i) * 2 * Math.PI / Rate;
+            input[2 * i] = 0.2f * (float)Math.Sin(phase * 293);
+            input[2 * i + 1] = 0.1f * (float)Math.Cos(phase * 139);
+        }
+        // Exercise the seek scan and interpolation across ring boundaries.
+        if (block % 200 == 195) direct.SetSeeking(true);
+        if (block % 200 == 5) direct.SetSeeking(false);
+        direct.Append(input, 1);
+        reference.Append(input, 1);
+        direct.Render(actual);
+        reference.Render(expected);
+        Require(actual.AsSpan().SequenceEqual(expected), "Direct output changed across a ring wrap.");
+        if (block > 10)
+            Require(direct.Status.Seconds is > 0.02 and < 0.1 && direct.Status.State == QueueState.Playing,
+                "Direct output stalled or accumulated delay.");
+    }
+    Console.WriteLine("Direct output: continuous stereo across buffer wraps with no delay buildup.");
 }
 
 static void CheckBoost()

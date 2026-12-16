@@ -65,6 +65,11 @@
   max-width: 80%;
   font-size: clamp(14px, 4cqw, 22px);
   font-weight: 650;
+  opacity: 0;
+}
+#lyrics > p:not(:empty) {
+  opacity: 1;
+  transition: opacity .16s .85s;
 }
 .lyric-lines {
   position: absolute;

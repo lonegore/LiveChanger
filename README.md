@@ -53,7 +53,7 @@ The integration depends on the Yandex web player. Full playback and personal rec
 
 ## Synced lyrics
 
-In **Player**, click **Lyrics** to the right of the heart. When Yandex Music provides synced lyrics, the current line follows playback even as you change speed. The lyrics panel also stays open in **Services**.
+In **Player**, click **Lyrics** to the right of the heart. LiveChanger remembers your choice. When synced lyrics are available, they appear beside the artwork and stay open in **Services**. Otherwise, the player stays centered.
 
 ![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics-en.png)
 
@@ -70,8 +70,8 @@ Try **0.85×** with a touch of **Reverb** for a Slowed + Reverb mix. Or blend tw
 <details>
 <summary>Fine-tune effects and save presets</summary>
 
-- **Reverb** and **Bass** each have a single slider in **Simple** mode. Choose **Advanced** to adjust reverb intensity, decay and brightness, or bass gain, center frequency and bandwidth.
-- **Equalizer** adjusts ten bands from 32 Hz to 16 kHz. Right-click a slider to reset that band to 0 dB.
+- **Reverb** and **Bass** each have a single slider in **Simple** mode. Choose **Advanced** to adjust reverb intensity, decay and brightness, or bass gain, center frequency, bandwidth and saturation.
+- **Equalizer** adjusts ten bands from 32 Hz to 16 kHz. Drag points on the graph or use the sliders. **Level** adjusts the overall gain from −12 to +12 dB. Right-click a slider to reset it to 0 dB.
 - In **Atmospheres**, select **A** or **B**, choose a scene, then adjust the mix and depth. Double-click the **Map** to return the star to the center.
 - Open **Atmospheres → Presets** to save your combination of effects. Loading a preset keeps your current playback speed.
 
@@ -100,7 +100,9 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 
 1. Open **Services**, sign in on the Yandex Music website and play a track.
 2. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start**, then move the speed slider or try **×0.9**.
-3. Open **Effects** to adjust the sound. **Direct with effects** changes playback speed without building up a capture queue. For a separate output device, stop processing and choose **Settings → Audio → Yandex Music → Capture with effects**.
+3. Open **Effects** to adjust the sound. **Direct with effects** changes playback speed without accumulating delay. To change the output device, stop processing and open **Settings → Audio**.
+
+To stream in Discord, start processing and share the **LiveChanger** window with sound. Check **Settings → Diagnostics** to see whether audio is playing through LiveChanger. Discord may miss the window’s audio when the website handles output.
 
 ### Your usual music app
 
@@ -160,7 +162,9 @@ Track information and playback controls depend on what the player shares with Wi
 <details>
 <summary>HD artwork and online lookup</summary>
 
-Some players send Windows a 150×150 thumbnail. By default, LiveChanger displays it immediately and looks for a 1000×1000 cover when artwork is missing or smaller. It matches the artist and title, checks the duration when available and prefers the same album. If a match isn't available, the Windows artwork stays in place. **Settings → Diagnostics → Track artwork** shows the source and image size.
+Some players send Windows a 150×150 thumbnail. LiveChanger displays it immediately. If the artwork is missing or smaller than 1000×1000, LiveChanger first requests a 1000×1000 version using the cover link from the built-in Yandex Music player.
+
+If that version is unavailable or you’re playing music in another app, LiveChanger searches by artist and title, checks the duration when available and prefers the same album. If no match is available, the Windows artwork stays in place. **Settings → Diagnostics → Track artwork** shows the source and image size.
 
 Automatic search sends the artist and track title to Yandex Music and, if needed, Deezer. Audio is never uploaded. To disable online lookup, select **Settings → Appearance → HD artwork → Windows only**.
 

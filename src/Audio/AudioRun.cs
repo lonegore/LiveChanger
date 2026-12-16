@@ -45,7 +45,7 @@ internal sealed class AudioRun : IDisposable
     public static bool CanTryProcessLoopback => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
     public static async Task<AudioRun> OpenAsync(AudioProcess? process, Endpoint? cable, Endpoint output,
-        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive)
+        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive, bool directOutput = false)
     {
         if ((process == null) == (cable == null))
             throw new ArgumentException("Выберите либо приложение, либо выход виртуального кабеля.");
@@ -53,7 +53,7 @@ internal sealed class AudioRun : IDisposable
             throw new ArgumentException("Источник и выход должны быть разными устройствами.");
 
         SincInterpolator.Prepare();
-        var queue = new VarispeedQueue();
+        var queue = new VarispeedQueue(directOutput);
         queue.Configure(speed, behavior);
         using var enumerator = new MMDeviceEnumerator();
         MMDevice? outputDevice = null, cableDevice = null;

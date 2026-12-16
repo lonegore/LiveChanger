@@ -20,8 +20,23 @@ internal static class CoverCatalog
         MaxResponseContentBufferSize = 3_000_000
     };
 
-    public static async Task<CatalogCover?> FindAsync(CoverQuery query, CancellationToken token)
+    internal static Uri? PlayerCoverUri(string? cover, bool thumbnail = false) =>
+        cover is { Length: > 0 and < 320 } &&
+        cover.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_') &&
+        !cover.Contains("..", StringComparison.Ordinal)
+            ? CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, thumbnail) : null;
+
+    public static async Task<CatalogCover?> FindAsync(CoverQuery query, CancellationToken token, string? playerCover = null)
     {
+        var exact = PlayerCoverUri(playerCover);
+        if (exact != null)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            var image = await DownloadAsync(exact, "Yandex", timeout.Token);
+            token.ThrowIfCancellationRequested();
+            if (image != null) return image;
+        }
         string text = Uri.EscapeDataString($"{query.Artist} {query.Title}");
         foreach (bool yandex in new[] { true, false })
         {
@@ -35,27 +50,39 @@ internal static class CoverCatalog
                 byte[] json = await Client.GetByteArrayAsync(new Uri(url), timeout.Token);
                 using var results = JsonDocument.Parse(json);
                 var match = Match(results.RootElement, query, yandex);
-                if (match == null) continue;
-
-                byte[] bytes = await Client.GetByteArrayAsync(match, timeout.Token);
-                using var stream = new MemoryStream(bytes, writable: false);
-                using var picture = Image.FromStream(stream);
-                if (picture.Width != picture.Height || picture.Width is < 600 or > 2048) continue;
-                string? type = picture.RawFormat.Equals(ImageFormat.Jpeg) ? "jpeg" :
-                    picture.RawFormat.Equals(ImageFormat.Png) ? "png" : null;
-                if (type == null) continue;
-                return new CatalogCover(yandex ? "Yandex" : "Deezer",
-                    $"data:image/{type};base64," + Convert.ToBase64String(bytes), picture.Width);
+                if (match == null || match == exact) continue;
+                var image = await DownloadAsync(match, yandex ? "Yandex" : "Deezer", timeout.Token);
+                if (image != null) return image;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or
-                ArgumentException or InvalidOperationException or System.Runtime.InteropServices.ExternalException or
-                OperationCanceledException or OutOfMemoryException)
+                ArgumentException or InvalidOperationException or OperationCanceledException)
             {
-                // GDI+ can also report malformed images as OutOfMemoryException.
                 token.ThrowIfCancellationRequested();
             }
         }
         return null;
+    }
+
+    private static async Task<CatalogCover?> DownloadAsync(Uri uri, string source, CancellationToken token)
+    {
+        try
+        {
+            byte[] bytes = await Client.GetByteArrayAsync(uri, token);
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var picture = Image.FromStream(stream);
+            if (picture.Width != picture.Height || picture.Width is < 600 or > 2048) return null;
+            string? type = picture.RawFormat.Equals(ImageFormat.Jpeg) ? "jpeg" :
+                picture.RawFormat.Equals(ImageFormat.Png) ? "png" : null;
+            if (type == null) return null;
+            return new CatalogCover(source, $"data:image/{type};base64," + Convert.ToBase64String(bytes), picture.Width);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or ArgumentException or
+            InvalidOperationException or System.Runtime.InteropServices.ExternalException or
+            OperationCanceledException or OutOfMemoryException)
+        {
+            // GDI+ can also report malformed images as OutOfMemoryException.
+            return null;
+        }
     }
 
     private static string Key(string value)

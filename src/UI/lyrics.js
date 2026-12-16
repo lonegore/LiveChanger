@@ -25,8 +25,9 @@ function connectLyrics(send) {
     reading: ['Загружаем текст…', 'Loading lyrics…'],
     waiting: ['Выбери трек в Яндекс Музыке', 'Choose a track in Yandex Music'],
   };
+  let preferred = appearance.lyricsEnabled === true;
   let enabled = false, media, id = 0, pending = false, lines = [], index = -2, status = '', mirroring = false;
-  let retry, retried = false;
+  let retry, retried = false, unavailable = false, layoutTimer, settleAt = 0;
   let scrollPosition, resumeTimer, selectedRow;
 
   function resume(animate = true) {
@@ -122,20 +123,42 @@ function connectLyrics(send) {
   }
   function label() {
     const text = status ? bilingual(...labels[status]) : '';
-    if (message.textContent !== text) message.textContent = text;
+    const hint = status === 'reading' ? text : '';
+    if (message.textContent !== hint) message.textContent = hint;
+    if (text) button.dataset.lyricStatus = text;
+    else delete button.dataset.lyricStatus;
+  }
+  // The button remembers the listener's choice. Only actual lyrics need a
+  // column. Keep an existing column during the handoff between two songs.
+  function showColumn(show, immediate = false) {
+    clearTimeout(layoutTimer);
+    if (player.hasAttribute('data-lyrics') === show) return;
+    // Measure stability from the track change, not from the network reply.
+    // A skip cancels either direction, including brief gaps in metadata.
+    const wait = settleAt - performance.now();
+    if (!immediate && wait > 0) {
+      layoutTimer = setTimeout(() => showColumn(show, true), wait);
+      return;
+    }
+    pane.inert = !show;
+    changeLayout(() => player.toggleAttribute('data-lyrics', show));
   }
   function sync() {
     if (!enabled || !media) return;
     // Keep Music's lyrics panel across tab changes. A failed request can
     // be retried on return, but an active reader must not be torn down.
     if (!player.classList.contains('active')) {
-      if (status === 'missing' || status === 'preview') id = 0;
+      // An inspected Vibe menu without a lyrics entry is conclusive for
+      // this track. Don't open it again on every trip back to Player.
+      if (!unavailable && (status === 'missing' || status === 'preview')) id = 0;
       return;
     }
     const next = media.lyricsKey || 0;
     if (id !== next || (!next && !status)) {
       clearTimeout(retry);
-      retried = false;
+      clearTimeout(layoutTimer);
+      settleAt = id || status ? performance.now() + 850 : 0;
+      retried = unavailable = false;
       if (pending && !next) send('syncLyrics', -1);
       id = next;
       resume(false);
@@ -145,26 +168,34 @@ function connectLyrics(send) {
       stack.replaceChildren();
       pending = !!id;
       status = pending ? 'reading' : 'waiting';
+      if (!pending) showColumn(false);
       if (pending) send('syncLyrics', id);
     }
     label();
   }
-  function toggle() {
-    enabled = !enabled;
-    if (!enabled) {
+  function applyPreference() {
+    // A non-embedded source (including startup before Music is detected)
+    // suspends the reader without changing the listener's choice.
+    const active = preferred && !button.hidden;
+    if (enabled && !active) {
       resume(false);
       clearTimeout(retry);
-      send('syncLyrics', 0);
+      send('syncLyrics', preferred ? -1 : 0);
       pending = false;
       id = 0;
       status = '';
+      label();
+      showColumn(false, true);
     }
-    button.setAttribute('aria-pressed', enabled);
-    pane.inert = !enabled;
-    changeLayout(() => player.toggleAttribute('data-lyrics', enabled));
+    if (enabled !== active) button.setAttribute('aria-pressed', active);
+    enabled = active;
     sync();
   }
-  button.onclick = toggle;
+  button.onclick = () => {
+    preferred = !preferred;
+    applyPreference();
+    saveAppearance();
+  };
   let visible = player.classList.contains('active');
   new MutationObserver(() => {
     const active = player.classList.contains('active');
@@ -176,12 +207,12 @@ function connectLyrics(send) {
   }).observe(player, { attributes: true, attributeFilter: ['class'] });
   return {
     follow,
+    get preferred() { return preferred; },
     update(value) {
       media = value;
       pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
       button.hidden = !media.embedded;
-      if (button.hidden && enabled) toggle();
-      else sync();
+      applyPreference();
     },
     receive(data) {
       if (!pending || data.id !== id) return;
@@ -197,10 +228,11 @@ function connectLyrics(send) {
       pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
       index = -2;
       lines = mirroring ? data.rows.map(text => ({text})) : timedLyrics(data.text || '');
+      unavailable = data.status === 'unavailable';
       status = lines.length ? '' : data.status === 'preview' ? 'preview' : 'missing';
       // A quick skip back can leave the site's lyrics control disabled for
       // the entire first request. Give it one retry without changing tabs.
-      if (status === 'missing' && data.status !== 'unavailable' && !retried) {
+      if (status === 'missing' && !unavailable && !retried) {
         retried = true;
         retry = setTimeout(() => {
           if (!enabled || !id || id !== media.lyricsKey || !player.classList.contains('active')) return;
@@ -208,6 +240,7 @@ function connectLyrics(send) {
           send('syncLyrics', id);
         }, 2500);
       }
+      showColumn(lines.length > 0);
       label();
       stack.replaceChildren(...lines.map((line, row) => {
         const node = document.createElement('p');

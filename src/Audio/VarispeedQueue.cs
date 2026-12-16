@@ -27,10 +27,10 @@ internal sealed class VarispeedQueue : IWaveProvider
     private readonly object gate = new();
     private readonly StereoReverb reverb = new();
     private readonly StereoTone tone = new();
-    private readonly float[] ring = new float[CapacitySeconds * SampleRate * Channels];
+    private readonly float[] ring;
     private readonly float[] tail = new float[OutgoingFrames * Channels];
     private int tailIndex = OutgoingFrames * Channels;
-    private readonly int frameCapacity = CapacitySeconds * SampleRate;
+    private readonly int frameCapacity;
     private const int LimitFrames = (CapacitySeconds - 2) * SampleRate;
     private long written;
     private long first;
@@ -48,10 +48,20 @@ internal sealed class VarispeedQueue : IWaveProvider
     private bool inputPaused;
     private long protectUntil;
 
+    public VarispeedQueue(bool directOutput = false)
+    {
+        // In direct mode the source already runs at the requested speed.
+        // Only endpoint clock drift and scheduling jitter need buffering.
+        frameCapacity = (directOutput ? 2 : CapacitySeconds) * SampleRate;
+        ring = new float[frameCapacity * Channels];
+    }
+
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
 
     public void Configure(double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive)
     {
+        if (frameCapacity < CapacitySeconds * SampleRate && speed != 1)
+            throw new InvalidOperationException("Direct output requires source-side speed control.");
         lock (gate)
         {
             if (speed > 1 && requested <= 1)

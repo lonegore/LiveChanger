@@ -1,4 +1,5 @@
 .effects {
+  bottom: calc(var(--gutter) + var(--audio-space));
   --slide: 0px;
   --grow: clamp(0px, var(--view-h, 100dvh) - 590px, var(--room));
   --pad: calc(clamp(20px, 4cqw, 29px) + var(--grow) * 0.014);
@@ -252,11 +253,22 @@
   margin-inline: -4px;
 }
 .effect-banner > #eq-curve {
+  z-index: 0;
+  cursor: ns-resize;
+  touch-action: none;
   width: 56%;
   right: 2%;
   fill: var(--accent);
   mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
 }
+#eq-curve circle { transition: r .14s, stroke .14s; }
+#eq-curve circle.highlight {
+  r: 4;
+  stroke: var(--accent);
+  stroke-width: 5;
+  stroke-opacity: .3;
+}
+.eq-band.highlight { color: var(--accent); }
 .eq-line {
   stroke: var(--accent);
   stroke-width: 2.4;
@@ -266,7 +278,7 @@
 #eq-bands {
   --inset: calc(var(--pad) - 0.5em);
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: max-content repeat(10, minmax(0, 1fr));
   height: clamp(135px, 39cqh, 13.95em);
   margin: 0 var(--inset) clamp(8px, 2.4cqh, 1em);
 }
@@ -283,11 +295,13 @@
 }
 .eq-band output {
   color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
+.eq-level { min-width: 4.8em; }
 .eq-band .painted-slider {
   height: 100%;
 }
-.eq-band .painted-slider::before {
+.eq-band:not(.eq-level) .painted-slider::before {
   content: '';
   position: absolute;
   inset: 50% auto auto 50%;
@@ -318,4 +332,40 @@
 }
 #resume-effects:hover {
   text-decoration: underline;
+}
+
+/* Share the last row in short windows without shortening the gain slider. */
+@container (height < 540px) {
+  #bass-panel .effect-details > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--pad);
+  }
+  #bass-panel .effect-knob:first-child { grid-column: 1/-1; }
+}
+@container (height >= 540px) {
+  #bass-panel { --knob-height: min(4.65em, 11cqh); }
+}
+/* Keep the transport in place. Use the space between controls first, then
+   scroll just the current effect in exceptionally short, wide windows. */
+@container (height < 350px) {
+  .effect-panel {
+    --knob-height: clamp(39px, 100cqh / 3 - 60.5px, 45px);
+    --controls-bottom: 5px;
+  }
+  .effect-banner { height: clamp(64px, 100cqh - 253px, 78px); gap: 4px; }
+  .effect-tools { height: clamp(36px, 100cqh - 295px, 47px); }
+  #eq-bands { height: clamp(117px, 100cqh - 181px, 135px); margin-bottom: 5px; }
+  #atmosphere-panel .scene-body {
+    --gap: 4px;
+    grid-template-rows: clamp(104px, 100cqh - 194px, 133px) 30px 24px;
+  }
+}
+@container (height < 298px) {
+  .effect-window {
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+  .effect-content { overflow: clip; }
 }

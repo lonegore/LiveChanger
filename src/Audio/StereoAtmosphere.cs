@@ -23,7 +23,7 @@ internal sealed class StereoAtmosphere
         new(1580, 0.35f, -0.38f, 1.24f, 0, 0, 79, 43, 16, 1),     // Underwater
         new(7700, -0.36f, 0.08f, 1.12f, 0, 0, 86, 47, 69),        // Empty Mall
         new(360, 0.55f, -0.5f, 0.08f, 0.14f, 0, 12, 6, 8),       // Next Room
-        new(10800, 0.23f, 0.12f, 0.82f, 1.3f, 1, 5, 6, 32),      // Old Cassette
+        new(8800, 0.31f, 0.08f, 0.72f, 1.65f, 1, 5, 6, 32),      // Old Cassette
         new(15400, -.04f, .09f, 1.12f, 0, 0, 53, 59, 72, Shimmer: 1), // Dreamscape
         new(4400, 1.25f, -0.14f, 0.95f, 0.62f, 0, 42, 18, 19),   // Underground
         new(13200, -.08f, .16f, 1.04f, .1f, 0, 40, 35, 62, Echo: 1) // Distant Memory
@@ -140,8 +140,8 @@ internal sealed class StereoAtmosphere
         {
             // Both heads follow the same slow wow and faster capstan flutter.
             // Crossfade the tap, not its delay, when changing scenes.
-            float delay = 95 + 63 * MathF.Sin(t * .8f) + 10 * MathF.Sin(t * 1.7f)
-                + 4.5f * MathF.Sin(t * 6.3f) + 1.3f * MathF.Sin(t * 12.7f);
+            float delay = 125 + 78 * MathF.Sin(t * .8f) + 16 * MathF.Sin(t * 1.7f)
+                + 6 * MathF.Sin(t * 6.3f) + 1.6f * MathF.Sin(t * 12.7f);
             l += tape * (first.Read(index, delay) - left);
             r += tape * (second.Read(index, delay) - right);
             wear.Process(ref l, ref r, tape);
@@ -273,12 +273,12 @@ internal sealed class StereoAtmosphere
     {
         private const int Rate = VarispeedQueue.SampleRate;
         private uint noise = (uint)Random.Shared.Next();
-        private float envelope, lowLeft, lowRight, strength;
+        private float envelope, lowLeft, lowRight, strength, dust, crackle;
         private int wait, remaining, duration;
 
         public void Clear()
         {
-            envelope = lowLeft = lowRight = 0;
+            envelope = lowLeft = lowRight = dust = crackle = 0;
             wait = remaining = duration = 0;
         }
 
@@ -314,11 +314,21 @@ internal sealed class StereoAtmosphere
                 strength = .7f + .25f * Noise();
             }
             float wet = amount * amount;
-            float hiss = wet * Math.Min(envelope, .3f) * (.009f + .018f * patch);
+            // A short, rounded burst of surface noise, shared by both channels.
+            // Scale it with the music so quiet passages stay quiet.
+            float grain = Noise();
+            if (grain > .9995f) dust = .035f + .022f * Noise();
+            else dust = FlushDust(dust * .979f);
+            crackle = Filter(crackle, dust, .17f);
+            float floor = wet * Math.Min(envelope, .3f);
+            float hiss = floor * (.013f + .018f * patch);
+            float tick = floor * crackle * grain;
             float loss = wet * patch * .62f;
-            left += loss * (lowLeft - left) + Noise() * hiss;
-            right += loss * (lowRight - right) + Noise() * hiss;
+            left += loss * (lowLeft - left) + Noise() * hiss + tick;
+            right += loss * (lowRight - right) + Noise() * hiss + tick;
         }
+
+        private static float FlushDust(float value) => value < 1e-8f ? 0 : value;
     }
 
     private static float Tap(float[] history, int mask, int index, float delay)

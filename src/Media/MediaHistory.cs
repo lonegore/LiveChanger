@@ -94,7 +94,18 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public bool HasSmallArtwork => artworkEdge is > 0 and < 320;
     public bool NeedsCoverUpgrade => artworkEdge < 1000;
     public bool CanUpgradeTo(int edge) => edge > artworkEdge;
+    public string? PlayerCover { get; private set; }
     private bool recovering;
+
+    // Store just the image key with this observation. By the time the FIFO
+    // reaches it the web player may already be showing another album.
+    public void RememberPlayerCover(string name, string performer, string key)
+    {
+        if (key == PlayerCover || !NeedsCoverUpgrade ||
+            !Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+        if (CoverCatalog.PlayerCoverUri(key) != null) PlayerCover = key;
+    }
 
     public bool Matches(string title, string artist, string album) =>
         Title == title && Artist == artist && Album == album;

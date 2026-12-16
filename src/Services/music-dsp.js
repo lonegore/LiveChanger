@@ -116,6 +116,8 @@ class Room {
   }
 }
 
+// Match StereoTone: saturate only the added bass, never the dry signal.
+const soften = (x, amount) => x + amount * .65 * (x / Math.sqrt(1 + 16 * x * x) - x);
 class Bell {
   constructor() {
     this.g = this.k = this.boost = this.remaining = this.target = this.peak = 0;
@@ -133,7 +135,7 @@ class Bell {
     this.target = a * a - 1;
     this.remaining = ramp;
   }
-  process(pair) {
+  process(pair, saturation = 0) {
     if (this.remaining) {
       const step = 1 / this.remaining--;
       this.g = mix(this.g, this.toG, step);
@@ -150,8 +152,9 @@ class Bell {
     this.b = 2 * b - this.b;
     this.lowA += 2 * this.g * a;
     this.lowB += 2 * this.g * b;
-    pair.l += this.boost * this.k * a;
-    pair.r += this.boost * this.k * b;
+    const l = this.boost * this.k * a, r = this.boost * this.k * b;
+    pair.l += saturation ? soften(l, saturation) : l;
+    pair.r += saturation ? soften(r, saturation) : r;
     this.peak = Math.max(Math.abs(a), Math.abs(b)) * this.k;
   }
 }
@@ -197,6 +200,9 @@ class Scene {
     this.delay = new Delay(32768);
     this.amount = this.depth = this.time = this.envelope = this.low = this.mid = 0;
     this.param = new Float64Array(10);
+    this.dust = this.crackle = 0;
+    this.dustDecay = .979 ** (1 / scale);
+    this.envelopeDecay = .9997 ** (1 / scale);
   }
   configure(s) {
     this.depth = s?.enabled ? s.depth / 100 : 0;
@@ -222,6 +228,7 @@ class Scene {
     if (!this.amount) {
       a.reset(); b.reset(); this.delay.clear();
       this.time = this.envelope = this.low = this.mid = 0;
+      this.dust = this.crackle = 0;
       return;
     }
     for (let i = 0; i < p.length; i++) p[i] = smooth(p[i], this.target[i]);
@@ -229,14 +236,20 @@ class Scene {
     const l = pair.l, r = pair.r;
     a.history.write(l); b.history.write(r);
     if (p[5]) {
-      const d = 95 + 63 * Math.sin(t * .8) + 10 * Math.sin(t * 1.7) + 4.5 * Math.sin(t * 6.3) + 1.3 * Math.sin(t * 12.7);
+      const d = 125 + 78 * Math.sin(t * .8) + 16 * Math.sin(t * 1.7) + 6 * Math.sin(t * 6.3) + 1.6 * Math.sin(t * 12.7);
       const wear = Math.max(0, Math.sin(t * .29) * .5 + Math.sin(t * .47) * .5 - .96) * 12 * p[5];
-      this.envelope = Math.max(Math.abs(l), Math.abs(r), this.envelope * .9997);
-      const hiss = Math.min(this.envelope, .3) * .018 * p[5] * p[5];
+      this.envelope = Math.max(Math.abs(l), Math.abs(r), this.envelope * this.envelopeDecay);
+      if (this.envelope < 1e-6) this.envelope = 0;
+      const grain = Math.random() * 2 - 1;
+      this.dust = grain > 1 - 24 / sampleRate ? .013 + .044 * Math.random() : this.dust * this.dustDecay;
+      this.crackle = mix(this.crackle, this.dust, .17 / scale);
+      const floor = Math.min(this.envelope, .3) * p[5] * p[5];
+      const tick = floor * this.crackle * grain;
+      const hiss = floor * (.026 + .058 * wear);
       a.tape = mix(a.tape, a.history.tap(d), .13);
       b.tape = mix(b.tape, b.history.tap(d), .13);
-      pair.l = mix(l, mix(a.history.tap(d), a.tape, wear), p[5]) + (Math.random() - .5) * hiss;
-      pair.r = mix(r, mix(b.history.tap(d), b.tape, wear), p[5]) + (Math.random() - .5) * hiss;
+      pair.l = mix(l, mix(a.history.tap(d), a.tape, wear), p[5]) + (Math.random() - .5) * hiss + tick;
+      pair.r = mix(r, mix(b.history.tap(d), b.tape, wear), p[5]) + (Math.random() - .5) * hiss + tick;
     }
     if (p[6]) {
       const drift = 90 * Math.sin(t * .4) + 24 * Math.sin(t * 1.1);
@@ -281,6 +294,8 @@ class LiveEffects extends AudioWorkletProcessor {
     this.bands = Array.from({length: 11}, () => new Bell());
     this.pair = { l: 0, r: 0 };
     this.count = this.loss = this.bass = this.tail = 0;
+    this.level = 1;
+    this.saturation = 0;
     this.port.onmessage = ({ data }) => this.configure(data);
     this.configure(options.processorOptions.settings);
   }
@@ -289,9 +304,12 @@ class LiveEffects extends AudioWorkletProcessor {
     const r = s?.reverb, b = s?.bass, e = s?.equalizer;
     this.room.configure(r?.enabled ? r.amount : 0, r?.decayTenths, r?.brightness);
     this.bands[0].configure(b?.frequency ?? 60, (b?.widthTenths ?? 24) / 10, b?.enabled ? b.gainTenths / 10 : 0);
+    this.targetSaturation = (b?.saturation ?? 0) / 100;
     for (let i = 0; i < 10; i++) this.bands[i + 1].configure(this.hz[i], 1, e?.enabled ? e.halfDb[i] / 2 : 0);
     this.scene.configure(s?.atmosphere);
-    this.enabled = !!(this.room.target || this.scene.depth || this.bands.some(band => band.target));
+    this.targetLevel = e?.enabled ? 10 ** ((e.levelHalfDb ?? 0) / 40) : 1;
+    this.levelStep = Math.abs(this.targetLevel - this.level) / ramp;
+    this.enabled = !!(this.targetLevel !== 1 || this.room.target || this.scene.depth || this.bands.some(band => band.target));
     this.tail = this.enabled || this.tail > 0 ? frames(3000) : 0;
   }
   process(inputs, outputs) {
@@ -305,7 +323,12 @@ class LiveEffects extends AudioWorkletProcessor {
       p.l = l ? l[i] : 0;
       p.r = r ? r[i] : 0;
       this.room.process(p);
-      for (let j = 0; j < 11; j++) this.bands[j].process(p);
+      this.saturation = approach(this.saturation, this.targetSaturation, 1 / ramp);
+      this.bands[0].process(p, this.saturation);
+      for (let j = 1; j < 11; j++) this.bands[j].process(p);
+      this.level = approach(this.level, this.targetLevel, this.levelStep);
+      p.l *= this.level;
+      p.r *= this.level;
       this.scene.process(p);
       const peak = Math.max(Math.abs(p.l), Math.abs(p.r));
       const ceiling = peak > .9 ? (1 - .01 / (peak - .8)) / peak : 1;
@@ -313,10 +336,11 @@ class LiveEffects extends AudioWorkletProcessor {
       const gain = 1 - this.loss * (this.enabled ? 1 : Math.max(0, this.tail - i) / frames(3000));
       a[i] = p.l * gain;
       b[i] = p.r * gain;
-      this.bass = Math.max(this.bands[0].peak * gain, this.bass * release);
+      this.bass = Math.max(this.bands[0].peak * gain * this.level, this.bass * release);
     }
     this.count += a.length;
-    this.tail -= a.length;
+    // Keep a full fade-out available even after a long uninterrupted track.
+    if (!this.enabled) this.tail -= a.length;
     if (this.count >= sampleRate / 10 || (!this.enabled && this.tail <= 0)) {
       this.count = 0;
       if (!this.enabled && this.tail <= 0) this.bass = this.loss = 0;

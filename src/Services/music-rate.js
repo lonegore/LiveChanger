@@ -71,6 +71,26 @@
     node.gain.cancelAndHoldAtTime(now);
     node.gain.linearRampToValueAtTime(value, now + duration);
   }
+  // Music has a gain floor just above mute. Keep its slider at 1% and
+  // attenuate the shared output after the original/FC mix and the effects.
+  const quietKey = 'livechanger.quietVolume';
+  let quiet = 1;
+  try {
+    const saved = Number(localStorage.getItem(quietKey));
+    if (saved >= .1 && saved < 1) quiet = saved;
+  } catch { /* Storage is optional for the current page. */ }
+  function setQuiet(value) {
+    if (quiet === value) return;
+    quiet = value;
+    for (const player of players) {
+      const output = player.route.deref()?.output;
+      if (output && output.context.state !== 'closed') fade(output, value, .018);
+    }
+    try {
+      if (value === 1) localStorage.removeItem(quietKey);
+      else localStorage.setItem(quietKey, String(value));
+    } catch { /* Keep the live setting even without persistence. */ }
+  }
   function routeEffects(route) {
     const enabled = !!settings;
     if (route.processing === enabled) return;
@@ -137,6 +157,7 @@
     const node = create.apply(this, arguments);
     if (element instanceof HTMLAudioElement) {
       const source = this.createGain(), input = this.createGain(), dry = this.createGain(), output = this.createGain();
+      output.gain.value = quiet;
       node.connect(source).connect(input).connect(dry).connect(output);
       const route = { source, input, dry, output, reference: node };
       node.connect = (...args) => route.output.connect(...args);
@@ -354,14 +375,21 @@
     bar?.querySelector('a[href*="/track/"]')?.textContent ||
     bar?.querySelector('[data-test-id=VIBE_PLAYERBAR_TRACK_NAME]')?.innerText);
   const lyricRoot = () => [...document.querySelectorAll(scroller)].find(visible);
-  let lyrics, openedPanel, lastRows, snapshotTimer, dismissingMenu;
+  let lyrics, openedPanel, lastRows, snapshotTimer, dismissingMenu, closingItem;
+  function dismissPlayerMenu(menu) {
+    // The popup can still be painted during its exit transition. Only
+    // track an item from the menu we opened, never a user's own menu.
+    const item = [...document.querySelectorAll(menuEntries)].find(visible);
+    if (item) closingItem = new WeakRef(item);
+    menu.click();
+  }
   function closePlayerMenu(owner) {
     const menu = owner?.menu;
     if (!menu) return;
     owner.menu = null;
     if (!menu.isConnected) return;
     if (menuVisible()) {
-      menu.click();
+      dismissPlayerMenu(menu);
       return;
     }
     if (performance.now() - owner.menuAt > 300) {
@@ -373,7 +401,7 @@
     const observer = new MutationObserver(() => {
       if (!menuVisible()) return;
       stop();
-      if (menu.isConnected) menu.click();
+      if (menu.isConnected) dismissPlayerMenu(menu);
     });
     const timer = setTimeout(stop, 300);
     function stop() {
@@ -388,6 +416,55 @@
   }
   const closeLyricsMenu = () => closePlayerMenu(lyrics);
   window.liveChangerCloseLyricsMenu = closeLyricsMenu;
+  // Music keeps the fullscreen shell when the next song has no lyrics.
+  // Return to the page underneath only if our reader expanded this player.
+  let closingPanel;
+  function restoreEmptyPlayer() {
+    if (!openedPanel || openedPanel.wasFull || queueView) return;
+    const panel = document.querySelector(fullscreen);
+    if (!panel || (openedPanel.panel && openedPanel.panel.deref() !== panel) ||
+        activeQueue(panel) || queueControl(panel)?.ariaPressed === 'true') return;
+    const root = lyricRoot();
+    if (root && rememberRows(root, lyricTitle(playerBar()))) return;
+    const close = collapsePlayer(panel);
+    if (!enabled(close)) return;
+    closingPanel = new WeakRef(panel);
+    openedPanel = null;
+    close.click();
+  }
+  // WebView2 can retain the last offscreen surface even after a resize.
+  // Wait for paint opportunities in this document, not the outer UI.
+  let frameRequest, readyFrame;
+  window.liveChangerPrepareFrame = (id, width, height) => {
+    if (frameRequest === id) return readyFrame === id;
+    frameRequest = id;
+    closeLyricsMenu();
+    const deadline = performance.now() + 650;
+    let frames = 0, inspected = false;
+    function check() {
+      if (id !== frameRequest || performance.now() > deadline) return;
+      if (!inspected && !document.hidden) {
+        restoreEmptyPlayer();
+        inspected = true;
+      }
+      const item = closingItem?.deref();
+      const panel = closingPanel?.deref();
+      // aria-hidden can flip at the start of the exit animation.
+      if (document.hidden || dismissingMenu || (item?.isConnected && item.getClientRects().length) ||
+          (panel?.isConnected && panel.getClientRects().length) ||
+          Math.abs(innerWidth * devicePixelRatio - width) > 2 ||
+          Math.abs(innerHeight * devicePixelRatio - height) > 2) frames = 0;
+      else if (++frames >= 3) {
+        closingItem = undefined;
+        closingPanel = undefined;
+        readyFrame = id;
+        return;
+      }
+      requestAnimationFrame(check);
+    }
+    requestAnimationFrame(check);
+    return false;
+  };
   function restoreLyrics() {
     clearTimeout(snapshotTimer);
     closeLyricsMenu();
@@ -396,7 +473,7 @@
     const { wasFull, panel } = openedPanel;
     openedPanel = null;
     if (panel && !panel.deref()?.isConnected) return;
-    const close = !wasFull && document.querySelector(closeFullscreen);
+    const close = !wasFull && collapsePlayer(document.querySelector(fullscreen));
     if (close) close.click();
     else {
       const active = [...document.querySelectorAll(lyricControl)].find(item =>
@@ -464,6 +541,8 @@
           // painted any rows. Remember their owner without ongoing polling.
           const title = lyrics.title;
           const snapshot = () => {
+            const panel = document.querySelector(fullscreen);
+            if (openedPanel && panel && !openedPanel.panel) openedPanel.panel = new WeakRef(panel);
             const root = document.querySelector(scroller);
             return root && lyricTitle(playerBar()) === title && rememberRows(root, title);
           };
@@ -546,9 +625,10 @@
       [...scope?.querySelectorAll('button') || []].find(button => iconName(button) === 'playQueue');
   }
   const queueMenu = '[data-test-id=VIBE_CONTEXT_MENU_PLAY_QUEUE_ITEM]';
-  const coverKey = src => src?.match(/^(?:https:)?\/\/(?:avatars\.yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/([\w./-]+)\/[^/]+$/)?.[1];
-  function queueCover(row) {
+  const coverKey = src => src?.match(/^(?:https:)?\/\/(?:avatars\.(?:mds\.)?yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/([\w./-]+)\/[^/?#]+(?:[?#].*)?$/)?.[1];
+  function imageCover(row, panel = false) {
     for (const img of row.querySelectorAll('img,source')) {
+      if (panel && img.closest('[class*=Queue],[data-test-id*=QUEUE],[role=listitem]')) continue;
       const key = coverKey(img.currentSrc) || coverKey(img.src) || coverKey(img.dataset.src) ||
         coverKey(img.srcset?.trim().split(/[\s,]/, 1)[0]);
       if (key) return key;
@@ -620,7 +700,7 @@
       const remove = buttons.find(b => iconName(b) === 'bucket' || b.matches('[class*=ControlsBar_removeButton],[data-test-id=REMOVE_BUTTON]'));
       const start = row.querySelector('[class*=PlayButtonWithCover_root] button,[data-test-id=PLAY_BUTTON_WITH_COVER] button') ||
         buttons.find(b => iconName(b) === 'play' || b.matches(play));
-      const info = { title: title.slice(0, 240), artist: artist.slice(0, 240), cover: queueCover(row),
+      const info = { title: title.slice(0, 240), artist: artist.slice(0, 240), cover: imageCover(row),
         trackId: trackId(link?.pathname), like: rating(like), remove: enabled(remove), play: enabled(start) };
       entries.push({ info, play: start, like, remove });
       if (entries.length === 50) break;
@@ -871,7 +951,7 @@
   // Restored releases have their own IDs and no matching site player.
   function applySoloVolume(audio) {
     // Same -40..0 dB curve as Music's slider, with a true zero at the bottom.
-    audio.volume = soloVolume > 0 ? 10 ** (2 * (soloVolume - 1)) : 0;
+    audio.volume = soloVolume > 0 ? 10 ** (2 * (Math.max(.01, soloVolume) - 1)) : 0;
     audio.muted = soloMuted || soloVolume === 0;
   }
   function stopSolo() {
@@ -900,13 +980,15 @@
         const measured = level > 0 ? Math.max(0, 1 + Math.log10(level) / 2) : 0;
         const slider = bar?.volume != null ? bar.volume / 100 : null;
         // A newly opened page may not have restored the user's volume yet.
-        soloVolume = previous ? Math.min(measured, slider ?? 1) : Math.min(slider ?? 1, soloVolume ?? .1);
+        soloVolume = previous ? Math.min(measured, slider ?? quiet) : Math.min(slider ?? quiet, soloVolume ?? .1);
         soloMuted = previous?.muted || bar?.mute === 2 || (!previous && soloMuted);
         soloContext = new AudioContext();
         const audio = new Audio(), node = soloContext.createMediaElementSource(audio);
         applySoloVolume(audio);
         node.connect(soloContext.destination);
         solo = { audio, node, player: [...players].find(p => p.ref.deref() === audio) };
+        solo.output = solo.player.route.deref().output;
+        solo.output.gain.value = Math.min(1, soloVolume * 100);
       }
       solo.item = item;
       solo.failed = false;
@@ -927,17 +1009,20 @@
   function soloDock(action, expected, amount) {
     const { item, audio } = solo, key = `FC:${item.id}`;
     if (!action) return {key, title:item.title, artist:item.artist, artists:item.artists, trackId:String(item.id),
-      albumId:item.albumId, clock:window.liveChangerRate(), volume:Math.round(soloVolume * 100),
+      albumId:item.albumId, clock:window.liveChangerRate(), volume:Math.round(soloVolume * 1000) / 10,
       mute:audio.muted ? 2 : 1, seek:true, toggle:true};
     if (expected !== key) return 'changed';
     if (action === 'mute') {
       soloMuted = !audio.muted;
-      if (!soloMuted && !soloVolume) soloVolume = .1;
+      if (!soloMuted && !soloVolume) soloVolume = solo.previousVolume || .01;
       applySoloVolume(audio);
+      fade(solo.output, Math.min(1, soloVolume * 100), .018);
     } else if (action === 'volume') {
+      if (!amount && soloVolume) solo.previousVolume = soloVolume;
       soloVolume = amount / 100;
       soloMuted = false;
       applySoloVolume(audio);
+      fade(solo.output, Math.min(1, amount), .018);
     }
     else if (action === 'seek' && Number.isFinite(audio.duration)) audio.currentTime = amount / 10000 * audio.duration;
     else if (action === 'toggle') soloTrack(item, audio.paused);
@@ -1015,9 +1100,16 @@
     const toggle = buttons.pause || buttons.play || bar?.querySelector(pause) || bar?.querySelector(play);
     const controls = { mute: volume, like: buttons.like, dislike: buttons.dislike, previous: buttons.previous,
       next: buttons.next, shuffle: buttons.shuffle, repeat: buttons.repeat, toggle, reset: source?.button, seed: buttons.more };
+    const muted = /включить звук|unmute|turn on sound/i.test(volume?.ariaLabel || '') || /mute|off|zero/i.test(iconName(volume || bar || document));
+    const percent = enabled(gain) ? Math.round(100 * gain.valueAsNumber / Number(gain.max)) : null;
     if (action) {
       if (key !== expected) return 'changed';
-      if (action === 'volume') return setRange(gain, amount / 100);
+      if (action === 'volume') {
+        if (!enabled(gain) || !Number.isFinite(amount) || amount < 0 || amount > 100) return 'unavailable';
+        if (amount > 0) setQuiet(Math.min(1, amount));
+        if (!muted && percent === 1 && amount > 0 && amount <= 1) return 'clicked';
+        return setRange(gain, amount > 0 ? Math.max(1, amount) / 100 : 0);
+      }
       if (action === 'seek') return seekable ? setRange(seek, amount / 10000) : 'unavailable';
       if (action === 'chooseSeed') {
         if (seedMenu !== expected) return 'changed';
@@ -1038,13 +1130,28 @@
       controls[action].click();
       return 'clicked';
     }
-    const thumb = bar?.querySelector('img')?.src || metadata?.artwork?.[0]?.src;
-    const cover = coverKey(thumb);
-    const muted = /включить звук|unmute|turn on sound/i.test(volume?.ariaLabel || '') || /mute|off|zero/i.test(iconName(volume || bar || document));
+    // Media Session supplies the same credits as Windows, even when the
+    // site displays an extra version or producer credit beside the title.
+    let cover;
+    for (const image of metadata?.artwork || []) {
+      cover = coverKey(image.src);
+      if (cover) break;
+    }
+    const artworkTitle = cover ? metadata.title.slice(0, 240) : title;
+    const artworkArtist = cover ? metadata.artist.slice(0, 240) : artist;
+    if (!cover && bar) cover = imageCover(bar);
+    if (!cover) {
+      const panel = document.querySelector(fullscreen);
+      if (panel) cover = imageCover(panel, true);
+    }
+    // A change on the website itself takes precedence. A hidden slider or
+    // mute must not forget the fine level when the listener unmutes.
+    if (!muted && percent > 1) setQuiet(1);
     const repeatOne = /one|одного|трека/i.test(buttons.repeat?.ariaLabel || '') ||
       /repeat_(one|1)/.test(buttons.repeat?.querySelector('use')?.href?.baseVal || '');
-    return { key, title, artist, artists, albumId, trackId: trackId(track?.pathname), cover, source: source?.name, clock: window.liveChangerRate(),
-      volume: enabled(gain) ? Math.round(100 * gain.valueAsNumber / Number(gain.max)) : null, seek: seekable,
+    return { key, title, artist, artists, albumId, trackId: trackId(track?.pathname), cover, artworkTitle, artworkArtist,
+      source: source?.name, clock: window.liveChangerRate(),
+      volume: percent === 1 ? quiet : percent, seek: seekable,
       shuffle: rating(buttons.shuffle), repeat: enabled(buttons.repeat) && repeatOne ? 3 : rating(buttons.repeat),
       mute: enabled(volume) ? muted ? 2 : 1 : 0, like: rating(buttons.like), dislike: rating(buttons.dislike),
       previous: enabled(buttons.previous), next: enabled(buttons.next), toggle: enabled(toggle), seed: enabled(buttons.more) };

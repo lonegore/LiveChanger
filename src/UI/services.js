@@ -129,11 +129,12 @@ function connectServices(send, timecode) {
     pendingGain = undefined;
   }
   const gainSlider = makeSlider(gain, () => {
-    level.textContent = `${gain.value}%`;
+    level.textContent = volumeLabel(gain);
     volumeUntil = performance.now() + 550;
-    pendingGain = Number(gain.value);
+    pendingGain = volumePercent(gain);
     volumeTimer ??= setTimeout(applyGain, 36);
   }, applyGain);
+  gainSlider.setMaximum(musicVolumeMax);
   gainSlider.enableWheel($('.dock-volume'));
   $('.dock-volume').addEventListener('wheel', event => {
     if (!event.defaultPrevented) return;
@@ -189,8 +190,8 @@ function connectServices(send, timecode) {
     gain.disabled = song.volume == null;
     if (!gainSlider.dragging && performance.now() >= volumeUntil) {
       const percent = song.mute === 2 ? 0 : song.volume ?? 0;
-      gainSlider.follow(percent);
-      level.textContent = `${percent}%`;
+      gainSlider.follow(musicVolumeTick(percent));
+      level.textContent = volumeLabel(gain);
     }
     timeline.disabled = !clock || !song.seek || !!playback.pending || !!waveState.switching;
     if (!clock) {
@@ -367,34 +368,41 @@ function connectServices(send, timecode) {
       siteVisible = false;
       return;
     }
-    // The native child bypasses the UI compositor. Wait for the rim to be
-    // opaque, then give Chromium a paint before exposing the page above it.
+    // Let the native child paint at its final size behind the incoming rim.
+    // It may move on screen only once the rim itself has been composited.
     if (entering || sitePaint) return;
     if (!siteVisible) {
+      siteVisible = true;
+      sendBounds(true);
       const fade = site.getAnimations().find(a => a.animationName === 'site-frame-in');
       if (fade && fade.playState !== 'finished') {
         entering = fade;
         const resume = () => {
           if (entering !== fade) return;
           entering = null;
-          layoutSite();
+          finishEntry();
         };
         fade.finished.then(resume, resume);
         return;
       }
-      sitePaint = requestAnimationFrame(() => {
-        sitePaint = requestAnimationFrame(() => {
-          sitePaint = 0;
-          siteVisible = true;
-          layoutSite();
-        });
-      });
+      finishEntry();
       return;
     }
+    sendBounds(false);
+  }
+  function finishEntry() {
+    sitePaint = requestAnimationFrame(() => {
+      sitePaint = requestAnimationFrame(() => {
+        sitePaint = 0;
+        layoutSite();
+      });
+    });
+  }
+  function sendBounds(preparing) {
     const px = n => Math.round(n * devicePixelRatio);
     const box = frame.getBoundingClientRect();
     send('musicBounds', {
-      x: px(box.left), y: px(box.top), radius: px(13),
+      x: px(box.left), y: px(box.top), radius: px(13), preparing,
       width: px(box.right) - px(box.left), height: px(box.bottom) - px(box.top),
     });
   }

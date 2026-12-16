@@ -161,6 +161,7 @@
             <div class="track">
               <h1><span></span></h1>
               <p></p>
+              <span class="source-hint" data-en="Other apps: right-click the cover">Другой плеер — ПКМ по обложке</span>
             </div>
             <div class="transport">
               <div class="volume-dock">
@@ -264,6 +265,7 @@
                 <span class="queue-meters" data-hint aria-describedby="buffer-help">
                   <b class="delay">0 с</b> · <b class="queue">0%</b>
                 </span>
+                <span id="start-tip" hidden role="status" data-en="Press Start">Нажмите Старт</span>
                 <span id="buffer-help" hidden data-en="Playback delay and percentage of the 120-second buffer in use.">Задержка воспроизведения и заполненность буфера на 120 секунд.</span>
               </span>
               <div class="painted-slider">
@@ -472,9 +474,10 @@
                 <label for="bass-gain"><span data-en="Bass strength">Сила баса</span><span data-en="Gain">Усиление</span></label>
                 <output for="bass-gain"></output>
                 <div class="painted-slider">
-                  <input id="bass-gain" type="range" min="0" max="180" value="60" aria-describedby="gain-help" />
+                  <input id="bass-gain" type="range" min="0" max="180" value="60" aria-describedby="bass-strength-help" />
                 </div>
                 <span id="gain-help" hidden data-en="Boost low frequencies with automatic peak protection. At 0 dB the sound is unchanged.">Усиление низких частот с автоматической защитой от перегрузки. При 0 дБ звук не меняется.</span>
+                <span id="bass-strength-help" hidden data-en="Adjust gain, center frequency, boost range and saturation together. At 0 dB the sound is unchanged.">Одновременно меняет усиление, центральную частоту, диапазон и насыщенность. При 0 дБ звук не меняется.</span>
               </div>
               <div class="effect-details" inert>
                 <div>
@@ -494,6 +497,14 @@
                     </div>
                     <span id="width-help" hidden data-en="The boost is strongest at the center.&#10;At the edges it drops to half the dB gain.">В центре усиление максимальное.&#10;На границах — вдвое меньше в дБ.</span>
                   </div>
+                  <div class="effect-knob">
+                    <label for="bass-saturation" data-en="Saturation">Насыщенность</label>
+                    <output for="bass-saturation"></output>
+                    <div class="painted-slider">
+                      <input id="bass-saturation" type="range" min="0" max="100" value="0" aria-describedby="saturation-help" />
+                    </div>
+                    <span id="saturation-help" hidden data-en="Adds harmonics to the boosted bass and softens its peaks. At 0% the boost stays clean.">Добавляет обертоны к усиленному басу и смягчает его пики. При 0% — чистое усиление.</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -511,12 +522,12 @@
               </button>
             </div>
             <div class="effect-tools">
-              <span data-en="Gain · ±12 dB">Усиление · ±12 дБ</span>
+              <span data-en="Drag points on the graph">Тяните точки на графике</span>
               <button class="effect-default" id="equalizer-default" aria-describedby="eq-defaults-help">
                 <svg class="icon" aria-hidden="true"><use href="#undo" /></svg>
-                <span data-en="Reset all bands">Сбросить все полосы</span>
+                <span data-en="Reset all">Сбросить всё</span>
               </button>
-              <span id="eq-defaults-help" hidden data-en="Set all ten bands to 0 dB.">Вернуть все десять полос к 0 дБ.</span>
+              <span id="eq-defaults-help" hidden data-en="Set the overall level and all ten bands to 0 dB.">Вернуть общий уровень и все десять полос к 0 дБ.</span>
             </div>
             <div class="effect-details">
               <div>
@@ -929,6 +940,15 @@
                   </select>
                 </label>
                 <label class="field">
+                  <span data-en="Startup tab">Вкладка при запуске</span>
+                  <select id="startup-tab">
+                    <option value="player" data-en="Player">Плеер</option>
+                    <option value="services" data-en="Services">Сервисы</option>
+                    <option value="effects" data-en="Effects">Эффекты</option>
+                    <option value="config" data-en="Settings">Настройки</option>
+                  </select>
+                </label>
+                <label class="field">
                   <span data-en="Theme">Тема приложения</span>
                   <select id="theme">
                     <option value="cover" data-en="From cover">По обложке</option>
@@ -986,7 +1006,7 @@
                     <option value="capture" data-en="Capture with effects">Захват с эффектами</option>
                   </select>
                 </label>
-                <p id="music-mode-help" hidden data-en="For the built-in player only. Direct mode applies speed and effects without a queue, using the site's audio output.">Только для встроенного плеера. В прямом режиме скорость и эффекты работают без очереди, звук выводит сам сайт.</p>
+                <p id="music-mode-help" hidden data-en="Direct mode changes speed in the player, so there is no delay to clear. To share audio, click Start and share the LiveChanger window with sound.">В прямом режиме скорость меняется в плеере, поэтому задержка не накапливается. Для трансляции нажмите «Старт» и показывайте окно LiveChanger со звуком.</p>
                 <label class="field" id="process-row">
                   <span data-en="Audio process">Аудиопроцесс</span>
                   <select id="process" disabled></select>

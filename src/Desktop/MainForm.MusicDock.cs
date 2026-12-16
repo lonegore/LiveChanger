@@ -8,8 +8,9 @@ internal sealed partial class MainForm
 {
     private sealed record DockState(string Key, string Title, string Artist, string? Cover, string? Source,
         int Mute, int Like, int Dislike, bool Previous, bool Next, bool Toggle, bool Seed,
-        bool Playing, bool Queue, int? Volume = null, bool Seek = false, int Shuffle = 0, int Repeat = 0,
-        double[]? Clock = null, long TrackId = 0, long AlbumId = 0, MusicCredit[]? Artists = null);
+        bool Playing, bool Queue, double? Volume = null, bool Seek = false, int Shuffle = 0, int Repeat = 0,
+        double[]? Clock = null, long TrackId = 0, long AlbumId = 0, MusicCredit[]? Artists = null,
+        string? ArtworkTitle = null, string? ArtworkArtist = null);
 
     private DockState? dockState;
     private long nextDockCheck;
@@ -285,9 +286,12 @@ internal sealed partial class MainForm
                     { Key.Length: <= 2000, Title.Length: <= 240, Artist.Length: <= 240 } state ||
                 YandexMusic.IsPageTitle(state.Title, state.Artist)) return;
             bool queued = musicQueue.Length > 0;
-            var track = queued && musicQueue[musicIndex].Id == state.TrackId ? musicQueue[musicIndex] : null;
+            if (MusicSelected && settings.OnlineArtwork && state.Cover is { } key &&
+                state.ArtworkTitle is { } title && state.ArtworkArtist is { } artist)
+                track?.RememberPlayerCover(title, artist, key);
+            var queuedTrack = queued && musicQueue[musicIndex].Id == state.TrackId ? musicQueue[musicIndex] : null;
             Uri? customCover = null;
-            if (settings.Originals.Info || track?.Standalone == true)
+            if (settings.Originals.Info || queuedTrack?.Standalone == true)
             {
                 var corrected = originals.Correct(new MusicTrack(state.TrackId, state.Title, state.Artist, "", 0,
                     state.AlbumId, null) { Artists = state.Artists ?? [] }, settings.Originals.Info);
@@ -295,7 +299,7 @@ internal sealed partial class MainForm
                 state = state with { Title = corrected.Title, Artist = corrected.Artist, Artists = corrected.Artists,
                     Cover = customCover?.AbsoluteUri ?? state.Cover };
             }
-            var artists = state.Artists is { Length: > 0 } ? state.Artists : track?.Artists;
+            var artists = state.Artists is { Length: > 0 } ? state.Artists : queuedTrack?.Artists;
             // Reuse unchanged credits: a fresh array on every poll would
             // continually replace the buttons under the pointer.
             if (artists != null && dockState?.Artists is { } previous && artists.SequenceEqual(previous))
@@ -304,7 +308,9 @@ internal sealed partial class MainForm
             state = state with
             {
                 Clock = null,
-                AlbumId = state.AlbumId > 0 ? state.AlbumId : track?.AlbumId ?? 0,
+                AlbumId = state.AlbumId > 0 ? state.AlbumId : queuedTrack?.AlbumId ?? 0,
+                ArtworkTitle = null,
+                ArtworkArtist = null,
                 Artists = artists,
                 Volume = state.Volume is >= 0 and <= 100 ? state.Volume : null,
                 Queue = queued,
@@ -332,11 +338,7 @@ internal sealed partial class MainForm
         finally { readingDock = false; }
     }
 
-    private static Uri? MusicThumbnail(string? cover) =>
-        cover is { Length: > 0 and < 320 } &&
-        cover.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_') &&
-        !cover.Contains("..", StringComparison.Ordinal)
-            ? CoverCatalog.CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, true) : null;
+    private static Uri? MusicThumbnail(string? cover) => CoverCatalog.PlayerCoverUri(cover, thumbnail: true);
 
     private async Task DockCoverAsync(string cover, Uri uri)
     {
@@ -361,12 +363,14 @@ internal sealed partial class MainForm
         if (command is "volume" or "seek")
         {
             if (!value.TryGetProperty("amount", out var amount) || amount.ValueKind != JsonValueKind.Number ||
-                !amount.TryGetInt32(out int level) || level < 0 || level > (command == "volume" ? 100 : 10000)) return;
+                !amount.TryGetDouble(out double level) || !double.IsFinite(level) ||
+                level < 0 || level > (command == "volume" ? 100 : 10000)) return;
+            level = Math.Round(level, command == "volume" && level < 1 ? 1 : 0);
             var captured = audio;
             try
             {
                 string result = await core.ExecuteScriptAsync(
-                    $"window.liveChangerDock?.('{command}',{JsonSerializer.Serialize(song.Key)},{level})");
+                    $"window.liveChangerDock?.('{command}',{JsonSerializer.Serialize(song.Key)},{JsonSerializer.Serialize(level)})");
                 if (musicSite?.CoreWebView2 != core || dockState?.Key != song.Key || musicRequest != null) return;
                 if (result != "\"clicked\"") Send(new { type = "musicNotice" });
                 else if (command == "seek" && !keepQueue && byProcess && !manualSource && selectedSession == MusicKey &&

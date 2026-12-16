@@ -55,7 +55,7 @@ internal sealed partial class MainForm
         base.OnFormClosing(e);
         if (e.Cancel) return;
         var normal = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-        var updated = CurrentControls;
+        var updated = CurrentControls with { ResumeSource = SourceToResume() };
         SaveSettings(normal.Width <= 0 || normal.Height <= 0 ? updated : updated with
         {
             WindowWidth = (int)Math.Round(normal.Width * 96d / DeviceDpi),

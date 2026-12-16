@@ -66,7 +66,23 @@ body {
   background: #101011;
   position: relative;
   isolation: isolate;
+}
+/* During a song change fade the painted colours, not the inherited palette.
+   Otherwise every lyric and every hidden catalog row is restyled per frame. */
+.app:not(:has(#player.active)) {
   transition: --tone var(--flow);
+}
+.app:has(#player.active) :is(.track p, .progress, .speed-meter .icon, #rate, .queue-meters, #start-tip) {
+  transition: color var(--flow);
+}
+.app:has(#player.active) :is(nav.tab-strip, .audio, .glass-layer:has(.flat-stone)) {
+  transition: background-color var(--flow);
+}
+.app:has(#player.active) :is(.stage, .audio) :is(.slider-track, .slider-fill) {
+  transition: stroke var(--flow);
+}
+.app:has(#player.active) :is(.stage, .audio) .slider-thumb {
+  transition: transform .18s var(--ease), fill var(--flow);
 }
 .app::before {
   content: '';
@@ -781,7 +797,7 @@ output {
   width: 6.5em;
   white-space: nowrap;
 }
-.speed-heading:has(.queue-meters:not([hidden])) {
+.speed-heading:has(:is(.queue-meters, #start-tip):not([hidden])) {
   position: relative;
   top: -2px;
 }
@@ -916,6 +932,12 @@ output {
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+#start-tip {
+  font-size: .88em;
+  line-height: 1.15;
+  color: var(--accent);
+  font-weight: 650;
 }
 .painted-slider {
   position: relative;

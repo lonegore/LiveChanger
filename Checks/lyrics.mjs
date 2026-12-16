@@ -39,9 +39,11 @@ const document = {
   querySelectorAll: selector => scroller(selector) ? [root] : [],
 };
 let now = 0;
+const frames = [];
 runInNewContext(reader, {
   window, top: window, document, navigator: { mediaSession: { metadata } },
   location: { origin: 'https://music.yandex.ru', pathname: '/' },
+  innerWidth: 1024, innerHeight: 600, devicePixelRatio: 1, requestAnimationFrame: fn => frames.push(fn),
   AudioContext: class {}, performance: { now: () => now }, clearTimeout, setTimeout,
 });
 const read = serial => window.liveChangerLyrics(serial, { title: metadata.title, duration: 180 });
@@ -131,3 +133,42 @@ assert.equal(queue(remove).length, 0);
 window.liveChangerQueue(false);
 assert.deepEqual(actions.slice(2), ['play', 'liked', 'bucket']);
 console.log('Queue: stale selection rejected, play, unlike and removal each fired once.');
+
+// My Vibe leaves the fullscreen cover behind after a song with lyrics.
+// Wait for the exit animation, but never collapse a manually opened player.
+let expanded = false, linesVisible = true, closes = 0;
+const expand = { ...control('syncLyrics'), className: '', closest: () => null,
+  getClientRects: () => [{}], click() { expanded = true; } };
+const bar = { querySelectorAll: () => [expand] };
+const modal = {
+  get isConnected() { return expanded; },
+  getClientRects: () => [{}],
+  querySelector: selector => selector.includes('closeButton') ? { ...control('arrowDown'), click() { closes++; } } : null,
+  querySelectorAll: () => [],
+};
+document.querySelector = selector => selector.includes('VibePlayerBar_root') ? bar :
+  expanded && selector.includes('FullscreenPlayerDesktop_root') ? modal : null;
+document.querySelectorAll = selector => scroller(selector) && expanded && linesVisible ? [root] : [];
+const prepare = id => window.liveChangerPrepareFrame(id, 1024, 600);
+const paint = () => { for (let i = 0; i < 3; i++) frames.shift()(); };
+assert.equal(read(4).status, 'open');
+assert.equal(read(4).rows[0], row.textContent);
+prepare(1);
+paint();
+assert.equal(prepare(1), true);
+assert.equal(closes, 0);
+metadata.title = 'Without lyrics';
+linesVisible = false;
+prepare(2);
+paint();
+assert.equal(prepare(2), false);
+assert.equal(closes, 1);
+expanded = false;
+paint();
+assert.equal(prepare(2), true);
+expanded = true;
+prepare(3);
+paint();
+assert.equal(prepare(3), true);
+assert.equal(closes, 1);
+console.log('Services: restored My Vibe after missing lyrics and retained manual fullscreen.');

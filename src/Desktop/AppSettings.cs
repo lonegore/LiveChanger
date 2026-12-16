@@ -4,7 +4,7 @@ namespace LiveChanger;
 
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
     int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false,
-    bool ServicesCollapsed = false, bool SiteGlow = true);
+    bool ServicesCollapsed = false, bool SiteGlow = true, string StartupTab = "player", bool LyricsEnabled = false);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {
@@ -18,6 +18,8 @@ internal sealed record SoundPreset(string Name, EffectSettings Effects)
     public bool IsValid() => !string.IsNullOrWhiteSpace(Name) && Name.Length <= 48 &&
         Effects?.IsValid() == true;
 }
+
+internal sealed record ProcessingSource(string Kind, string? Executable = null, string? AppId = null);
 
 internal sealed record AppSettings
 {
@@ -37,6 +39,8 @@ internal sealed record AppSettings
     public string? CableId { get; init; }
     public bool EntireComputer { get; init; }
     public bool CaptureMusic { get; init; }
+    public bool HasStarted { get; init; }
+    public ProcessingSource? ResumeSource { get; init; }
     public long[] MusicLikes { get; init; } = [];
     public bool ShowOriginalMatches { get; init; } = true;
     public OriginalOptions Originals { get; init; }

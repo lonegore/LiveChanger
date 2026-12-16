@@ -292,7 +292,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       cover.removeAttribute('aria-controls');
       cover.setAttribute('aria-expanded', !player.classList.contains('compact'));
     } else {
-      cover.setAttribute('aria-label', bilingual('Выберите плеер', 'Choose a player'));
+      cover.setAttribute('aria-label', bilingual('Открыть «Сервисы»', 'Open Services'));
       cover.setAttribute('aria-controls', picker.id);
       cover.setAttribute('aria-expanded', !picker.hidden);
     }
@@ -381,6 +381,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   function showVolume() {
     if (!state) return;
     const { phase, percent, canOpen } = state.volume;
+    volumeSlider.setMaximum(state.media.embedded ? musicVolumeMax : 100);
     const ready = phase === 'ready';
     const muted = state.volume.muted || (ready && percent === 0);
     const symbol = muted ? '#muted-speaker' : '#speaker';
@@ -398,7 +399,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       const description = state.devices.waitingForAudio
         ? playerAudioHint()
         : !canOpen && !state.devices.session
-          ? bilingual('Нажмите ПКМ по обложке и выберите плеер.', 'Right-click the cover and choose a player.')
+          ? playerChoiceHint()
         : phase === 'timeout'
           ? bilingual('Плеер не ответил на запрос громкости.', 'The player did not respond.')
           : bilingual('Громкость здесь недоступна.', 'Volume control is unavailable here.');
@@ -410,8 +411,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         (percent === pendingVolume.value || performance.now() > pendingVolume.until || state.error)
       )
         pendingVolume = null;
-      if (!volumeSlider.dragging && !pendingVolume) volumeSlider.follow(percent);
-      text($('#volume-value'), `${volume.value}%`);
+      if (!volumeSlider.dragging && !pendingVolume)
+        volumeSlider.follow(state.media.embedded ? musicVolumeTick(percent) : percent);
+      text($('#volume-value'), volumeLabel(volume));
     }
   }
 
@@ -423,17 +425,19 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   }
 
   function startHint(audio, devices) {
+    if (audio.resuming) return bilingual('Ожидание источника. Нажмите «Стоп», чтобы отменить автозапуск обработки.',
+      'Waiting for the audio source. Press Stop to cancel automatic processing.');
     if (audio.directMusic) return bilingual('Вернуть скорость 1× и отключить обработку.', 'Return to 1× and stop processing.');
-    if (audio.directSelected)
-      return bilingual('Включить скорость и эффекты без захвата звука.', 'Apply speed and effects without audio capture.');
     if (audio.capturing) return bilingual('Остановить обработку звука.', 'Stop audio processing.');
     if (audio.starting) return bilingual('Запускается обработка звука…', 'Starting audio processing…');
+    if (audio.directSelected)
+      return bilingual('Включить скорость и эффекты без накопления задержки.', 'Apply speed and effects without building up delay.');
     if (audio.canStart) return bilingual('Начать обработку звука.', 'Start audio processing.');
     if (audio.byProcess && !audio.source) {
       if (devices.waitingForAudio) return playerAudioHint();
       if (devices.manualSource || devices.session)
         return bilingual('Выберите аудиопроцесс в настройках звука.', 'Choose an audio process in Audio settings.');
-      return bilingual('Нажмите ПКМ по обложке и выберите плеер.', 'Right-click the cover and choose a player.');
+      return playerChoiceHint();
     }
     if (!audio.byProcess && !audio.cable)
       return bilingual('Выберите виртуальный кабель в настройках звука.', 'Choose a virtual cable in Audio settings.');
@@ -487,19 +491,21 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#cable-row').hidden = audio.byProcess;
     $('#capture-lock .icon').hidden = audio.idle;
     text($('#capture-lock span'), audio.idle
-      ? audio.canStart ? bilingual('Можно запустить обработку звука.', 'Ready to start audio processing.')
+      ? audio.canStart && !audio.resuming
+        ? bilingual('Нажмите «Старт», чтобы включить обработку звука.', 'Press Start to turn on audio processing.')
         : startHint(audio, devices)
       : audio.starting ? startHint(audio, devices)
       : bilingual('Нажмите «Стоп», чтобы сменить режим, источник или выход.',
           'Click Stop to change the mode, source or output.'));
     for (const selector of ['#mode', '#process', '#cable', '#refresh-devices'])
       $(selector).disabled = !audio.idle;
-    $('#output').disabled = !audio.idle || audio.directSelected;
+    $('#output').disabled = !audio.idle;
     const embeddedName = bilingual('Яндекс Музыка (встроенная)', 'Yandex Music (built-in)');
     populate('#process', devices.processes.map((item) =>
       item.embedded ? { id: item.id, name: embeddedName } : item), audio.source, choose);
     populate('#cable', devices.endpoints, audio.cable, choose);
-    populate('#output', devices.endpoints, audio.output, choose);
+    populate('#output', devices.endpoints, audio.output,
+      audio.directSelected ? bilingual('Через сайт', 'Via website') : choose);
     const players = devices.sessions.map((item) => ({
       id: item.id, embedded: item.embedded, name: item.embedded ? embeddedName : item.name.replace(/\.exe$/i, ''),
     }));
@@ -542,31 +548,32 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#track-behavior').disabled = $('#limit-behavior').disabled = audio.directSelected;
     $('#online-artwork').value = state.onlineArtwork ? 'auto' : 'windows';
     const help = startHint(audio, devices);
-    const label = audio.starting ? '…' : audio.capturing || audio.directMusic
+    const label = audio.starting ? '…' : audio.capturing || audio.directMusic || audio.resuming
       ? bilingual('Стоп', 'Stop') : bilingual('Старт', 'Start');
     for (const start of [$('#start'), $('#settings-start')]) {
-      start.disabled = !audio.capturing && !audio.directMusic && !audio.canStart;
+      start.disabled = audio.starting || !(audio.capturing || audio.directMusic || audio.canStart || audio.resuming);
       text(start, label);
       if (hintTarget === start && $('#start-help').textContent !== help) hideHint();
     }
     text($('#start-help'), help);
     $('#reset').disabled = !audio.canReset;
-    if (bufferMeter.hidden !== audio.directSelected) {
-      bufferMeter.hidden = audio.directSelected;
-      $('#reset').setAttribute('aria-describedby', audio.directSelected ? 'music-mode-help' : 'reset-help');
-    }
+    const showTip = !audio.resuming && audio.firstStart && audio.canStart;
+    $('#start-tip').hidden = !showTip;
+    bufferMeter.hidden = audio.directSelected || audio.directMusic || audio.resuming || showTip;
+    $('#reset').setAttribute('aria-describedby', audio.directSelected ? 'music-mode-help' : 'reset-help');
     const seconds = audio.delay == null ? '0' : audio.delay.toFixed(1);
     const delay = bilingual(`${seconds.replace('.', ',')} с`, `${seconds} s`);
     for (const label of bufferDelays) text(label, delay);
     for (const label of bufferFills) text(label, `${audio.queue ?? 0}%`);
     text($('#effect-status'), audio.musicEffectsFailed
       ? bilingual('Не удалось подключить эффекты. Выберите «Захват с эффектами».', 'Effects unavailable. Choose “Capture with effects”.')
-      : audio.directSelected
-      ? audio.directMusic ? bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct')
-        : bilingual('Нажмите «Старт» на вкладке «Плеер».', 'Press Start on the Player tab.')
+      : audio.bassPreview ? bilingual('Бас · Прослушивание на 1×', 'Bass · Preview at 1×')
+      : audio.directMusic ? bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct')
       : audio.capturing
       ? audio.paused ? bilingual('Пауза', 'Paused') : bilingual('Захват включён', 'Capture active')
-      : bilingual('Запустите захват на вкладке «Плеер».', 'Start capture on the Player tab.'));
+      : audio.starting || audio.resuming ? help
+      : audio.canStart ? bilingual('Нажмите «Старт» внизу, чтобы включить обработку звука.', 'Press Start below to turn on audio processing.')
+      : help.split('\n')[0]);
     text($('#diagnostic'), devices.waitingForAudio
       ? bilingual('Ожидание звука от плеера', 'Waiting for player audio')
       : localized(audio.diagnostic));
@@ -575,6 +582,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const engine = engineLabels[audio.engine];
     const engineText = audio.starting ? bilingual('Запускается…', 'Starting…')
       : audio.directMusic ? bilingual('Напрямую', 'Direct')
+      : audio.bassPreview ? bilingual('Прослушивание баса', 'Bass preview')
+      : audio.resuming ? bilingual('Ожидание источника', 'Waiting for source')
       : audio.idle ? bilingual('Не запущена', 'Not running')
       : audio.paused ? bilingual('На паузе', 'Paused')
       : bilingual(...(engine ?? engineLabels.Playing));
@@ -582,7 +591,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const resetText = audio.resets ? ` · ${bilingual('автосбросов', 'auto-resets')}: ${audio.resets}` : '';
     text($('#engine'), engineText + actualText + resetText);
     const title = media.title ||
-      (noPlayer ? bilingual('Выберите плеер', 'Choose a player') : bilingual('Нет трека', 'No track'));
+      (noPlayer ? bilingual('Веб-плеер', 'Web player') : bilingual('Нет трека', 'No track'));
     if (titleText.textContent !== title) {
       titleText.textContent = title;
       if (titleScroll) titleScroll.currentTime = 0;
@@ -593,7 +602,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         (!media.linked
           ? audio.source && audio.byProcess
             ? bilingual('Нет данных от плеера', 'No player metadata')
-            : bilingual('Нажмите ПКМ по обложке', 'Right-click the cover')
+            : bilingual('Откройте «Сервисы»', 'Open Services')
           : media.waiting
             ? bilingual('Ожидание метаданных очереди', 'Waiting for queued track information')
             : bilingual('Исполнитель не указан', 'Unknown artist')),
@@ -730,6 +739,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   glow.className = 'app-glow';
   glow.setAttribute('aria-hidden', 'true');
   app.prepend(glow);
+  const playerTints = [glow, $('header'), $('.stage'), $('.audio')];
   const motion = $('#background-motion');
   const theme = $('#theme'),
     accent = $('#accent-color');
@@ -748,14 +758,18 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (siteTint || speedPanel.hasAttribute('data-site')) applyTheme();
   }).observe(speedPanel, { attributeFilter: ['data-site'] });
   theme.value = ['dark', 'custom'].includes(appearance.theme) ? appearance.theme : 'cover';
+  const startupTab = $('#startup-tab');
+  startupTab.value = tabs.some(tab => tab.dataset.view === appearance.startupTab) ? appearance.startupTab : 'player';
   if (/^#[0-9a-f]{6}$/i.test(appearance.accent)) accent.value = appearance.accent;
   saveAppearance = () => {
     send('appearance', {
       language: language.value,
+      startupTab: startupTab.value,
       theme: theme.value,
       accent: accent.value,
       motion: motion.value === 'on',
       expanded: !player.classList.contains('compact'),
+      lyricsEnabled: lyrics.preferred,
       speedPresets: presets.map((button) => Number(button.value)),
       detailedReverb: $('#reverb-detailed').getAttribute('aria-pressed') === 'true',
       detailedBass: $('#bass-detailed').getAttribute('aria-pressed') === 'true',
@@ -764,6 +778,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     });
   };
   language.addEventListener('change', saveAppearance);
+  startupTab.onchange = saveAppearance;
   function applyTheme() {
     const custom = theme.value === 'custom';
     const wave = followGlow && speedPanel.hasAttribute('data-site') && siteTint;
@@ -789,8 +804,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (appliedTint === color) return;
     appliedTint = color;
     app.style.setProperty('--tone', color);
-    for (const animation of app.getAnimations()) {
-      if (animation.transitionProperty === '--tone') syncTransition(animation);
+    const onPlayer = player.classList.contains('active');
+    for (const region of onPlayer ? playerTints : [app]) {
+      for (const animation of region.getAnimations({ subtree: onPlayer })) {
+        if (animation.transitionProperty && animation.currentTime === 0 &&
+            ['--tone', 'color', 'background-color', 'stroke', 'fill'].includes(animation.transitionProperty)) {
+          syncTransition(animation);
+        }
+      }
     }
     tintMarble(tint);
   }
@@ -1104,10 +1125,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   });
   cover.addEventListener('click', (event) => {
     if (artwork.hasAttribute('data-choose')) {
-      if (!event.detail) {
-        showPicker();
-        pickerList.firstElementChild?.focus({ preventScroll: true });
-      }
+      $('[data-view=services]').click();
       return;
     }
     saveAppearance();
@@ -1118,5 +1136,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       send('drag');
   });
   send('ready');
+  if (startupTab.value !== 'player') {
+    app.setAttribute('data-starting', '');
+    tabs.find(tab => tab.dataset.view === startupTab.value).click();
+    requestAnimationFrame(() => app.removeAttribute('data-starting'));
+  }
   if (!window.savedAppearance) saveAppearance();
 }

@@ -45,6 +45,9 @@ html.desktop,
     #08080ae0 var(--view-h)
   );
 }
+.app[data-starting] :is(.view, .speed-panel, .tab-strip *) {
+  transition: none;
+}
 .desktop:not([data-loaded]) .board {
   visibility: hidden;
 }
@@ -108,6 +111,9 @@ html.desktop,
   opacity: 0.56;
   pointer-events: none;
   transition: opacity var(--flow);
+}
+.desktop .app:has(#player.active) .app-glow {
+  transition: opacity var(--flow), --tone var(--flow);
 }
 .desktop .app:has(.compact) .app-glow {
   opacity: 0.44;
@@ -612,6 +618,17 @@ html.desktop,
 }
 .desktop .player.compact .art[data-choose] ~ .track h1 {
   font-size: calc(37px + var(--room) * 0.023);
+}
+.source-hint {
+  display: none;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: calc(14px + var(--room) * 0.01);
+  font-weight: 550;
+}
+.art[data-choose] ~ .track .source-hint { display: block; }
+.desktop .player:not(.compact) .art[data-choose] {
+  width: min(var(--cover-size), 100cqh - 147px - var(--expanded-height-room) * 0.818);
 }
 .desktop .player.compact .track p {
   font-size: calc(22px + var(--room) * 0.019);

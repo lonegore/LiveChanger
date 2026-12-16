@@ -6,14 +6,50 @@ import { runInNewContext } from 'node:vm';
 // network, audio device or per-machine volume settings.
 const script = readFileSync(new URL('../src/Services/music-dsp.js', import.meta.url), 'utf8');
 for (const sampleRate of [44100, 48000, 96000]) {
-  let Guard, switches = 0;
+  let Guard, Effects, switches = 0;
   runInNewContext(script, {
     sampleRate,
     AudioWorkletProcessor: class { port = { postMessage() { switches++; } }; },
-    registerProcessor(name, ctor) { if (name === 'recording-level') Guard = ctor; },
+    registerProcessor(name, ctor) {
+      if (name === 'recording-level') Guard = ctor;
+      if (name === 'live-effects') Effects = ctor;
+    },
   });
   let guard = new Guard();
   const block = value => new Float32Array(128).fill(value);
+  const fx = new Effects({ processorOptions: { hz: [32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] } });
+  fx.port.postMessage = () => {};
+  const pcm = [block(.1), block(-.05)], result = [block(0), block(0)];
+  let previous = .1;
+  for (const levelHalfDb of [-24, 13, 24, null]) {
+    fx.configure({ equalizer: { enabled: true, halfDb: Array(10).fill(0), levelHalfDb: levelHalfDb ?? 24 },
+      bypassed: levelHalfDb === null });
+    for (let frame = 0; frame < sampleRate * .1; frame += 128) {
+      fx.process([pcm], [result]);
+      for (let i = 0; i < 128; i++) {
+        assert.ok(Math.abs(result[0][i] - previous) < .001, 'ramp the EQ level');
+        assert.equal(result[1][i], -result[0][i] / 2);
+        previous = result[0][i];
+      }
+    }
+    assert.ok(Math.abs(20 * Math.log10(previous / .1) - (levelHalfDb ?? 0) / 2) < .01, 'EQ gain and bypass');
+  }
+  for (const saturation of [0, 100, 0]) {
+    fx.configure({ bass: { enabled: true, gainTenths: 180, frequency: 60, widthTenths: 20, saturation } });
+    const signal = block(0), silence = block(0);
+    let harmonic = 0;
+    for (let frame = 0; frame < sampleRate; frame += 128) {
+      for (let i = 0; i < 128; i++) signal[i] = .1 * Math.sin(2 * Math.PI * 60 * (frame + i) / sampleRate);
+      fx.process([[signal, silence]], [result]);
+      for (let i = 0; i < 128 && frame + i < sampleRate; i++) {
+        if (frame + i < sampleRate / 2) continue;
+        assert.ok(result[1][i] === 0 && Math.abs(result[0][i]) <= 1, 'saturation channel isolation and headroom');
+        harmonic += result[0][i] * Math.sin(2 * Math.PI * 180 * (frame + i) / sampleRate);
+      }
+    }
+    const amplitude = Math.abs(4 * harmonic / sampleRate);
+    assert.ok(saturation ? amplitude > .01 : amplitude < 1e-5, 'bass harmonics follow saturation');
+  }
   function render(seconds, main, alt) {
     const inputs = [[block(alt), block(-alt / 2)], [block(main), block(-main / 2)]];
     const output = [block(0), block(0)];

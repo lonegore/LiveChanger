@@ -9,6 +9,9 @@ internal sealed partial class MainForm
 {
     private WebView2? musicSite;
     private Rectangle musicBounds;
+    private Size stagedMusicSize;
+    private int musicFrameSerial;
+    private bool musicRimPending, musicFrameReady;
     private int musicRadius, clippedRadius;
     private int musicRim = 0x323138;
     private long trimMusicAt;
@@ -26,6 +29,7 @@ internal sealed partial class MainForm
     private readonly HashSet<string> otherWebPlayers = [];
     private bool MusicSelected => selectedSession == MusicKey && !manualSource;
     private bool DirectSelected => byProcess && MusicSelected && !settings.CaptureMusic;
+    private bool bassPreview;
     private bool directMusic, readingMusicClock;
     private int musicRevision;
     private sealed record MusicSample(double[]? Clock, string? Title);
@@ -432,17 +436,24 @@ internal sealed partial class MainForm
         {
             string value = percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
             string configure = "";
-            if (percent.HasValue && (percent == 0 || sentEffects != effects))
+            if (percent.HasValue)
             {
-                sentEffects = percent == 0 ? null : effects;
-                musicEffectsFailed = false;
-                musicBassPeak = musicReverbPeak = 0;
-                configure = $"window.liveChangerEffects?.({JsonSerializer.Serialize(sentEffects, WebJson)});";
+                // The site controls tempo. Use its effects only when Windows
+                // could not open the native output, never both processors.
+                EffectSettings? desired = bassPreview ? new(new(), effects.Bass, false, new()) :
+                    percent != 0 && DirectSelected && audio == null ? effects : null;
+                if (sentEffects != desired)
+                {
+                    sentEffects = desired;
+                    musicEffectsFailed = false;
+                    musicBassPeak = musicReverbPeak = 0;
+                    configure = $"window.liveChangerEffects?.({JsonSerializer.Serialize(sentEffects, WebJson)});";
+                }
             }
             var observed = track;
             string json = await core.ExecuteScriptAsync(
                 $"{configure}({{clock:window.liveChangerRate?.({value}),title:navigator.mediaSession?.metadata?.title}})");
-            if (revision != musicRevision || !directMusic) return;
+            if (revision != musicRevision || !(directMusic || bassPreview)) return;
             var sample = json.Length <= 4096 ? JsonSerializer.Deserialize<MusicSample>(json, WebJson) : null;
             if (sample?.Clock == null && requirePlayer)
             {
@@ -450,7 +461,7 @@ internal sealed partial class MainForm
                     "Play a track in Yandex Music or choose “Capture with effects” in Audio settings."));
                 return;
             }
-            if (observed == track && sample?.Clock is [var position, var duration, var rate] &&
+            if (directMusic && observed == track && sample?.Clock is [var position, var duration, var rate] &&
                 duration is > 0 and <= 86400 && position >= 0 && position <= duration && rate is >= 0 and <= 1.25)
             {
                 bool identified = !string.IsNullOrWhiteSpace(sample.Title);
@@ -486,6 +497,7 @@ internal sealed partial class MainForm
         {
             if (revision == musicRevision && directMusic && percent.HasValue)
                 Stop(new("Не удалось изменить скорость Яндекс Музыки.", "Could not change Yandex Music playback speed."));
+            if (revision == musicRevision && bassPreview && percent.HasValue) musicEffectsFailed = true;
         }
         finally
         {
@@ -529,10 +541,12 @@ internal sealed partial class MainForm
         IncludeMusicPlayer();
         if (byProcess && Idle && !manualSource && selectedSession == null && process == null)
         {
+            if (pendingStart?.Kind == "app") pendingStart = null;
             selectedSession = MusicKey;
             process = MatchProcess(sessions.First(s => s.Key == MusicKey));
             nextSourceCheck = 0;
             BindMedia();
+            TryResumeProcessing();
         }
         SendState();
     }
@@ -573,6 +587,8 @@ internal sealed partial class MainForm
         bool leavingNarrowSite = !musicBounds.IsEmpty && musicBounds.Width < LogicalToDeviceUnits(1100);
         if (musicBounds.IsEmpty) nextGlowCheck = 0;
         musicBounds = value.ValueKind == JsonValueKind.Object ? value.Deserialize<Rectangle>(WebJson) : Rectangle.Empty;
+        musicRimPending = !musicBounds.IsEmpty && value.TryGetProperty("preparing", out var pending) &&
+            pending.ValueKind == JsonValueKind.True;
         if (!musicBounds.IsEmpty)
         {
             musicRadius = value.TryGetProperty("radius", out var r) && r.TryGetInt32(out int pixels) &&
@@ -584,12 +600,39 @@ internal sealed partial class MainForm
         LayoutMusicSite();
     }
 
+    private async Task PrepareMusicFrameAsync(CoreWebView2 core, int serial, Size size)
+    {
+        string script = FormattableString.Invariant(
+            $"window.liveChangerPrepareFrame?.({serial},{size.Width},{size.Height})");
+        long deadline = Environment.TickCount64 + 650;
+        try
+        {
+            // Login pages have no Music bridge. Never block the tab on a
+            // suspended renderer, navigation, or a stale popup animation.
+            while (serial == musicFrameSerial && Environment.TickCount64 < deadline)
+            {
+                if (await core.ExecuteScriptAsync(script).WaitAsync(TimeSpan.FromMilliseconds(150)) != "false") break;
+                await Task.Delay(16);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or TimeoutException) { }
+        if (serial != musicFrameSerial || musicSite?.CoreWebView2 != core || IsDisposed) return;
+        musicFrameReady = true;
+        LayoutMusicSite();
+    }
+
     private void LayoutMusicSite()
     {
         if (musicSite is not { } site) return;
         var bounds = minimized || readingQueue ? Rectangle.Empty : Rectangle.Intersect(ClientRectangle, musicBounds);
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
+            if (!stagedMusicSize.IsEmpty)
+            {
+                musicFrameSerial++;
+                stagedMusicSize = Size.Empty;
+                musicFrameReady = false;
+            }
             // WebView2 suspends rendering in a hidden view. Give the track
             // modal a desktop viewport outside the client area until it starts.
             bool preparing = musicRequest != null || wavePending || controllingMusic || readingWheel ||
@@ -607,6 +650,23 @@ internal sealed partial class MainForm
                 // Rapid tab switches should not evict and reload the site renderer.
                 if (!preparing && !minimized) trimMusicAt = Environment.TickCount64 + 2500;
                 else SetMemoryTarget(site, minimized);
+            }
+            return;
+        }
+        // A hidden WebView can retain the 1100×760 Vibe menu or a blank
+        // surface. Wake and resize it offscreen; reveal by moving only.
+        if (musicReady && (musicRimPending || !musicFrameReady) && site.CoreWebView2 is { } core)
+        {
+            if (stagedMusicSize != bounds.Size)
+            {
+                stagedMusicSize = bounds.Size;
+                musicFrameReady = false;
+                if (site.Size != bounds.Size) site.Region = null;
+                site.Bounds = new(-bounds.Width - 1, 0, bounds.Width, bounds.Height);
+                site.Visible = true;
+                trimMusicAt = 0;
+                SetMemoryTarget(site, false);
+                _ = PrepareMusicFrameAsync(core, ++musicFrameSerial, bounds.Size);
             }
             return;
         }
@@ -661,9 +721,14 @@ internal sealed partial class MainForm
         trackPlaying = false;
         var site = musicSite;
         if (site == null) return;
+        musicFrameSerial++;
+        stagedMusicSize = Size.Empty;
+        musicFrameReady = false;
         musicSite = null;
         musicReady = false;
         musicRevision++;
+        bassPreview = false;
+        sentEffects = null;
         if (directMusic) Stop();
         if (process?.Id == musicBrowserId)
         {
@@ -847,6 +912,7 @@ internal sealed partial class MainForm
                 nextGlowCheck = 0;
                 _ = UpdateMusicRimAsync();
                 if (directMusic) _ = SyncMusicAsync(speed);
+                else if (bassPreview) _ = SyncMusicAsync(0);
                 LayoutMusicSite();
                 Send(new { type = "musicSite", host = new Uri(core.Source).IdnHost, failed = false });
             };

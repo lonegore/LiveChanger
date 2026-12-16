@@ -43,6 +43,7 @@
   });
   const bass = setup('bass', appearance.detailedBass, {
     gainTenths: $('#bass-gain'), frequency: $('#bass-frequency'), widthTenths: $('#bass-width'),
+    saturation: $('#bass-saturation'),
   });
   const equalizer = createEqualizer(saved?.equalizer, apply);
   paintEqualizer = equalizer.drawCurve;
@@ -55,7 +56,7 @@
       // selection while bypassed starts a new set with only that effect.
       if (bypassed) beginSelection();
       sound.enabled = !sound.enabled;
-      apply();
+      apply(false, sound === bass.sound);
     };
   }
   reflections = createReflections($('#reflections'), reverb.controls);
@@ -106,8 +107,22 @@
           knob.slider.follow(anchor[knob.key] + curve(amount) - curve(anchor.amount));
         }
       }
+      if (details.inert && key === 'gainTenths') {
+        // Focus stronger boosts lower down to avoid spilling into the low mids.
+        // Offset the last manual mix so returning to its gain restores it exactly.
+        const gain = Number(controls.gainTenths.value);
+        const center = v => Math.round(v < 60 ? 72 - v / 5 : 60 - (v - 60) / 10);
+        const width = v => Math.round(28 - v / 15);
+        const saturation = v => Math.round(Math.max(0, v - 60) / 4);
+        const curves = { frequency: center, widthTenths: width, saturation };
+        for (const knob of knobs) {
+          const curve = curves[knob.key];
+          if (curve) knob.slider.follow(anchor[knob.key] + curve(gain) - curve(anchor.gainTenths));
+        }
+      }
       readValues();
-      apply();
+      if (name === 'bass' && key === 'gainTenths' && !bypassed && sound.gainTenths > 0) sound.enabled = true;
+      apply(false, name === 'bass');
     }
 
     function setMode(advanced) {
@@ -115,6 +130,7 @@
       modes[1].setAttribute('aria-pressed', advanced);
       details.inert = !advanced;
       controls.amount?.setAttribute('aria-describedby', advanced ? 'amount-help' : 'strength-help');
+      controls.gainTenths?.setAttribute('aria-describedby', advanced ? 'gain-help' : 'bass-strength-help');
       if (!advanced) anchor = { ...sound };
     }
 
@@ -127,7 +143,7 @@
       };
     });
     for (const [key, input] of Object.entries(controls)) {
-      if (saved?.[name]) input.value = saved[name][key];
+      if (saved?.[name]?.[key] != null) input.value = saved[name][key];
       const slider = makeSlider(input, () => adjust(key));
       slider.enableWheel(input, key === 'gainTenths');
       sliders.push(slider);
@@ -145,7 +161,7 @@
     setMode(detailed ?? false);
     function load(values) {
       sound.enabled = values.enabled;
-      for (const { key, slider } of knobs) slider.follow(values[key], 280);
+      for (const { key, input, slider } of knobs) slider.follow(values[key] ?? Number(input.defaultValue), 280);
       readValues();
       anchor = { ...sound };
     }
@@ -190,13 +206,13 @@
     apply();
   }
 
-  function apply(activateScene = false) {
+  function apply(activateScene = false, previewBass = false) {
     if (activateScene) {
       if (bypassed) beginSelection();
       atmosphere.sound.enabled = true;
     }
     paint();
-    desktopCommand?.('effects', snapshot());
+    desktopCommand?.(previewBass ? 'adjustBass' : 'effects', snapshot());
   }
 
   master.onclick = resume.onclick = () => {

@@ -29,8 +29,8 @@ function makeSlider(input, onValue, onCommit) {
   const rail = $('#slider-art').content.firstElementChild.cloneNode(true);
   const [track, fill, glow, thumb] = rail.children;
   input.before(rail);
-  const min = Number(input.min),
-    range = Number(input.max) - min;
+  const min = Number(input.min);
+  let range = Number(input.max) - min;
   const origin = min < 0 ? -min / range : 0;
   const fraction = () => (Number(input.value) - min) / range;
   const effectControl = !!input.closest('.effects');
@@ -118,6 +118,12 @@ function makeSlider(input, onValue, onCommit) {
 
   return {
     orient,
+    setMaximum(max) {
+      if (range === max - min) return;
+      input.max = max;
+      range = max - min;
+      target = fraction();
+    },
     enableWheel(area, accelerate = false) {
       let remainder = 0, lastWheel = 0, lastStep = 0, direction = 0, streak = 0;
       const step = Number(input.step) || 1;
@@ -204,13 +210,27 @@ function makeSlider(input, onValue, onCommit) {
   };
 }
 
+// Music adds nine positions below 1%. Keep a full wheel step for each
+// tenth, then use the same whole percentages as the site's own slider.
+const musicVolumeMax = 109;
+const musicVolumeTick = percent => percent < 1 ? Math.round(percent * 10) : percent + 9;
+function volumePercent(input) {
+  const tick = input.valueAsNumber;
+  return Number(input.max) === musicVolumeMax ? (tick < 10 ? tick / 10 : tick - 9) : tick;
+}
+function volumeLabel(input) {
+  const value = `${volumePercent(input)}%`;
+  const label = bilingual(value.replace('.', ','), value);
+  if (input.getAttribute('aria-valuetext') !== label) input.setAttribute('aria-valuetext', label);
+  return label;
+}
 const volumeSlider = makeSlider(
   volume,
   () => {
-    $('#volume-value').textContent = `${volume.value}%`;
-    if (volumeSlider.dragging) desktopCommand?.('dragVolume', Number(volume.value));
+    $('#volume-value').textContent = volumeLabel(volume);
+    if (volumeSlider.dragging) desktopCommand?.('dragVolume', volumePercent(volume));
   },
-  (value) => desktopCommand?.('volume', value),
+  () => desktopCommand?.('volume', volumePercent(volume)),
 );
 const presets = $$('.presets button');
 const slower = $('#slower'), faster = $('#faster');
@@ -500,9 +520,13 @@ function hideHint() {
 }
 function hintText(node) {
   if (node === volumeToggle) return '';
-  if (node.id === 'lyrics-button') return node.getAttribute('aria-pressed') === 'true'
-    ? bilingual('Скрыть текст песни', 'Hide lyrics')
-    : bilingual('Показать текст песни', 'Show lyrics');
+  if (node.id === 'lyrics-button') {
+    if (node.dataset.lyricStatus)
+      return `${node.dataset.lyricStatus}\n${bilingual('Нажмите, чтобы выключить текст.', 'Click to turn lyrics off.')}`;
+    return node.getAttribute('aria-pressed') === 'true'
+      ? bilingual('Скрыть текст песни', 'Hide lyrics')
+      : bilingual('Показать текст песни', 'Show lyrics');
+  }
   if (node.id === 'music-glow') return node.getAttribute('aria-pressed') === 'true'
     ? bilingual('Отключить цвет «Моей волны»', 'Turn off My Vibe colors')
     : bilingual('Включить цвет «Моей волны»', 'Turn on My Vibe colors');
@@ -517,7 +541,7 @@ function hintText(node) {
   if (node === cover) {
     if (artwork.hasAttribute('data-picking') || artwork.hasAttribute('data-moving')) return '';
     return artwork.hasAttribute('data-choose')
-      ? bilingual('Нажмите ПКМ, чтобы выбрать плеер.', 'Right-click to choose a player.')
+      ? playerChoiceHint()
       : bilingual('Нажмите, чтобы сменить вид.\nПКМ — выбрать плеер.', 'Click to switch layouts.\nRight-click to choose a player.');
   }
   const description = node.getAttribute('aria-describedby');
@@ -734,7 +758,7 @@ $('.audio').append(musicDock);
 function updateSpeedPanel() {
   const services = $('#services.active');
   const onSite = !!services && !$('.music-site').hidden;
-  const visible = !!services || player.classList.contains('active');
+  const visible = !!services || player.classList.contains('active') || !!$('#effects.active');
   speedPanel.toggleAttribute('data-site', onSite);
   speedPanel.classList.toggle('active', visible);
   speedPanel.inert = !visible;
@@ -743,6 +767,10 @@ function updateSpeedPanel() {
     for (const row of speedRows) row.inert = !musicDock.inert;
   }
   if (!visible || !musicDock.inert) closeEditor();
+}
+function playerChoiceHint() {
+  return bilingual('Для встроенного плеера откройте «Сервисы».\nПКМ по обложке — выбрать другое приложение.',
+    'Open Services for the built-in player.\nRight-click the cover to choose another app.');
 }
 const tabs = $$('nav [role=tab]');
 tabs.forEach(
