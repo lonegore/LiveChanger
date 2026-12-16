@@ -345,13 +345,23 @@ internal sealed partial class MainForm : Form
         if (output is not { } target) return null;
         var source = direct ? await FindMusicSourceAsync(browser) : byProcess ? process : null;
         if (closeAfterStart || (direct && source == null)) return null;
-        if (source != null && !volumeGuardStarted)
+        bool embedded = browser > 0 && source?.Id == browser;
+        if (source != null && !embedded && !volumeGuardStarted)
         {
             VolumeRecovery.StartGuard();
             volumeGuardStarted = true;
         }
-        return await AudioRun.OpenAsync(source, byProcess ? null : cable, target,
-            direct ? 1 : speed / 100.0, limit, directOutput: direct);
+        try
+        {
+            return await AudioRun.OpenAsync(source, byProcess ? null : cable, target,
+                direct ? 1 : speed / 100.0, limit, directOutput: direct,
+                prepareWebOutput: embedded ? () => PrepareWebOutputAsync(browser) : null);
+        }
+        catch
+        {
+            ReleaseWebOutput();
+            throw;
+        }
     }
 
     private async Task ToggleAsync()
@@ -391,7 +401,8 @@ internal sealed partial class MainForm : Form
             }
             if (IsDisposed || closeAfterStart || SourceChanged())
             {
-                opened?.Dispose();
+                try { opened?.Dispose(); }
+                finally { ReleaseWebOutput(); }
                 return;
             }
             if (opened != null)
@@ -444,6 +455,7 @@ internal sealed partial class MainForm : Form
         {
             reason = new($"Ошибка при завершении аудиосеанса: {ex.Message}", $"Error closing the audio session: {ex.Message}");
         }
+        finally { ReleaseWebOutput(); }
         error = reason;
         PaintMedia();
     }

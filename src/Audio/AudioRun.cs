@@ -45,7 +45,8 @@ internal sealed class AudioRun : IDisposable
     public static bool CanTryProcessLoopback => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
     public static async Task<AudioRun> OpenAsync(AudioProcess? process, Endpoint? cable, Endpoint output,
-        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive, bool directOutput = false)
+        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive, bool directOutput = false,
+        Func<Task>? prepareWebOutput = null)
     {
         if ((process == null) == (cable == null))
             throw new ArgumentException("Выберите либо приложение, либо выход виртуального кабеля.");
@@ -86,10 +87,19 @@ internal sealed class AudioRun : IDisposable
             {
                 if (sourceProcess.HasExited)
                     throw new InvalidOperationException("Источник закрылся. Обновите список приложений.");
-                VolumeRecovery.Restore();
-                sourceVolume = new SourceVolume(sourceProcess.Id);
-                if (!sourceVolume.Refresh())
-                    throw new InvalidOperationException("Не найдена аудиосессия источника. Включите звук и обновите список.");
+                if (prepareWebOutput != null)
+                {
+                    // Web Audio reduces the original before Windows sees it.
+                    // Never write a second attenuation into the session mixer.
+                    await prepareWebOutput();
+                }
+                else
+                {
+                    VolumeRecovery.Restore();
+                    sourceVolume = new SourceVolume(sourceProcess.Id);
+                    if (!sourceVolume.Refresh())
+                        throw new InvalidOperationException("Не найдена аудиосессия источника. Включите звук и обновите список.");
+                }
             }
             var run = new AudioRun(outputDevice, cableDevice, capture, player, cableClock, sourceProcess, sourceVolume, queue);
             cableClock?.Play();
@@ -204,7 +214,7 @@ internal sealed class AudioRun : IDisposable
 
     private void Captured(ReadOnlySpan<byte> buffer, AudioClientBufferFlags flags, long position, long qpc)
     {
-        if (sourceVolume == null)
+        if (sourceProcess == null)
         {
             Queue.Append(MemoryMarshal.Cast<byte, short>(buffer));
             return;

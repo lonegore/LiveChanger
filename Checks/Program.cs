@@ -770,7 +770,16 @@ static void CheckFloatGain()
 
     Require(Math.Abs(Level(measured, 374) - 0.3) < 0.001 && SourceVolume.CaptureGain([0.3f, -0.3f]) == 1,
         "Float capture gain failed to recover the attenuated signal or boosted a new dry stream.");
-    Console.WriteLine("Float capture: recovered the original amplitude at 374 Hz with -80 dB session attenuation");
+    // The built-in send is upstream of the mixer. Sliding the session from
+    // zero to full volume must never undo attenuation or normalize quiet music.
+    foreach (var level in new[] { 0f, .05f, .01f, 1f, 0f, .001f, .5f })
+    {
+        float sample = .01f * SourceVolume.Attenuation * level;
+        float recovered = sample * SourceVolume.CaptureGain([sample, -sample]);
+        Require(Math.Abs(recovered - .01f * level) < 1e-8 && sample <= SourceVolume.Attenuation,
+            "Changing mixer volume normalized or boosted quiet web audio.");
+    }
+    Console.WriteLine("Float capture: recovered 374 Hz at -80 dB and preserved mixer levels through zero");
 }
 
 static void CheckDelayAndPitch()

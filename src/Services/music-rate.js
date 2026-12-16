@@ -150,19 +150,44 @@
   };
   window.liveChangerLevels = () => failed ? [-1, -1] : current?.route.deref()?.peaks ?? [0, 0];
 
+  // Keep the Windows session slider independent of loopback suppression.
+  // This last gain is separate from site volume, quiet steps and FC fades.
+  const validSend = value => value === 1 || value === .0001;
+  let sendGain = validSend(window.liveChangerInitialSend) ? window.liveChangerInitialSend : 1;
+  window.liveChangerSend = value => {
+    if (value !== undefined && !validSend(value)) return false;
+    if (value !== undefined) sendGain = value;
+    let found = false;
+    for (const player of players) {
+      const send = player.route.deref()?.send;
+      if (!send || send.context.state === 'closed') continue;
+      found = true;
+      if (value !== undefined) {
+        if (send.context.state === 'running') fade(send, value, .012);
+        else {
+          send.gain.cancelScheduledValues(0);
+          send.gain.value = value;
+        }
+      } else if (Math.abs(send.gain.value - sendGain) > sendGain * .001) return false;
+    }
+    return found && sendGain < 1;
+  };
+
   // Music creates detached audio elements, including a second player for
   // trailers. Give each element one route to the site's existing graph.
   const create = AudioContext.prototype.createMediaElementSource;
   AudioContext.prototype.createMediaElementSource = function (element) {
     const node = create.apply(this, arguments);
     if (element instanceof HTMLAudioElement) {
-      const source = this.createGain(), input = this.createGain(), dry = this.createGain(), output = this.createGain();
+      const source = this.createGain(), input = this.createGain(), dry = this.createGain();
+      const send = this.createGain(), output = this.createGain();
+      send.gain.value = sendGain;
       output.gain.value = quiet;
-      node.connect(source).connect(input).connect(dry).connect(output);
-      const route = { source, input, dry, output, reference: node };
-      node.connect = (...args) => route.output.connect(...args);
-      node.disconnect = (...args) => route.output.disconnect(...args);
-      const player = { ref: new WeakRef(element), node: new WeakRef(node), route: new WeakRef(route) };
+      node.connect(source).connect(input).connect(dry).connect(output).connect(send);
+      const route = { source, input, dry, output, send, reference: node };
+      node.connect = (...args) => route.send.connect(...args);
+      node.disconnect = (...args) => route.send.disconnect(...args);
+      const player = { ref: new WeakRef(element), route: new WeakRef(route) };
       for (const previous of players) if (!previous.ref.deref()) players.delete(previous);
       players.add(player);
       element.addEventListener('play', () => {
@@ -222,8 +247,8 @@
     meter = tap = null;
   }
   window.liveChangerBands = () => {
-    const node = current?.node.deref();
-    if (!node || node.mediaElement.paused) return null;
+    const node = current?.route.deref()?.output;
+    if (!node || current.ref.deref()?.paused !== false) return null;
     if (tap !== node) {
       releaseMeter();
       meter = node.context.createAnalyser();

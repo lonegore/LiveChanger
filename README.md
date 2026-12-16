@@ -121,7 +121,9 @@ If you select a player before playback starts, play music on this computer. Live
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
-**Why does the Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
+**Built-in Yandex Music** attenuates the original inside the web player. LiveChanger leaves its Windows mixer level alone. If you hear nothing, check that neither the web player nor LiveChanger is muted or set to zero in the mixer. Check your headphones or speakers under **Settings → Audio → Output device**.
+
+**Why does an external app’s Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
 
 </details>
 
