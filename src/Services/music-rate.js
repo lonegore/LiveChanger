@@ -1,6 +1,7 @@
 // Only the top-level Music player. The site keeps transport and gain.
 (() => {
-  if (window !== top || !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin)) return;
+  const vk = location.origin === 'https://vk.ru' || location.origin === 'https://vk.com';
+  if (window !== top || (!vk && !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin))) return;
 
   // Only the four corners need blending. A shadow around the viewport
   // snaps to whole pixels and leaves a dark seam at fractional DPI.
@@ -10,7 +11,10 @@
       const corner = document.createElement('div');
       corner.setAttribute('aria-hidden', 'true');
       corner.style.cssText = `position:fixed;${x}:0;${y}:0;` +
-        'pointer-events:none;z-index:2147483647;color:#323138';
+        `pointer-events:none;z-index:2147483647;color:${vk ? '#323138' : '#0c0c0c'}`;
+      // The fixed viewport excludes a native scrollbar. Its gutter paints
+      // the right corners in VK; keep these aligned when it disappears.
+      if (vk && x === 'right') corner.style.right = 'calc(100% - 100vw)';
       const center = `${x === 'left' ? 'right' : 'left'} ${y === 'top' ? 'bottom' : 'top'}`;
       corner.style.background = `radial-gradient(circle farthest-side at ${center}, ` +
         'transparent calc(100% - var(--aa)), currentColor calc(100% + var(--aa)))';
@@ -22,6 +26,10 @@
       scale = devicePixelRatio;
       // Snap the 13px radius to a whole device pixel on all four sides.
       const size = `${Math.round(13 * scale) / scale}px`;
+      if (vk) {
+        document.documentElement.style.setProperty('--lc-rim-size', size);
+        document.documentElement.style.setProperty('--lc-rim-aa', `${.5 / scale}px`);
+      }
       for (const corner of corners) {
         corner.style.width = corner.style.height = size;
         corner.style.setProperty('--aa', `${.5 / scale}px`);
@@ -29,7 +37,10 @@
     }
     round();
     window.addEventListener('resize', round);
-    window.liveChangerRim = color => {
+    // Yandex meets the dark shadow directly. Tinting its antialiasing
+    // exposes a dotted arc where the native window clips the gradient.
+    if (vk) window.liveChangerRim = color => {
+      document.documentElement.style.setProperty('--lc-rim', color);
       const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
       for (const corner of corners) {
         corner.style.color = color;
@@ -40,7 +51,8 @@
   }, { once: true });
 
   const players = new Set();
-  let rate = 0, current, ended = 0, playbackSerial = 0;
+  let rate = 0, current, ended = 0, playbackSerial = 0, replacement;
+  let vkAudio, connectVk;
   function applyRate(audio) {
     // The site can restore a stretched rate on source changes. The slider
     // only controls playback while direct processing is running.
@@ -76,7 +88,7 @@
   const quietKey = 'livechanger.quietVolume';
   let quiet = 1;
   try {
-    const saved = Number(localStorage.getItem(quietKey));
+    const saved = vk ? 1 : Number(localStorage.getItem(quietKey));
     if (saved >= .1 && saved < 1) quiet = saved;
   } catch { /* Storage is optional for the current page. */ }
   function setQuiet(value) {
@@ -146,6 +158,7 @@
   window.liveChangerEffects = value => {
     failed = false;
     settings = value;
+    if (vkAudio && settings && !settings.bypassed && !connectVk()) failed = true;
     for (const player of players) configure(player);
   };
   window.liveChangerLevels = () => failed ? [-1, -1] : current?.route.deref()?.peaks ?? [0, 0];
@@ -160,7 +173,7 @@
     window.AudioContext = new Proxy(AudioContext, {
       construct(target, [options], ctor) {
         return Reflect.construct(target, [{ ...options, sampleRate: 48000,
-          ...(outputId ? { sinkId: { type: 'none' } } : {}) }], ctor);
+          ...(outputId && !vk ? { sinkId: { type: 'none' } } : {}) }], ctor);
       }
     });
     AudioNode.prototype.connect = function (destination, ...args) {
@@ -172,7 +185,7 @@
         const bus = ctx.createGain(), monitor = ctx.createGain();
         connect.call(bus, monitor);
         connect.call(monitor, destination);
-        monitor.gain.value = outputId ? 0 : 1;
+        monitor.gain.value = outputId && (!vk || ctx.sinkId?.type === 'none') ? 0 : 1;
         out = { ctx, bus, monitor };
         outputs.set(ctx, out);
       }
@@ -253,6 +266,10 @@
         for (const ctx of contexts) restore(outputs.get(ctx));
         return true;
       }
+      if (vk) {
+        if (!vkAudio) return true; // navigation: wait for the next playing event
+        if (!connectVk()) return false;
+      }
       const owner = current ?? [...players].find(p => p.route.deref());
       if (!owner) return true; // new document: wait for the first play
       return selectOutput(owner);
@@ -271,6 +288,7 @@
   // Music creates detached audio elements, including a second player for
   // trailers. Give each element one route to the site's existing graph.
   const create = AudioContext.prototype.createMediaElementSource;
+  const vkPlayers = new WeakMap();
   AudioContext.prototype.createMediaElementSource = function (element) {
     const node = create.apply(this, arguments);
     if (element instanceof HTMLAudioElement) {
@@ -284,6 +302,11 @@
       const player = { ref: new WeakRef(element), route: new WeakRef(route) };
       for (const previous of players) if (!previous.ref.deref()) players.delete(previous);
       players.add(player);
+      if (vk) {
+        vkPlayers.set(element, player);
+        observeVk(element);
+        return node;
+      }
       element.addEventListener('play', () => {
         if (solo && solo.audio !== element) stopSolo();
         if (replacement && replacement.main !== element) stopReplacement();
@@ -312,7 +335,13 @@
   window.liveChangerRate = percent => {
     if (percent !== undefined) {
       rate = percent >= 75 && percent <= 125 ? percent / 100 : 0;
+      if (vkAudio) applyRate(vkAudio);
       for (const player of players) apply(player);
+    }
+    if (vk) {
+      if (!vkAudio) return null;
+      if (!vkAudio.paused) applyRate(vkAudio);
+      return clock(vkAudio);
     }
     if (!players.size) return null;
     let audio = current?.ref.deref();
@@ -328,9 +357,75 @@
     }
     // preservesPitch changes alone don't raise ratechange.
     if (audio && percent === undefined && !audio.paused) apply(current);
+    return clock(audio);
+  };
+  function clock(audio) {
     if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return [];
     return [audio.currentTime, audio.duration, audio.paused || audio.readyState < 3 ? 0 : audio.playbackRate];
-  };
+  }
+
+  // VK can play a detached Audio directly, without creating a Web Audio graph.
+  // Leave the element with the site until processing is actually requested.
+  const observed = new WeakSet();
+  function observeVk(audio) {
+    if (observed.has(audio)) return;
+    observed.add(audio);
+    function activate() {
+      // Short notification sounds must not take over a playing track.
+      if (vkAudio && audio !== vkAudio && !vkAudio.paused && audio.duration < 5) return;
+      vkAudio = audio;
+      current = vkPlayers.get(audio);
+      applyRate(audio);
+      if (outputId || (settings && !settings.bypassed)) {
+        if (!connectVk()) {
+          failed = true;
+          if (outputId) host.postMessage(outputId + ':0:error');
+          return;
+        }
+        onPlayerStart?.();
+        configure(current);
+      }
+    }
+    const prepare = () => {
+      if (outputId && !audio.paused && audio.readyState >= 1) activate();
+    };
+    audio.addEventListener('play', prepare);
+    audio.addEventListener('loadedmetadata', prepare);
+    audio.addEventListener('playing', activate);
+    audio.addEventListener('ratechange', () => { if (audio === vkAudio) applyRate(audio); });
+  }
+  if (vk) {
+    let context;
+    connectVk = () => {
+      if (!vkAudio) return false;
+      current = vkPlayers.get(vkAudio);
+      if (!current) {
+        try {
+          // A MediaElementSource permanently silences non-CORS remote media.
+          // Keep HTML playback and speed control for those streams.
+          const url = new URL(vkAudio.currentSrc || vkAudio.src);
+          if (!vkAudio.crossOrigin && url.origin !== location.origin && url.protocol !== 'data:') return false;
+          context ??= new AudioContext(outputId ? { sinkId: { type: 'none' } } : {});
+          if (context.state !== 'running') context.resume().catch(() => {
+            if (outputId) host.postMessage(outputId + ':0:error');
+          });
+          context.createMediaElementSource(vkAudio).connect(context.destination);
+          current = vkPlayers.get(vkAudio);
+        } catch { return false; }
+      }
+      return !!current;
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (this instanceof HTMLAudioElement) observeVk(this);
+      return play.apply(this, args);
+    };
+    document.addEventListener('play', e => {
+      if (e.target instanceof HTMLAudioElement) observeVk(e.target);
+    }, true);
+    connectVkSite(() => vkAudio);
+    return;
+  }
 
   // A passive tap with no output. Only three band levels leave this view.
   let meter, tap, idle;
@@ -499,6 +594,7 @@
   function dismissPlayerMenu(menu) {
     // The popup can still be painted during its exit transition. Only
     // track an item from the menu we opened, never a user's own menu.
+    readMenuModes();
     const item = [...document.querySelectorAll(menuEntries)].find(visible);
     if (item) closingItem = new WeakRef(item);
     menu.click();
@@ -558,6 +654,7 @@
   window.liveChangerPrepareFrame = (id, width, height) => {
     if (frameRequest === id) return readyFrame === id;
     frameRequest = id;
+    finishModes();
     closeLyricsMenu();
     const deadline = performance.now() + 650;
     let frames = 0, inspected = false;
@@ -652,6 +749,7 @@
     return null;
   };
   window.liveChangerLyrics = (serial, request, timed) => {
+    if (request && modeRequest) return null;
     if (!request) {
       if (!serial) restoreLyrics();
       else if (lyrics?.serial === serial) {
@@ -849,6 +947,7 @@
   }
   window.liveChangerQueue = (read, cancel, edit) => {
     if (!read) return finishQueue(cancel);
+    if (modeRequest) return null;
     const panel = document.querySelector(fullscreen);
     const block = activeQueue(panel);
     if (block) {
@@ -915,7 +1014,7 @@
   };
   // Keep the site's transport as the clock. Crossfade before the worklet so
   // speed, effects, mute and output gain apply to either recording exactly once.
-  let replacement, pending, solo, soloContext, soloVolume, soloMuted = false;
+  let pending, solo, soloContext, soloVolume, soloMuted = false;
   const recording = id => `/.livechanger/original/${id}`;
   function recordingAudio(id) {
     const audio = new Audio();
@@ -1190,6 +1289,74 @@
     input.dispatchEvent(new Event('change', { bubbles: true }));
     return 'clicked';
   }
+  // My Vibe only mounts shuffle/repeat while its own context menu is open.
+  // Cache the site's flags, never the transient DOM nodes.
+  const modeItems = {
+    shuffle: '[data-test-id=VIBE_CONTEXT_MENU_SHUFFLE_ITEM]',
+    repeat: '[data-test-id=VIBE_CONTEXT_MENU_REPEAT_ITEM]',
+  };
+  let modeRequest, menuModes, modeKey;
+  function playbackMode(node) {
+    if (!enabled(node)) return 0;
+    const id = node.dataset.testId;
+    if (id === 'REPEAT_BUTTON_REPEAT_ONE' || /#repeat_(one|1)(_|$)/.test(node.querySelector('use')?.href?.baseVal || '') ||
+        (!id && /repeat (one|track)|повтор одного трека/i.test(node.ariaLabel || ''))) return 3;
+    return id === 'SHUFFLE_BUTTON_ON' || id === 'REPEAT_BUTTON_REPEAT_CONTEXT' ||
+      node.classList.contains('active') || node.className.includes('VibeContextMenu_item_active') ||
+      node.ariaChecked === 'true' || node.ariaPressed === 'true' ? 2 : 1;
+  }
+  function readMenuModes() {
+    let shuffle = document.querySelector(modeItems.shuffle);
+    let repeat = document.querySelector(modeItems.repeat);
+    // Some builds omit test IDs. Only inspect the popup owned by the
+    // player, never a similarly named action on a playlist or track card.
+    if (!shuffle && !repeat && (modeRequest || vibeMenu(playerBar())?.ariaExpanded === 'true')) {
+      for (const item of document.querySelectorAll('[role=menuitem], [class*=ContextMenu] button')) {
+        if (!visible(item)) continue;
+        const icon = iconName(item);
+        if (icon === 'shuffle') shuffle = item;
+        if (icon === 'repeat') repeat = item;
+      }
+    }
+    if (!visible(shuffle) && !visible(repeat)) return;
+    menuModes = { shuffle: playbackMode(shuffle), repeat: playbackMode(repeat) };
+    return { shuffle, repeat };
+  }
+  function finishModes() {
+    const request = modeRequest;
+    modeRequest = null;
+    closePlayerMenu(request);
+  }
+  window.liveChangerFinishModes = finishModes;
+  function useMenuMode(menu, action) {
+    if (!enabled(menu) || lyrics?.menu || queueView || dismissingMenu) return 'unavailable';
+    const items = readMenuModes();
+    if (!modeRequest) {
+      if (items) {
+        if (action === 'modes') return 'clicked';
+        if (!enabled(items[action])) return 'unavailable';
+        items[action].click();
+        return 'clicked';
+      }
+      if (menuVisible() || menu.ariaExpanded === 'true') return 'unavailable';
+      modeRequest = { menu, menuAt: performance.now() };
+      menu.click();
+      return 'waiting';
+    }
+    if (!items) {
+      if (performance.now() - modeRequest.menuAt < 600) return 'waiting';
+      menuModes ??= { shuffle: 0, repeat: 0 };
+      return modeRequest.clicked ? 'clicked' : 'unavailable';
+    }
+    if (action === 'modes') return 'clicked';
+    if (modeRequest.clicked) return menuModes[action] === modeRequest.before &&
+      performance.now() - modeRequest.clicked < 350 ? 'waiting' : 'clicked';
+    if (!enabled(items[action])) return 'unavailable';
+    modeRequest.before = menuModes[action];
+    modeRequest.clicked = performance.now();
+    items[action].click();
+    return 'waiting';
+  }
   window.liveChangerDock = (action, expected, amount) => {
     if (solo) return soloDock(action, expected, amount);
     const bar = playerBar();
@@ -1203,15 +1370,23 @@
     const artist = (artists.map(a => a.name).join(', ') || metadata?.artist || '').slice(0, 240);
     const albumId = Number(track?.pathname.match(/^\/album\/(\d+)\//)?.[1]) || 0;
     const key = JSON.stringify([trackId(track?.pathname), title, artist, source?.name]);
+    if (modeKey !== key) {
+      modeKey = key;
+      menuModes = null;
+    }
     const buttons = {};
     for (const button of bar?.querySelectorAll('button') || []) {
       const name = iconName(button);
-      const icon = ratingIcons.get(name) || name;
+      const id = button.dataset.testId || '';
+      const icon = id.startsWith('SHUFFLE_BUTTON') ? 'shuffle' : id.startsWith('REPEAT_BUTTON') ? 'repeat' :
+        ratingIcons.get(name) || name;
       // The desktop bar groups the ratings and menu under aria-hidden.
       // Prefer exposed controls over duplicates in that group.
-      if (icon && (visible(button) || (!buttons[icon] && ['like', 'dislike', 'more'].includes(icon) &&
+      if (icon && (visible(button) || (!buttons[icon] && ['like', 'dislike', 'more', 'shuffle', 'repeat'].includes(icon) &&
           button.getClientRects().length && getComputedStyle(button).visibility === 'visible'))) buttons[icon] = button;
     }
+    const menu = vibeMenu(bar) || (bar?.matches(vibeBar) && buttons.more);
+    if (menu && (!buttons.shuffle || !buttons.repeat) && !action) readMenuModes();
     const volume = bar?.querySelector('button:is([data-test-id=CHANGE_VOLUME_BUTTON],[class*=ChangeVolume_button])') || buttons.volume;
     const gain = bar?.querySelector('input[type=range]:is([data-test-id=CHANGE_VOLUME_SLIDER],[class*=ChangeVolume_slider]),' +
       ':is([data-test-id=CHANGE_VOLUME_SLIDER],[class*=ChangeVolume_root]) input[type=range]');
@@ -1224,6 +1399,8 @@
     const percent = enabled(gain) ? Math.round(100 * gain.valueAsNumber / Number(gain.max)) : null;
     if (action) {
       if (key !== expected) return 'changed';
+      if (action === 'modes' || ((action === 'shuffle' || action === 'repeat') && (!buttons[action] || modeRequest)))
+        return useMenuMode(menu, action);
       if (action === 'volume') {
         if (!enabled(gain) || !Number.isFinite(amount) || amount < 0 || amount > 100) return 'unavailable';
         if (amount > 0) setQuiet(Math.min(1, amount));
@@ -1267,12 +1444,13 @@
     // A change on the website itself takes precedence. A hidden slider or
     // mute must not forget the fine level when the listener unmutes.
     if (!muted && percent > 1) setQuiet(1);
-    const repeatOne = /one|одного|трека/i.test(buttons.repeat?.ariaLabel || '') ||
-      /repeat_(one|1)/.test(buttons.repeat?.querySelector('use')?.href?.baseVal || '');
     return { key, title, artist, artists, albumId, trackId: trackId(track?.pathname), cover, artworkTitle, artworkArtist,
       source: source?.name, clock: window.liveChangerRate(),
       volume: percent === 1 ? quiet : percent, seek: seekable,
-      shuffle: rating(buttons.shuffle), repeat: enabled(buttons.repeat) && repeatOne ? 3 : rating(buttons.repeat),
+      needsModes: enabled(menu) && (!buttons.shuffle || !buttons.repeat) && !menuModes && !!title &&
+        !queueView && !lyrics?.menu && !modeRequest && !dismissingMenu && !menuVisible(),
+      shuffle: buttons.shuffle ? playbackMode(buttons.shuffle) : menu && menuModes?.shuffle || 0,
+      repeat: buttons.repeat ? playbackMode(buttons.repeat) : menu && menuModes?.repeat || 0,
       mute: enabled(volume) ? muted ? 2 : 1 : 0, like: rating(buttons.like), dislike: rating(buttons.dislike),
       previous: enabled(buttons.previous), next: enabled(buttons.next), toggle: enabled(toggle), seed: enabled(buttons.more) };
   };

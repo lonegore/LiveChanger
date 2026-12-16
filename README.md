@@ -29,10 +29,16 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 | Built-in service | Status |
 | --- | --- |
 | <img src="docs/icons/yandex-music.svg" width="18" height="18" align="absmiddle" alt=""> **Yandex Music** | Available (Web) |
-| <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> VK Music | Planned |
 | <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> Spotify | Planned |
-| <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> SoundCloud | Planned |
+| <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> **VK Music** | Web · Beta |
 | <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
+| <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> SoundCloud | Planned |
+
+In **Services**, click the current service name next to the arrow to choose **Yandex Music** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
+
+To open your preferred site on launch, go to **Settings → Appearance**, set **Startup tab** to **Services** and choose a **Startup service**. If you start on another tab, the site loads when you first open **Services**.
+
+For **VK Music**, sign in with VK ID, play a track and click **Start**. Your VK profile is stored separately in `Data/VKMusic`.
 
 Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 
@@ -43,7 +49,7 @@ Open **Services** to play **My Vibe**, browse your collection or search Yandex M
 <details>
 <summary>Catalog, alternate recordings and account access</summary>
 
-**Catalog · Beta** opens LiveChanger’s own view of Yandex Music. Scroll through liked tracks without changing pages. Use **Site** to return to the full web player.
+Click **Yandex Music** next to the arrow above the site to open the service picker and LiveChanger’s own catalog (Beta). Scroll through liked tracks without changing pages. Use **Site** to return to the full web player.
 
 **Originals** in the catalog uses the [F_ckCensor community index](https://github.com/fcensor-data/FkCensorData). Click **FC** to switch versions for a matching song. Automatic replacement is off by default. Recordings, lyrics and artwork are fetched separately from the community repositories.
 
@@ -123,7 +129,7 @@ If you select a player before playback starts, play music on this computer. Live
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
-**Built-in Yandex Music** sends stereo audio directly to LiveChanger before the Windows mixer. When **Diagnostics** shows **Output via LiveChanger**, only LiveChanger plays the sound. Adjust the volume in the player or use the LiveChanger slider on the device selected in **Settings → Audio → Output device**. After you press **Stop**, playback returns to the web player.
+**Built-in Yandex Music and VK Music** use the device selected in **Settings → Audio → Output device** even before you press **Start**. **Start** enables speed control and effects. **Stop** returns playback to 1× on the same device. When **Diagnostics** shows **Output via LiveChanger**, adjust the volume in the player or use the LiveChanger slider in the Windows mixer. If direct output is unavailable, the website uses its usual output.
 
 **Why does an external app’s Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
 

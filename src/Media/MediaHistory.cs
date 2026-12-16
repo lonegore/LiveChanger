@@ -88,14 +88,24 @@ internal sealed class TrackInfo(string title, string artist, string album)
     // stable identity as this observation moves through the capture queue.
     private static long nextKey;
     public long Key { get; } = Interlocked.Increment(ref nextKey);
-    public string? Artwork { get; private set; }
-    public ArtworkStatus ArtworkStatus { get; private set; }
+    private bool playerMissingArtwork;
+    private string? thumbnailImage;
+    private ArtworkStatus thumbnailStatus;
+    public string? Artwork => playerMissingArtwork ? null : thumbnailImage;
+    public ArtworkStatus ArtworkStatus => playerMissingArtwork ? ArtworkStatus.Missing : thumbnailStatus;
     private int artworkEdge;
     public bool HasSmallArtwork => artworkEdge is > 0 and < 320;
-    public bool NeedsCoverUpgrade => artworkEdge < 1000;
+    public bool NeedsCoverUpgrade => !playerMissingArtwork && artworkEdge < 1000;
     public bool CanUpgradeTo(int edge) => edge > artworkEdge;
     public string? PlayerCover { get; private set; }
     private bool recovering;
+
+    public void SetPlayerArtworkAvailable(string name, string performer, bool available)
+    {
+        if (!Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+        playerMissingArtwork = !available;
+    }
 
     // Store just the image key with this observation. By the time the FIFO
     // reaches it the web player may already be showing another album.
@@ -117,24 +127,24 @@ internal sealed class TrackInfo(string title, string artist, string album)
 
     public async Task LoadArtworkAsync(Windows.Storage.Streams.IRandomAccessStreamReference? thumbnail, string sessionId)
     {
-        if (thumbnail == null && Artwork != null) return;
+        if (thumbnail == null && thumbnailImage != null) return;
         var result = await TrackArtwork.ReadAsync(thumbnail, sessionId);
-        if (Artwork == null || (result.Image != null && result.Edge >= artworkEdge && result.Image != Artwork))
-            (ArtworkStatus, Artwork, artworkEdge) = result;
+        if (thumbnailImage == null || (result.Image != null && result.Edge >= artworkEdge && result.Image != thumbnailImage))
+            (thumbnailStatus, thumbnailImage, artworkEdge) = result;
     }
 
     public async Task RecoverArtworkAsync(string sessionId)
     {
-        if (recovering || Artwork != null) return;
+        if (recovering || thumbnailImage != null) return;
         recovering = true;
         try
         {
             var result = await Task.Run(() => TrackArtwork.ReadFreshAsync(this, sessionId));
-            if (Artwork != null) return;
+            if (thumbnailImage != null) return;
             if (result.Image != null)
-                (ArtworkStatus, Artwork, artworkEdge) = (ArtworkStatus.Recovered, result.Image, result.Edge);
-            else if (ArtworkStatus is ArtworkStatus.Loading or ArtworkStatus.Missing)
-                ArtworkStatus = result.Status;
+                (thumbnailStatus, thumbnailImage, artworkEdge) = (ArtworkStatus.Recovered, result.Image, result.Edge);
+            else if (thumbnailStatus is ArtworkStatus.Loading or ArtworkStatus.Missing)
+                thumbnailStatus = result.Status;
         }
         finally { recovering = false; }
     }

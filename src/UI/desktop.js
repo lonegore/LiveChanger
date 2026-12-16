@@ -46,10 +46,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     clearQueue();
   }
   function updateQueue(media) {
-    queueButton.disabled = !media.embedded;
-    text($('#up-next-help'), media.embedded ? bilingual('Дальше в очереди', 'Up next')
+    queueButton.disabled = !media.embedded || media.vk;
+    text($('#up-next-help'), !queueButton.disabled ? bilingual('Дальше в очереди', 'Up next')
       : bilingual('Очередь доступна во встроенной Яндекс Музыке.', 'Queue is available in the built-in Yandex Music player.'));
-    if (!media.embedded) return closeQueue();
+    if (queueButton.disabled) return closeQueue();
     if (queuePanel.hidden) return;
     const key = queueKey(media);
     if (queueIdentity === key || queueEdit?.action === 'play') return;
@@ -500,7 +500,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     for (const selector of ['#mode', '#process', '#cable', '#refresh-devices'])
       $(selector).disabled = !audio.idle;
     $('#output').disabled = !audio.idle || !devices.endpoints.length;
-    const embeddedName = bilingual('Яндекс Музыка (встроенная)', 'Yandex Music (built-in)');
+    const embeddedName = devices.vkMusic ? bilingual('VK Музыка (встроенная)', 'VK Music (built-in)')
+      : bilingual('Яндекс Музыка (встроенная)', 'Yandex Music (built-in)');
     populate('#process', devices.processes.map((item) =>
       item.embedded ? { id: item.id, name: embeddedName } : item), audio.source, choose);
     populate('#cable', devices.endpoints, audio.cable, choose);
@@ -532,7 +533,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     pauseBehavior.value = audio.pauseBehavior ?? 'keep';
     pauseBehavior.disabled = !audio.byProcess || audio.directSelected;
     text($('#pause-note'), audio.directSelected
-      ? bilingual('В прямом режиме паузой управляет Яндекс Музыка.', 'Yandex Music handles pauses in direct mode.')
+      ? bilingual('В прямом режиме паузой управляет сам сервис.', 'The music service handles pauses in direct mode.')
       : !audio.byProcess
       ? bilingual('Доступно при захвате одного приложения.', 'Available when capturing a single app.')
       : pauseBehavior.value === 'compensate'
@@ -568,7 +569,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     text($('#effect-status'), audio.musicEffectsFailed
       ? bilingual('Не удалось подключить эффекты. Выберите «Захват с эффектами».', 'Effects unavailable. Choose “Capture with effects”.')
       : audio.bassPreview ? bilingual('Бас · Прослушивание на 1×', 'Bass · Preview at 1×')
-      : audio.directMusic ? bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct')
+      : audio.directMusic ? (media.vk ? bilingual('VK Музыка · Напрямую', 'VK Music · Direct')
+        : bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct'))
       : audio.capturing
       ? audio.paused ? bilingual('Пауза', 'Paused') : bilingual('Захват включён', 'Capture active')
       : audio.starting || audio.resuming ? help
@@ -638,7 +640,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       : media.embedded && media.repeat ? bilingual('Повтор очереди', 'Repeat queue') : bilingual('Повтор', 'Repeat'));
     for (const action of ['like', 'dislike']) {
       const button = $(`#${action}-button`);
-      button.hidden = !media.embedded;
+      button.hidden = !media.embedded || media.vk;
       button.disabled = !media[action];
       button.setAttribute('aria-pressed', media[action] === 2);
     }
@@ -761,11 +763,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   theme.value = ['dark', 'custom'].includes(appearance.theme) ? appearance.theme : 'cover';
   const startupTab = $('#startup-tab');
   startupTab.value = tabs.some(tab => tab.dataset.view === appearance.startupTab) ? appearance.startupTab : 'player';
+  const startupService = $('#startup-service');
+  startupService.value = appearance.startupService === 'vk' ? 'vk' : 'yandex';
   if (/^#[0-9a-f]{6}$/i.test(appearance.accent)) accent.value = appearance.accent;
   saveAppearance = () => {
     send('appearance', {
       language: language.value,
       startupTab: startupTab.value,
+      startupService: startupService.value,
       theme: theme.value,
       accent: accent.value,
       motion: motion.value === 'on',
@@ -781,6 +786,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   };
   language.addEventListener('change', saveAppearance);
   startupTab.onchange = saveAppearance;
+  startupService.onchange = saveAppearance;
   function applyTheme() {
     const custom = theme.value === 'custom';
     const onSite = speedPanel.hasAttribute('data-site');
@@ -797,10 +803,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     app.toggleAttribute('data-site-glow', !!wave);
     $('#accent-row').hidden = !custom;
     text($('#accent-hex'), accent.value.toUpperCase());
-    if (onSite) {
-      // Give both compositors the same opaque backing for the corner pixels.
+    if (onSite && $('#services').hasAttribute('data-vk')) {
+      // Only VK has a tinted inset around its native view.
       const [r, g, b] = tint.map((channel, i) => Math.round(channel * .24 + [15, 14, 19][i]));
-      $('#music-frame').style.backgroundColor = `rgb(${r} ${g} ${b})`;
+      $('#music-frame').style.setProperty('--vk-rim', `rgb(${r} ${g} ${b})`);
       send('musicRim', (r << 16) | (g << 8) | b);
     }
     const color = `rgb(${tint.join(' ')})`;
@@ -1060,7 +1066,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       artworkResolution = '';
       showArtworkStatus(state?.media.artworkStatus);
       if (data.artwork) loadArtwork(data.artwork, JSON.stringify([state?.media.title, state?.media.artist]));
-      else if (state?.media.title) emptyTimer = setTimeout(() => loadArtwork('cover-empty.svg'), 1500);
+      else if (state?.media.title) emptyTimer = setTimeout(() => loadArtwork('cover-empty.svg'), state.media.vk ? 180 : 1500);
       else loadArtwork('cover-empty.svg');
     } else if (data.type === 'state') {
       state = data;

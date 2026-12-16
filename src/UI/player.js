@@ -527,6 +527,7 @@ function hintText(node) {
     return [node.dataset.lyricStatus, action, bilingual('ПКМ — автосмещение', 'Right-click for auto layout')]
       .filter(Boolean).join('\n');
   }
+  if (node.id === 'music-return') return bilingual('Сменить сервис', 'Switch service');
   if (node.id === 'music-glow') return node.getAttribute('aria-pressed') === 'true'
     ? bilingual('Отключить цвет «Моей волны»', 'Turn off My Vibe colors')
     : bilingual('Включить цвет «Моей волны»', 'Turn on My Vibe colors');
@@ -569,8 +570,10 @@ function scheduleHint(event) {
     let y = above >= 10 ? above : anchor.bottom - bounds.top + 8;
     if (node.closest('.music-tools')) {
       // The native page covers any part of the hint below the toolbar.
-      y = Math.min(y, $('.music-site').getBoundingClientRect().top - bounds.top - height - 2);
-      if (above < 10) x = box.left - bounds.left - width - 8;
+      if (above < 10) {
+        x = box.left - bounds.left - width - 8;
+        y = box.top - bounds.top + (box.height - height) / 2;
+      }
     }
     if (node.closest('.speed-panel[data-site]')) y = Math.max(y, speedPanel.getBoundingClientRect().top - bounds.top - 6);
     if (node === seek.parentElement && box.bottom + height + 12 < $('.audio').getBoundingClientRect().top)
@@ -763,7 +766,7 @@ function updateSpeedPanel() {
   speedPanel.classList.toggle('active', visible);
   speedPanel.inert = !visible;
   if (visible) {
-    musicDock.inert = !services || onSite;
+    musicDock.inert = !services || onSite || services.hasAttribute('data-vk');
     for (const row of speedRows) row.inert = !musicDock.inert;
   }
   if (!visible || !musicDock.inert) closeEditor();

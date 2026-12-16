@@ -553,6 +553,15 @@ static void CheckServices()
         && !YandexMusic.IsPageTitle("Яндекс Музыка", "Исполнитель")
         && !YandexMusic.IsPageTitle("Yandex Music Festival", ""),
         "Skip transient browser headings without discarding track credits.");
+    var vk = MusicProvider.Vk;
+    Require(vk.Allows(vk.Home.AbsoluteUri) && vk.IsPlayer("https://vk.ru/music")
+        && vk.Allows("https://id.vk.com/") && !vk.IsPlayer("https://id.vk.com/")
+        && !vk.Allows("https://vk.com.example.org/") && !vk.Allows("https://vk.ru:8080/music")
+        && !vk.IsPlayer("http://vk.com/music") && !vk.Allows("https://user@vk.com/")
+        && !vk.Allows(YandexMusic.Home.AbsoluteUri) && !MusicProvider.Yandex.IsPlayer(vk.Home.AbsoluteUri)
+        && !MusicProvider.Yandex.IsPlayer(YandexMusic.Login.AbsoluteUri)
+        && vk.Profile != MusicProvider.Yandex.Profile && vk.Key != MusicProvider.Yandex.Key,
+        "Keep music profiles, playback sources and sign-in origins separate.");
     Require(YandexMusic.IsSite("https://sso.passport.yandex.ru/prepare?finish=https%3A%2F%2Fmusic.yandex.ru%2F")
         && YandexMusic.IsSite("https://sso.ya.ru/sync")
         && !YandexMusic.IsSite("https://sso.passport.yandex.ru.example.org/prepare")
@@ -706,6 +715,14 @@ static async Task CheckLateArtworkAsync()
     Require(first.Artwork == earlier, "A low-resolution thumbnail must not replace the better cover.");
     await retry.LoadArtworkAsync(null, "Player");
     Require(first.Artwork == earlier, "An empty update must not erase the existing cover.");
+    next.SetPlayerArtworkAvailable("Second", "Artist", false);
+    await next.LoadArtworkAsync(RandomAccessStreamReference.CreateFromStream(changed), "Player");
+    next.SetPlayerArtworkAvailable("First", "Artist", true);
+    Require(history.At(Rate * 6)?.Track.Artwork == null && next.ArtworkStatus == ArtworkStatus.Missing &&
+        !next.NeedsCoverUpgrade && history.At(Rate * 3)?.Track.Artwork == earlier,
+        "A stale Windows thumbnail must not override a confirmed empty player cover or alter queued tracks.");
+    next.SetPlayerArtworkAvailable("Second", "Artist", true);
+    Require(next.Artwork == earlier, "Two tracks can legitimately share the same album image.");
     Console.WriteLine("Artwork: late, replaced and missing thumbnails stay with the correct queued track.");
 }
 

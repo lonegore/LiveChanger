@@ -172,3 +172,41 @@ paint();
 assert.equal(prepare(3), true);
 assert.equal(closes, 1);
 console.log('Services: restored My Vibe after missing lyrics and retained manual fullscreen.');
+
+// My Vibe may expose modes ONLY in the player menu, with no test IDs.
+// Model its asynchronous updates and ensure a retry never toggles twice.
+let popup = false, shuffles = 0;
+const modeControl = icon => ({
+  ...control(icon), dataset: {}, isConnected: true, closest: () => null,
+  classList: { contains: () => false }, className: '', getClientRects: () => [{}],
+});
+const more = { ...modeControl('more'), click() { popup = !popup; } };
+const mix = { ...modeControl('shuffle'), click() { shuffles++; } };
+const loop = modeControl('repeat_one');
+const player = {
+  matches: () => true, querySelector: () => null,
+  querySelectorAll: selector => selector === 'button' ? [more] : [],
+};
+document.querySelector = selector => selector.includes('VibePlayerBar_root') ? player : null;
+document.querySelectorAll = selector => popup && selector.includes('menuitem') ? [mix, loop] : [];
+const dock = window.liveChangerDock;
+const { key, needsModes } = dock();
+assert.equal(needsModes, true);
+assert.equal(dock('modes', key), 'waiting');
+assert.equal(dock('modes', key), 'clicked');
+window.liveChangerFinishModes();
+assert.equal(popup, false);
+assert.deepEqual([dock().shuffle, dock().repeat], [1, 3]);
+assert.equal(dock('shuffle', key), 'waiting');
+assert.equal(dock('shuffle', key), 'waiting');
+assert.equal(dock('shuffle', key), 'waiting');
+mix.className = 'VibeContextMenu_item_active__test';
+assert.equal(dock('shuffle', key), 'clicked');
+window.liveChangerFinishModes();
+assert.equal(shuffles, 1);
+assert.equal(dock().shuffle, 2);
+metadata.title = 'Next track';
+assert.equal(dock('shuffle', key), 'changed');
+assert.equal(popup, false);
+assert.equal(dock().needsModes, true);
+console.log('My Vibe: hidden shuffle/repeat, delayed state, menu cleanup and stale command rejection passed.');

@@ -39,6 +39,9 @@
       <symbol id="spotify" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="10" /><path d="M5.5 9q6.7-2.2 13 1M6.5 12.5q5.7-1.8 11 1M7.5 16q5-1.5 9 .8" />
       </symbol>
+      <symbol id="vk" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M1 6h3.75c.4 4.9 2.45 7.1 4.53 7.63V6h3.62v4.4c2.07-.26 4.27-2.33 5.04-4.4h3.75a10.1 10.1 0 0 1-4.66 6.08A10.75 10.75 0 0 1 22.6 18.7h-4c-.78-2.33-2.85-4.27-5.7-4.66v4.66h-.52C5.52 18.7 1.38 14.17 1 6Z"/>
+      </symbol>
       <symbol id="soundcloud" viewBox="0 0 24 24">
         <path d="M2 13v3m3-6v8m3-10v10m3-11a6 6 0 0 1 9 5 3 3 0 0 1-1 6h-8Z" />
       </symbol>
@@ -619,11 +622,14 @@
                 <button aria-pressed="false" aria-controls="spotify-panel">
                   <svg class="icon" aria-hidden="true"><use href="#spotify" /></svg><span>Spotify</span>
                 </button>
-                <button aria-pressed="false" aria-controls="soundcloud-panel">
-                  <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><span>SoundCloud</span>
+                <button aria-pressed="false" aria-controls="vk-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#vk" /></svg><span data-en="VK Music">VK Музыка</span>
                 </button>
                 <button aria-pressed="false" aria-controls="apple-panel">
                   <svg class="icon" aria-hidden="true"><use href="#music" /></svg><span>Apple Music</span>
+                </button>
+                <button aria-pressed="false" aria-controls="soundcloud-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><span>SoundCloud</span>
                 </button>
               </div>
             </div>
@@ -637,7 +643,10 @@
           <div class="music-tools" inert>
             <div class="tab-strip catalog-wing">
               <span class="glass-layer" aria-hidden="true"></span>
-              <button id="music-return" data-en="Catalog · Beta">Каталог · Бета</button>
+              <button id="music-return" aria-controls="service-picker">
+                <span></span>
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
             </div>
             <span id="music-host"></span>
             <div class="tab-strip site-wing">
@@ -841,6 +850,11 @@
           <div class="service-panel placeholder" id="spotify-panel" inert>
             <svg class="icon"><use href="#spotify" /></svg><h1>Spotify</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
           </div>
+          <div class="service-panel placeholder" id="vk-panel" inert>
+            <svg class="icon" aria-hidden="true"><use href="#vk" /></svg>
+            <h1 data-en="VK Music">VK Музыка</h1>
+            <button class="action" id="vk-home" data-en="Open site">Открыть сайт</button>
+          </div>
           <div class="service-panel placeholder" id="soundcloud-panel" inert>
             <svg class="icon"><use href="#soundcloud" /></svg><h1>SoundCloud</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
           </div>
@@ -902,7 +916,7 @@
           </div>
           <div class="music-site" hidden>
             <div id="music-frame" role="status">
-              <span data-en="Opening Yandex Music…">Открываем Яндекс Музыку…</span>
+              <span data-en="Opening site…">Открываем сайт…</span>
               <span data-en="Could not open the page. Try reloading." hidden>Не удалось открыть страницу. Попробуйте обновить.</span>
             </div>
           </div>
@@ -955,6 +969,14 @@
                   </select>
                 </label>
                 <label class="field">
+                  <span data-en="Startup service">Сервис при запуске</span>
+                  <select id="startup-service" aria-describedby="startup-service-note">
+                    <option value="yandex" data-en="Yandex Music">Яндекс Музыка</option>
+                    <option value="vk" data-en="VK Music">VK Музыка</option>
+                  </select>
+                </label>
+                <p id="startup-service-note" hidden data-en="Opens the first time you visit Services after starting LiveChanger.">Откроется при первом переходе в «Сервисы» после запуска LiveChanger.</p>
+                <label class="field">
                   <span data-en="Theme">Тема приложения</span>
                   <select id="theme">
                     <option value="cover" data-en="From cover">По обложке</option>
@@ -1006,7 +1028,7 @@
                   <select id="session"></select>
                 </label>
                 <label class="field">
-                  <span data-en="Yandex Music">Яндекс Музыка</span>
+                  <span data-en="Built-in player">Встроенный плеер</span>
                   <select id="music-mode" aria-describedby="music-mode-help">
                     <option value="direct" data-en="Direct with effects">Напрямую с эффектами</option>
                     <option value="capture" data-en="Capture with effects">Захват с эффектами</option>

@@ -222,7 +222,7 @@ internal sealed partial class MainForm
                 return;
             long? frame = ReferenceEquals(audio, observedRun) ? observedFrame : null;
             if (info == null || string.IsNullOrWhiteSpace(info.Title) ||
-                (MusicSelected && YandexMusic.IsPageTitle(info.Title, info.Artist)))
+                (MusicSelected && !VkMusic && YandexMusic.IsPageTitle(info.Title, info.Artist)))
             {
                 MarkMetadataGap(frame ?? audio?.Queue.Status.Written ?? 0);
                 return;
@@ -456,7 +456,7 @@ internal sealed partial class MainForm
 
     // Yandex Music's Media Session handler ignores seekTime == 0.
     private long SeekTicks(TimeSpan target) =>
-        MusicSelected && target == TimeSpan.Zero ? TimeSpan.TicksPerMillisecond : target.Ticks;
+        MusicSelected && !VkMusic && target == TimeSpan.Zero ? TimeSpan.TicksPerMillisecond : target.Ticks;
 
     private async Task SeekAsync(double progress)
     {

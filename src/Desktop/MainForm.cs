@@ -87,6 +87,7 @@ internal sealed partial class MainForm : Form
             PollMusicTrack();
             PollMedia();
             if (pendingStart != null) TryResumeProcessing();
+            SyncDryOutput();
             if ((!minimized || pendingStart != null) && !checkingSource && Environment.TickCount64 >= nextSourceCheck &&
                 PendingPlayer is { } pending)
                 _ = FindPlayerAudioAsync(pending);
@@ -164,7 +165,7 @@ internal sealed partial class MainForm : Form
         if (pendingStart is not { } saved || !Idle || loadingSessions || checkingSource || !pageReady) return;
         switch (saved.Kind)
         {
-            case MusicKey when byProcess && MusicSelected && musicReady && musicDetected:
+            case var key when key == MusicKey && byProcess && MusicSelected && musicReady && musicDetected:
                 break;
             case "system" when !byProcess && settings.EntireComputer:
                 break;
@@ -326,6 +327,13 @@ internal sealed partial class MainForm : Form
         var source = byProcess ? process : null;
         if (byProcess && (MusicSelected || (browser > 0 && source?.Id == browser)))
         {
+            if (dryOutput is { } ready && dryDevice == target.Id && dryCapture == !direct)
+            {
+                ready.Queue.ConfigureEffects(effects);
+                dryOutput = null;
+                return ready;
+            }
+            if (dryOutput != null) ReleaseWebOutput();
             var run = AudioRun.OpenWeb(target, speed / 100.0, limit, direct);
             try
             {
@@ -352,23 +360,38 @@ internal sealed partial class MainForm : Form
     {
         if (audio != null || directMusic)
         {
-            Stop();
+            Stop(keepOutput: true);
             return;
         }
         if (!CanStart) return;
         bool direct = DirectSelected;
         int browser = musicBrowserId;
+        var vkPlayer = direct && VkMusic && dryOutput == null ? musicSite?.CoreWebView2 : null;
         var source = process;
-        bool SourceChanged() => direct ? !DirectSelected || browser != musicBrowserId : byProcess && source != process;
+        bool embedded = byProcess && MusicSelected;
+        bool SourceChanged() => embedded ? !MusicSelected || browser != musicBrowserId : byProcess && source != process;
         starting = true;
         error = null;
         SendState();
         try
         {
+            if (installingOutput is { IsCompleted: false } pending)
+            {
+                await pending;
+                if (IsDisposed || closeAfterStart || SourceChanged()) return;
+            }
+            if (!MusicSelected && webOutputScript != null) ReleaseWebOutput();
             if (bassPreview)
             {
                 bassPreview = false;
                 await SyncMusicAsync(0);
+                if (IsDisposed || closeAfterStart || SourceChanged()) return;
+            }
+            // Change the playing element before opening WASAPI and negotiating
+            // the PCM bridge. The final sync below also picks up slider changes.
+            if (vkPlayer != null)
+            {
+                await vkPlayer.ExecuteScriptAsync(FormattableString.Invariant($"window.liveChangerRate?.({speed})"));
                 if (IsDisposed || closeAfterStart || SourceChanged()) return;
             }
             AudioRun? opened;
@@ -410,6 +433,8 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
+            if (vkPlayer != null && !directMusic && !IsDisposed && musicSite?.CoreWebView2 == vkPlayer)
+                await SyncMusicAsync(0);
             starting = false;
             if (closeAfterStart)
                 Close();
@@ -422,8 +447,9 @@ internal sealed partial class MainForm : Form
         else audio?.Queue.Configure(speed / 100.0, limit);
     }
 
-    private void Stop(Notice? reason = null)
+    private void Stop(Notice? reason = null, bool keepOutput = false)
     {
+        bool wasDirect = directMusic;
         if (directMusic)
         {
             directMusic = false;
@@ -433,12 +459,31 @@ internal sealed partial class MainForm : Form
         var current = audio;
         audio = null;
         history.Clear();
-        try { current?.Dispose(); }
+        try
+        {
+            if (keepOutput && current?.WebInput != null && current.Failure == null && WantsWebOutput)
+            {
+                current.Queue.ConfigureEffects(effects with { Bypassed = true });
+                if (!wasDirect)
+                {
+                    current.Queue.Configure(1, limit);
+                    current.JumpToLive();
+                    current.SetPaused(false);
+                }
+                dryOutput = current;
+                dryDevice = output!.Id;
+                dryCapture = !wasDirect;
+            }
+            else current?.Dispose();
+        }
         catch (Exception ex)
         {
             reason = new($"Ошибка при завершении аудиосеанса: {ex.Message}", $"Error closing the audio session: {ex.Message}");
         }
-        finally { ReleaseWebOutput(); }
+        finally
+        {
+            if (dryOutput == null || !keepOutput) ReleaseWebOutput();
+        }
         error = reason;
         PaintMedia();
     }
@@ -573,7 +618,7 @@ internal sealed partial class MainForm : Form
             case "appearance" when value.ValueKind == JsonValueKind.Object:
                 var language = settings.Appearance?.Language;
                 SaveSettings(settings with { Appearance = value.Deserialize<Appearance>(WebJson) });
-                if (language != settings.Appearance?.Language && musicSite?.CoreWebView2 is { } site)
+                if (!VkMusic && language != settings.Appearance?.Language && musicSite?.CoreWebView2 is { } site)
                     SetMusicLanguage(site);
                 break;
             case "refreshDevices" when Idle:
@@ -609,6 +654,7 @@ internal sealed partial class MainForm : Form
                 if (endpoints.FirstOrDefault(e => e.Id == text) is not { } selectedOutput) break;
                 error = null;
                 output = selectedOutput;
+                webOutputFailed = false;
                 SaveSettings(settings with { OutputId = selectedOutput.Id });
                 break;
             case "cable" when Idle && !byProcess:
@@ -737,6 +783,7 @@ internal sealed partial class MainForm : Form
                 error = null;
                 break;
         }
+        SyncDryOutput();
         SendState();
     }
 
@@ -750,10 +797,15 @@ internal sealed partial class MainForm : Form
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null || directMusic ? null : meter!.Value.Seconds + current.OutputSeconds;
-        var diagnostic = current?.WebInput != null ? new Notice("Яндекс Музыка · Вывод через LiveChanger", "Yandex Music · Output via LiveChanger") :
-            bassPreview ? new("Яндекс Музыка · Прослушивание баса на 1×", "Yandex Music · Bass preview at 1×") :
+        string serviceRu = VkMusic ? "VK Музыка" : "Яндекс Музыка";
+        string serviceEn = VkMusic ? "VK Music" : "Yandex Music";
+        var diagnostic = current?.WebInput != null ? new Notice($"{serviceRu} · Вывод через LiveChanger", $"{serviceEn} · Output via LiveChanger") :
+            bassPreview ? new($"{serviceRu} · Прослушивание баса на 1×", $"{serviceEn} · Bass preview at 1×") :
+            dryOutput != null ? new($"{serviceRu} · Вывод через LiveChanger · 1×", $"{serviceEn} · Output via LiveChanger · 1×") :
+            webOutputFailed && MusicSelected ? new("Вывод через сайт · Прямой вывод недоступен",
+                "Web output · Direct output unavailable") :
             directMusic ? new("Вывод через сайт · Звук окна может быть недоступен", "Web output · Window audio may be unavailable") :
-            DirectSelected ? new("Яндекс Музыка · Обработка выключена", "Yandex Music · Processing off") :
+            DirectSelected ? new($"{serviceRu} · Обработка выключена", $"{serviceEn} · Processing off") :
             starting ? new("Открытие WASAPI…", "Opening WASAPI…") :
             current == null ? new("Захват выключен", "Capture stopped") :
             byProcess ? new("Захват приложения включён, оригинал приглушён", "App capture active, original audio attenuated") :
@@ -819,6 +871,7 @@ internal sealed partial class MainForm : Form
             },
             devices = new
             {
+                vkMusic = VkMusic,
                 processes = processes.Select(p => new Option(ProcessKey(p), p.ToString(), p.Id == musicBrowserId)),
                 endpoints = endpoints.Select(e => new Option(e.Id, e.Name)),
                 sessions = sessions.Select(s => new Option(s.Key, s.Name, s.Key == MusicKey)),
@@ -847,7 +900,8 @@ internal sealed partial class MainForm : Form
                 canPrevious = buttons.Previous,
                 canNext = buttons.Next,
                 embedded = MusicSelected,
-                lyricsKey = MusicSelected ? display?.Track.Key : null,
+                vk = MusicSelected && VkMusic,
+                lyricsKey = MusicSelected && !VkMusic ? display?.Track.Key : null,
                 canClickLyrics = CanClickLyrics,
                 musicKey = music?.Key,
                 queueIndex = MusicQueueSelected ? musicIndex : -1,

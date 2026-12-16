@@ -240,7 +240,7 @@ function connectLyrics(send) {
     update(value) {
       media = value;
       pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
-      button.hidden = !media.embedded;
+      button.hidden = !media.embedded || media.vk;
       if (button.hidden && options.matches(':popover-open')) options.hidePopover();
       applyPreference();
     },

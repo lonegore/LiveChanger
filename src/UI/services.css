@@ -10,10 +10,18 @@
   container-type: size;
 }
 .services .effect-island {
+  --count: 5;
   --track-width: var(--picker-width);
   grid-template-rows: 2.8em;
   margin-bottom: 12px;
   align-self: start;
+}
+.services .effect-island:has(.nav-window:not([inert])) {
+  --track-width: calc(720px + var(--room) * .30);
+}
+#vk-home {
+  margin-top: .6em;
+  padding: .7em 1.4em;
 }
 .services #service-picker[inert] {
   margin-bottom: calc(-2.8em - 2 * var(--inset));
@@ -257,7 +265,7 @@
   box-shadow: 0 2px 4px -1px #0005, 0 8px 18px -5px #0006;
 }
 .services[data-split] .catalog-wing {
-  translate: calc(-50% - var(--travel)) 0;
+  translate: calc(-50% - var(--travel) - 3px) 0;
 }
 .services[data-split] .site-wing {
   translate: calc(50% + var(--travel)) 0;
@@ -374,6 +382,11 @@
   color: var(--ink);
   box-shadow: inset 0 0 0 1px #ffffff15;
 }
+#music-return {
+  gap: .35em;
+  padding-inline: .85em .6em;
+  white-space: nowrap;
+}
 #music-return:hover {
   background: #ffffff2b;
 }
@@ -383,7 +396,7 @@
   display: grid;
   place-items: center;
   color: var(--muted);
-  background-color: #323138;
+  background-color: var(--vk-rim, #323138);
   border-radius: 13px;
 }
 /* Extend the solid colour under both sides of the native clip. Otherwise
@@ -396,8 +409,17 @@
   background-color: inherit;
   z-index: -1;
 }
+/* Keep the marble visible up to a thin, neutral inner edge. The native
+   Yandex view blends into this same colour, independent of My Vibe. */
+.services:not([data-vk]) #music-frame {
+  background-color: #0c0c0c;
+}
+.services:not([data-vk]) #music-frame::before {
+  inset: -1px;
+  border-radius: 14px;
+}
 @media (prefers-reduced-motion: no-preference) {
-  #music-frame {
+  .services[data-vk] #music-frame {
     transition: background-color var(--flow);
   }
 }

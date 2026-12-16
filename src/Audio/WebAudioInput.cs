@@ -17,12 +17,12 @@ internal sealed class WebAudioInput(VarispeedQueue queue) : IWaveProvider
     public WaveFormat WaveFormat => queue.WaveFormat;
 
     // Called before releasing the previous mapping, even during navigation.
-    public void Attach(IntPtr address)
+    public void Attach(IntPtr address, bool fromLive = false)
     {
         lock (gate)
         {
             buffer = address;
-            read = 0;
+            read = fromLive && address != IntPtr.Zero ? Written() : 0;
         }
     }
 

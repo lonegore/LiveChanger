@@ -23,7 +23,9 @@ internal sealed partial class MainForm
     private ulong musicNavigation;
     private bool checkedMusicSession;
     private long restoreMusicBy, restoreMusicUntil;
-    private const string MusicKey = "yandex-music";
+    private MusicProvider provider = MusicProvider.Yandex;
+    private bool VkMusic => provider == MusicProvider.Vk;
+    private string MusicKey => provider.Key;
     private int musicBrowserId;
     private bool musicDetected;
     private readonly HashSet<string> otherWebPlayers = [];
@@ -77,7 +79,7 @@ internal sealed partial class MainForm
 
     private async Task ToggleWaveAsync(string? choice = null)
     {
-        if (wavePending) return;
+        if (VkMusic || wavePending) return;
         restoreMusicUntil = 0;
         int revision = ++waveRevision;
         bool start = choice != null || !WavePlaying;
@@ -164,6 +166,7 @@ internal sealed partial class MainForm
     private async Task PlayMusicAsync(MusicTrack[] tracks, int index, bool toggle = false, bool automatic = false,
         bool startFavorites = false)
     {
+        if (VkMusic) return;
         LeaveWave();
         var target = tracks[index];
         long id = target.Id;
@@ -239,7 +242,7 @@ internal sealed partial class MainForm
     private void PollMusicTrack()
     {
         long now = Environment.TickCount64;
-        if (!minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
+        if (!VkMusic && !minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
             settings.Appearance?.SiteGlow != false && musicReady && musicSite?.CoreWebView2 is { } page)
         {
             nextGlowCheck = now + 650;
@@ -265,6 +268,7 @@ internal sealed partial class MainForm
             }
         }
         PollMusicDock();
+        if (VkMusic) return;
         if (restoreMusicUntil != 0 && ((now >= restoreMusicUntil && !readingDock) || musicRequest != null ||
             dockState is { Title.Length: > 0, Toggle: true }))
         {
@@ -409,15 +413,35 @@ internal sealed partial class MainForm
     private double musicReverbPeak, musicBassPeak;
     private bool musicEffectsFailed;
     private EffectSettings? sentEffects;
-    private static void InstallMusicProcessor(CoreWebView2 core)
+
+    private static void InstallVkBannerFilter(CoreWebView2 core)
+    {
+        // Filter dedicated banner endpoints only. No broad interception of
+        // VK traffic: music, artwork and sign-in use the normal browser path.
+        foreach (var origin in MusicProvider.Vk.Origins)
+            core.AddWebResourceRequestedFilter(origin + "/ads_rotate.php*", CoreWebView2WebResourceContext.All,
+                CoreWebView2WebResourceRequestSourceKinds.All);
+        core.AddWebResourceRequestedFilter("https://ad.mail.ru/*", CoreWebView2WebResourceContext.All,
+            CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += (_, e) =>
+        {
+            if (!MusicProvider.Vk.IsPlayer(core.Source) ||
+                !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
+            if (uri.IdnHost == "ad.mail.ru" ||
+                (uri.AbsolutePath == "/ads_rotate.php" && MusicProvider.Vk.IsPlayer(e.Request.Uri)))
+                e.Response = core.Environment.CreateWebResourceResponse(null, 204, "No Content", "Cache-Control: no-store");
+        };
+    }
+
+    private static void InstallMusicProcessor(CoreWebView2 core, MusicProvider service)
     {
         const string path = "/.livechanger/audio.js";
-        foreach (var origin in new[] { "https://music.yandex.ru", "https://music.yandex.com" })
+        foreach (var origin in service.Origins)
             core.AddWebResourceRequestedFilter(origin + path, CoreWebView2WebResourceContext.Script,
                 CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += (_, e) =>
         {
-            if (e.Request.Uri is not ("https://music.yandex.ru" + path or "https://music.yandex.com" + path)) return;
+            if (!service.Origins.Any(origin => e.Request.Uri == origin + path)) return;
             var script = typeof(MainForm).Assembly.GetManifestResourceStream("music-dsp.js")!;
             e.Response = core.Environment.CreateWebResourceResponse(script, 200, "OK",
                 "Content-Type: application/javascript\r\nCache-Control: no-store");
@@ -456,8 +480,8 @@ internal sealed partial class MainForm
             var sample = json.Length <= 4096 ? JsonSerializer.Deserialize<MusicSample>(json, WebJson) : null;
             if (sample?.Clock == null && requirePlayer)
             {
-                Stop(new("Включите трек в Яндекс Музыке или выберите «Захват с эффектами» в настройках звука.",
-                    "Play a track in Yandex Music or choose “Capture with effects” in Audio settings."));
+                Stop(new("Включите трек во встроенном плеере и нажмите «Старт».",
+                    "Play a track in the built-in player and click Start."));
                 return;
             }
             if (directMusic && observed == track && sample?.Clock is [var position, var duration, var rate] &&
@@ -495,7 +519,7 @@ internal sealed partial class MainForm
         catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException)
         {
             if (revision == musicRevision && directMusic && percent.HasValue)
-                Stop(new("Не удалось изменить скорость Яндекс Музыки.", "Could not change Yandex Music playback speed."));
+                Stop(new("Не удалось изменить скорость встроенного плеера.", "Could not change the built-in player’s speed."));
             if (revision == musicRevision && bassPreview && percent.HasValue) musicEffectsFailed = true;
         }
         finally
@@ -538,7 +562,8 @@ internal sealed partial class MainForm
         IncludeMusicPlayer();
         if (byProcess && Idle && !manualSource && selectedSession == null && process == null)
         {
-            if (pendingStart?.Kind == "app") pendingStart = null;
+            if (pendingStart is { Kind: not "system" } saved && saved.Kind != MusicKey)
+                pendingStart = null;
             selectedSession = MusicKey;
             process = MatchProcess(sessions.First(s => s.Key == MusicKey));
             nextSourceCheck = 0;
@@ -574,7 +599,7 @@ internal sealed partial class MainForm
 
     private async Task UpdateMusicRimAsync()
     {
-        if (musicSite?.CoreWebView2 is not { } core) return;
+        if (!VkMusic || musicSite?.CoreWebView2 is not { } core) return;
         try { await core.ExecuteScriptAsync($"window.liveChangerRim?.('#{musicRim:x6}')"); }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
     }
@@ -633,7 +658,7 @@ internal sealed partial class MainForm
             // WebView2 suspends rendering in a hidden view. Give the track
             // modal a desktop viewport outside the client area until it starts.
             bool preparing = musicRequest != null || wavePending || controllingMusic || readingWheel ||
-                ((preparingVolume || readingQueue) && !minimized) ||
+                ((preparingVolume || preparingModes || readingQueue) && !minimized) ||
                 (lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
             if (preparing)
             {
@@ -671,9 +696,9 @@ internal sealed partial class MainForm
         {
             // Mirror the same pixel rows at every corner. GDI+ rounds arcs
             // differently at the bottom/right, exposing the native rectangle.
-            // Cut halfway through the solid 3px overlap outside the site's AA.
+            // VK blends into a 3px tinted inset, Yandex into a 1px shadow.
             int radius = Math.Min(musicRadius, Math.Min(bounds.Width, bounds.Height) / 2);
-            double outer = radius * (14.5 / 13);
+            double outer = radius * ((VkMusic ? 14.5 : 13.5) / 13);
             var region = new Region(new Rectangle(Point.Empty, bounds.Size));
             for (int y = 0; y < radius; y++)
             {
@@ -701,7 +726,9 @@ internal sealed partial class MainForm
     {
         lyricsRequest?.Cancel();
         lastLyrics = default;
+        if (siteGlow != null) Send(new { type = "musicGlow", rgb = (int[]?)null });
         siteGlow = null;
+        musicClock = null;
         trimMusicAt = 0;
         restoreMusicBy = restoreMusicUntil = 0;
         ClearRecording();
@@ -723,6 +750,8 @@ internal sealed partial class MainForm
         musicFrameReady = false;
         musicSite = null;
         musicReady = false;
+        installingOutput = null;
+        webOutputFailed = false;
         musicRevision++;
         bassPreview = false;
         sentEffects = null;
@@ -758,14 +787,14 @@ internal sealed partial class MainForm
 
     // WebViews sharing a browser process must keep the same environment options.
     private string? musicBrowserLanguage;
-    private Task<CoreWebView2Environment> MusicEnvironmentAsync()
+    private Task<CoreWebView2Environment> MusicEnvironmentAsync(MusicProvider? service = null)
     {
         var options = new CoreWebView2EnvironmentOptions
         {
             Language = musicBrowserLanguage ??= settings.Appearance?.Language == "en" ? "en-US" : "ru-RU"
         };
         return CoreWebView2Environment.CreateAsync(
-            userDataFolder: Path.Combine(AppSettings.DataDirectory, "YandexMusic"), options: options);
+            userDataFolder: Path.Combine(AppSettings.DataDirectory, (service ?? MusicProvider.Yandex).Profile), options: options);
     }
 
     private void SetMusicLanguage(CoreWebView2 core)
@@ -786,9 +815,9 @@ internal sealed partial class MainForm
         catch (Exception ex) when (ex is COMException or InvalidOperationException or NotImplementedException) { }
     }
 
-    private void ConfigureMusicView(CoreWebView2 core)
+    private void ConfigureMusicView(CoreWebView2 core, MusicProvider? service = null)
     {
-        SetMusicLanguage(core);
+        if (service != MusicProvider.Vk) SetMusicLanguage(core);
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -806,7 +835,7 @@ internal sealed partial class MainForm
             e.SavesInProfile = false;
             e.State = e.PermissionKind == CoreWebView2PermissionKind.Autoplay &&
                 musicSite?.CoreWebView2 == core && (dockPlayRequested || queuePlayRequested || wavePending || musicRequest is { Play: true }) &&
-                YandexMusic.IsSite(e.Uri) && new Uri(e.Uri).IdnHost is "music.yandex.ru" or "music.yandex.com"
+                service == MusicProvider.Yandex && service.IsPlayer(e.Uri)
                 ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
         };
     }
@@ -817,10 +846,28 @@ internal sealed partial class MainForm
         restoreMusicBy = 0;
         if (action == "close")
         {
+            if (pendingStart?.Kind == MusicKey) pendingStart = null;
             CloseMusicSite();
             ReportTrack();
             return;
         }
+        if (action is "vk" or "home")
+        {
+            var next = action == "vk" ? MusicProvider.Vk : MusicProvider.Yandex;
+            if (provider != next)
+            {
+                // Closing the old WebView tears down its PCM mapping. Carry
+                // only the processing request to the next service, including
+                // a second switch before the first track has started.
+                if (musicSite != null && byProcess && (directMusic || audio?.WebInput != null ||
+                    (starting && MusicSelected) || pendingStart?.Kind == MusicKey))
+                    pendingStart = new(next.Key);
+                CloseMusicSite();
+                provider = next;
+                SendState();
+            }
+        }
+        if (VkMusic && action is not ("vk" or "reload")) return;
         if (action != "restore") restoreMusicUntil = 0;
         if (action is not ("play" or "restore"))
         {
@@ -833,7 +880,7 @@ internal sealed partial class MainForm
         }
         if (action == "login") musicDestination = YandexMusic.Login;
         else if (action == "account") musicDestination = new Uri("https://id.yandex.ru/");
-        else if (action == "home") musicDestination = YandexMusic.Home;
+        else if (action is "home" or "vk") musicDestination = provider.Home;
         else if (index >= 0 && index < searchTracks.Length) musicDestination = searchTracks[index].Link;
         else if (action is not ("reload" or "play" or "restore")) return;
 
@@ -847,7 +894,7 @@ internal sealed partial class MainForm
                 // WebView2 can report ConnectionAborted for the old page before
                 // NavigationStarting fires for the user's new selection.
                 musicNavigation = 0;
-                if (action == "reload" && YandexMusic.IsSite(browser.Source)) browser.Reload();
+                if (action == "reload" && provider.Allows(browser.Source)) browser.Reload();
                 else browser.Navigate(musicDestination.AbsoluteUri);
                 return;
             }
@@ -862,7 +909,8 @@ internal sealed partial class MainForm
             Controls.Add(site);
             site.BringToFront();
             LayoutMusicSite();
-            var environment = await MusicEnvironmentAsync();
+            var service = provider;
+            var environment = await MusicEnvironmentAsync(service);
             if (musicSite != site) return;
             await site.EnsureCoreWebView2Async(environment);
             if (musicSite != site) return;
@@ -870,19 +918,19 @@ internal sealed partial class MainForm
             foreach (var item in sessions.Where(IsWebPlayer)) otherWebPlayers.Add(item.Key);
             core.IsDocumentPlayingAudioChanged += (_, _) =>
             {
-                if (musicSite == site && core.IsDocumentPlayingAudio &&
-                    Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) && uri.IdnHost is "music.yandex.ru" or "music.yandex.com")
+                if (musicSite == site && core.IsDocumentPlayingAudio && service.IsPlayer(core.Source))
                     MusicStarted();
             };
-            ConfigureMusicView(core);
+            ConfigureMusicView(core, service);
             core.Settings.IsWebMessageEnabled = true;
             core.WebMessageReceived += ReceiveWebOutput;
-            InstallMusicProcessor(core);
-            InstallOriginals(core);
+            InstallMusicProcessor(core, service);
+            if (VkMusic) InstallVkBannerFilter(core);
+            else InstallOriginals(core);
             core.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
-                if (musicSite == site && e.IsUserInitiated && YandexMusic.IsSite(e.Uri))
+                if (musicSite == site && e.IsUserInitiated && service.Allows(e.Uri))
                 {
                     musicNavigation = 0;
                     core.Navigate(e.Uri);
@@ -890,7 +938,7 @@ internal sealed partial class MainForm
             };
             core.NavigationStarting += (_, e) =>
             {
-                if (musicSite != site || !YandexMusic.IsSite(e.Uri)) e.Cancel = true;
+                if (musicSite != site || !service.Allows(e.Uri)) e.Cancel = true;
                 else
                 {
                     musicNavigation = e.NavigationId;
@@ -903,14 +951,14 @@ internal sealed partial class MainForm
             core.NavigationCompleted += (_, e) =>
             {
                 if (musicSite != site || musicNavigation != e.NavigationId) return;
-                if (!e.IsSuccess || !YandexMusic.IsSite(core.Source))
+                if (!e.IsSuccess || !service.Allows(core.Source))
                 {
                     if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                         OnUi(() => { if (musicSite == site && musicNavigation == e.NavigationId) MusicSiteFailed(); });
                     return;
                 }
                 musicReady = true;
-                if (webInput == null) _ = core.ExecuteScriptAsync("window.liveChangerOutput?.(0)");
+                if (webOutputScript == null) _ = core.ExecuteScriptAsync("window.liveChangerOutput?.(0)");
                 nextGlowCheck = 0;
                 _ = UpdateMusicRimAsync();
                 if (directMusic) _ = SyncMusicAsync(speed);
@@ -924,17 +972,26 @@ internal sealed partial class MainForm
                     OnUi(() => { if (musicSite == site) MusicSiteFailed(); });
             };
             using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("music-rate.js")!);
+            string adapter = "";
+            if (service == MusicProvider.Vk)
+            {
+                using var vk = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("vk-site.js")!);
+                adapter = vk.ReadToEnd();
+            }
             var model = JsonSerializer.Serialize(new
             {
                 scenes = StereoAtmosphere.Presets, hz = EqualizerSettings.Frequencies.ToArray()
             }, WebJson);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                $"if (window === top && ['https://music.yandex.ru','https://music.yandex.com'].includes(location.origin)) window.liveChangerModel={model};\n" +
-                script.ReadToEnd());
+                $"if (window === top && {JsonSerializer.Serialize(service.Origins)}.includes(location.origin)) {{\n" +
+                $"window.liveChangerModel={model};\n" + adapter + "\n" + script.ReadToEnd() + "\n}");
             if (musicSite != site) return;
-            await InstallWheelAsync(core);
+            if (!VkMusic) await InstallWheelAsync(core);
             if (musicSite != site) return;
             musicBrowserId = (int)core.BrowserProcessId;
+            SyncDryOutput();
+            if (installingOutput != null) await installingOutput;
+            if (musicSite != site) return;
             core.Navigate(musicDestination.AbsoluteUri);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or

@@ -10,12 +10,13 @@ internal sealed partial class MainForm
         int Mute, int Like, int Dislike, bool Previous, bool Next, bool Toggle, bool Seed,
         bool Playing, bool Queue, double? Volume = null, bool Seek = false, int Shuffle = 0, int Repeat = 0,
         double[]? Clock = null, long TrackId = 0, long AlbumId = 0, MusicCredit[]? Artists = null,
-        string? ArtworkTitle = null, string? ArtworkArtist = null);
+        string? ArtworkTitle = null, string? ArtworkArtist = null, bool? HasArtwork = null, bool NeedsModes = false);
 
     private DockState? dockState;
     private long nextDockCheck;
     private bool readingDock, controllingMusic, dockPlayRequested;
     private bool preparingVolume;
+    private bool preparingModes;
     private MusicTrack[]? orderedQueue;
     private int queueRepeat;
     private int queueRequest;
@@ -31,7 +32,7 @@ internal sealed partial class MainForm
     {
         if (value.Deserialize<QueueEdit>(WebJson) is not { Id: > 0, Index: >= 0, Action: "play" or "like" or "remove" } edit)
             return;
-        if (readingQueue || !MusicSelected || SwitchingMusic || pendingSeek != null ||
+        if (VkMusic || readingQueue || !MusicSelected || SwitchingMusic || pendingSeek != null ||
             displayedQueue is not { } page || page.Id != edit.Id || page.Catalog != MusicQueueSelected ||
             edit.Index >= page.Rows.Length)
         {
@@ -251,7 +252,7 @@ internal sealed partial class MainForm
     // desktop layout a chance to mount it without toggling mute or playback.
     private async Task PrepareMusicVolumeAsync()
     {
-        if (preparingVolume || !musicReady || !MusicSelected || minimized || !musicBounds.IsEmpty ||
+        if (VkMusic || preparingVolume || !musicReady || !MusicSelected || minimized || !musicBounds.IsEmpty ||
             musicSite?.CoreWebView2 is not { } core) return;
         preparingVolume = true;
         try
@@ -275,16 +276,71 @@ internal sealed partial class MainForm
         }
     }
 
+    // The Vibe menu is only inspected offscreen. Let the site mount its
+    // items, then wait for a click to be reflected before closing our menu.
+    private async Task<string> UseVibeModesAsync(CoreWebView2 core, string key, string command)
+    {
+        if (preparingModes || !musicBounds.IsEmpty || minimized || readingQueue) return "\"unavailable\"";
+        preparingModes = true;
+        try
+        {
+            LayoutMusicSite();
+            string script = $"window.liveChangerDock?.('{command}',{JsonSerializer.Serialize(key)})";
+            for (int i = 0; i < 24; i++)
+            {
+                if (i > 0) await Task.Delay(50);
+                if (musicSite?.CoreWebView2 != core || !musicReady || !musicBounds.IsEmpty || minimized ||
+                    musicRequest != null || wavePending || readingQueue || !MusicSelected) break;
+                string result = await core.ExecuteScriptAsync(script);
+                if (result != "\"waiting\"") return result;
+            }
+            return "\"unavailable\"";
+        }
+        finally
+        {
+            try
+            {
+                if (musicSite?.CoreWebView2 == core) await core.ExecuteScriptAsync("window.liveChangerFinishModes?.()");
+            }
+            finally
+            {
+                preparingModes = false;
+                LayoutMusicSite();
+            }
+        }
+    }
+
     private async Task ReadMusicDockAsync(CoreWebView2 core)
     {
         readingDock = true;
         try
         {
-            string json = await core.ExecuteScriptAsync("window.liveChangerDock?.()");
-            if (musicSite?.CoreWebView2 != core || !musicReady || musicRequest != null || wavePending ||
-                json.Length > 12000 || JsonSerializer.Deserialize<DockState>(json, WebJson) is not
-                    { Key.Length: <= 2000, Title.Length: <= 240, Artist.Length: <= 240 } state ||
-                YandexMusic.IsPageTitle(state.Title, state.Artist)) return;
+            async Task<DockState?> SnapshotAsync()
+            {
+                string json = await core.ExecuteScriptAsync("window.liveChangerDock?.()");
+                if (musicSite?.CoreWebView2 != core || !musicReady || musicRequest != null || wavePending ||
+                    json.Length > 12000) return null;
+                return JsonSerializer.Deserialize<DockState>(json, WebJson) is
+                    { Key.Length: <= 2000, Title.Length: <= 240, Artist.Length: <= 240 } snapshot ? snapshot : null;
+            }
+            if (await SnapshotAsync() is not { } state) return;
+            if (VkMusic)
+            {
+                if (MusicSelected && state is { Key: "vk", HasArtwork: { } hasArtwork })
+                    track?.SetPlayerArtworkAvailable(state.Title, state.Artist, hasArtwork);
+                if (state.Key == "vk" && state.Volume is >= 0 and <= 100 && state.Mute is 1 or 2)
+                    dockState = state;
+                return;
+            }
+            if (YandexMusic.IsPageTitle(state.Title, state.Artist)) return;
+            if (state.NeedsModes && musicQueue.Length == 0 && !controllingMusic && MusicSelected && musicBounds.IsEmpty &&
+                !minimized && !readingQueue && !preparingModes && restoreMusicUntil == 0)
+            {
+                await UseVibeModesAsync(core, state.Key, "modes");
+                if (musicSite?.CoreWebView2 != core || !musicReady || musicRequest != null || wavePending) return;
+                if (await SnapshotAsync() is not { } updated || updated.Key != state.Key) return;
+                state = updated;
+            }
             bool queued = musicQueue.Length > 0;
             if (MusicSelected && settings.OnlineArtwork && state.Cover is { } key &&
                 state.ArtworkTitle is { } title && state.ArtworkArtist is { } artist)
@@ -358,6 +414,7 @@ internal sealed partial class MainForm
             dockState is not { } song || song.Key != key.GetString() || wavePending ||
             musicRequest != null || !musicReady || musicSite?.CoreWebView2 is not { } core) return;
         string? command = action.GetString();
+        if (VkMusic && command is not ("volume" or "mute" or "shuffle" or "repeat")) return;
         if (fromPlayer && (!MusicSelected || command is not ("like" or "dislike" or "volume" or "mute" or "shuffle" or "repeat") ||
             (command is "like" or "dislike" && !CanRateMusic))) return;
         if (command is "volume" or "seek")
@@ -411,7 +468,9 @@ internal sealed partial class MainForm
         {
             Task<string> Click(string name) =>
                 core.ExecuteScriptAsync($"window.liveChangerDock?.('{name}',{JsonSerializer.Serialize(song.Key)})");
-            string result = await Click(command);
+            string result = !VkMusic && command is "shuffle" or "repeat"
+                ? await UseVibeModesAsync(core, song.Key, command)
+                : await Click(command);
             if (command == "seed" && result == "\"clicked\"")
             {
                 for (int i = 0; i < 15; i++)
@@ -454,10 +513,9 @@ internal sealed partial class MainForm
                 }
                 Send(new { type = "musicNotice" });
             }
-            else if (command == "mute")
+            else if (command is "mute" or "shuffle" or "repeat" || VkMusic)
             {
-                // The next task on the page sees the updated mute button.
-                // Refresh the speaker and slider together before replying.
+                // Read the site's actual switch state on the next browser task.
                 if (!readingDock) await ReadMusicDockAsync(core);
             }
             else await Task.Delay(300);
