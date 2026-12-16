@@ -34,7 +34,7 @@ LiveChanger processes audio from other apps and plays Yandex Music and VK Music 
 
 ### 1.3.x · VK Music and service selection
 
-- [x] Play **VK Music** (beta) in the web player with a separate VK ID profile.
+- [x] Play **VK Music** in the web player with a separate VK ID profile.
 - [x] Choose a startup service and resume processing when switching services.
 - [x] Use the selected audio output for both built-in players before processing starts.
 

@@ -30,7 +30,7 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 | --- | --- |
 | <img src="docs/icons/yandex-music.svg" width="18" height="18" align="absmiddle" alt=""> **Yandex Music** | Available (Web) |
 | <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> Spotify | Planned |
-| <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> **VK Music** | Web · Beta |
+| <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> **VK Music** | Available (Web) |
 | <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
 | <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> SoundCloud | Planned |
 
