@@ -9,7 +9,8 @@ internal sealed record Appearance(string Language, string Theme, string Accent, 
     GlassSettings? Glass = null, string AnimationRate = "display", int CustomFps = 90);
 
 internal sealed record GlassSettings(bool Enabled, int Transparency, int Refraction, int Blur, int Shine,
-    int Aberration, bool Marble, double Ior = 1.5, bool LensesOnly = false);
+    int Aberration, bool Marble, double Ior = 1.5, bool LensesOnly = false,
+    bool LiquidLyrics = false, bool LyricDrops = false, bool LyricShine = true);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {

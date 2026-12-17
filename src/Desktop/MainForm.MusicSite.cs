@@ -241,9 +241,18 @@ internal sealed partial class MainForm
         PollMusicTrack();
     }
 
+    private long coverWakeUntil;
+
     private void PollMusicTrack()
     {
         long now = Environment.TickCount64;
+        if (coverWakeUntil != 0 && (now >= coverWakeUntil || minimized || !musicBounds.IsEmpty ||
+            !MusicSelected || !settings.OnlineArtwork || track != lookupTrack ||
+            track is not { PlayerCover: null, NeedsCoverUpgrade: true }))
+        {
+            coverWakeUntil = 0;
+            LayoutMusicSite();
+        }
         if (IsYandex && !minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
             settings.Appearance?.SiteGlow != false && musicReady && musicSite?.CoreWebView2 is { } page)
         {
@@ -756,7 +765,8 @@ internal sealed partial class MainForm
             }
             // WebView2 suspends rendering in a hidden view. Give the track
             // modal a desktop viewport outside the client area until it starts.
-            bool preparing = soundCloudWakeUntil != 0 || musicRequest != null || wavePending || controllingMusic || readingWheel ||
+            bool preparing = soundCloudWakeUntil != 0 || (coverWakeUntil != 0 && !minimized) ||
+                musicRequest != null || wavePending || controllingMusic || readingWheel ||
                 preparingVolume || ((preparingMenu || readingQueue) && !minimized) ||
                 (IsYandex && lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
             if (preparing)
@@ -833,6 +843,7 @@ internal sealed partial class MainForm
         siteGlow = null;
         musicClock = null;
         trimMusicAt = 0;
+        coverWakeUntil = 0;
         restoreMusicBy = restoreMusicUntil = 0;
         ClearRecording();
         wheelRequest?.Cancel();

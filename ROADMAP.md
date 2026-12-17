@@ -51,6 +51,7 @@ LiveChanger processes audio from other apps and plays Yandex Music, SoundCloud a
 - [x] Drag a lens to switch tabs and effect modes.
 - [x] Preview four materials and adjust how glass refracts the background.
 - [x] Set an animation frame limit for both styles.
+- [x] Turn synchronized lyrics into glass with optional droplets and hover highlights.
 
 ## Planned
 

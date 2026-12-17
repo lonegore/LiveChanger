@@ -65,6 +65,8 @@ The integration depends on the Yandex web player. Full playback and personal rec
 
 In **Player**, click **Lyrics** to the right of the heart. When synced lyrics are available, they appear beside the artwork and stay open in **Services**.
 
+Lyrics follow the playhead as you drag it. If Yandex Music provides only the current line number, the preview is approximate. When you release the playhead, the highlight follows the service again.
+
 By default, the player stays centered when a song has no synced lyrics. To keep the panel open and the artwork in place, right-click **Lyrics** and turn off **Auto layout**. LiveChanger remembers both settings.
 
 ![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics-en.png)
@@ -181,6 +183,8 @@ Track information and playback controls depend on what the player shares with Wi
 Choose **Settings → Appearance → Interface style** to switch from **Marble** (the default) to **Liquid Glass**. The style is independent of the color theme. Press and hold a tab, drag the lens and release it over the tab you want. The same gesture works in **Effects** and on the **Material** row.
 
 Try **Air**, **Water**, **Glass** or **Diamond** and adjust transparency, refraction, blur, highlights and chromatic aberration. **Lenses only** keeps the marble pattern undistorted outside the moving lens. **All surfaces** also refracts the background through the glass panels. Changes take effect immediately.
+
+Enable **Liquid lyrics** to turn the current line and nearby lines into glass. With **Break letters into droplets** enabled, droplets drift around the line just above the current one. As it moves higher, the letters break apart completely and the droplets fade away. Scroll to read the lines again, or move the pointer across letters to scatter droplets yourself. You can turn off **Highlights on hover** separately.
 
 For either style, **Settings → Appearance → Animation frame limit** lets you use the display refresh rate (default), 30 FPS, 60 FPS or a custom limit of 15–1000 FPS. On a high-refresh display, try 60 FPS to reduce load. The limit applies to LiveChanger animations, not audio or embedded websites.
 

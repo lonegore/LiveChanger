@@ -72,6 +72,7 @@ switch (args.FirstOrDefault())
         CheckCoverSearch();
         CheckServices();
         CheckHotkeys();
+        CheckLiquidLyrics();
         CheckUpdates();
         break;
     default:
@@ -509,6 +510,17 @@ static void CheckEffectsQueue()
         if (block >= 2) Require(output.All(sample => sample == 0), "Old reflections after a seek.");
     }
     Console.WriteLine($"Reverb + bass at 0.85x: bit-exact bypass, FIFO intact, peak sample step {maxStep:F5}, seek tail cleared.");
+}
+
+static void CheckLiquidLyrics()
+{
+    var old = JsonSerializer.Deserialize<GlassSettings>("""{"enabled":true,"marble":true}""", JsonSerializerOptions.Web);
+    Require(old is { Enabled: true, Marble: true, LiquidLyrics: false, LyricDrops: false, LyricShine: true },
+        "Old glass settings should preserve plain lyrics.");
+    var enabled = old! with { LiquidLyrics = true, LyricDrops = true, LyricShine = false };
+    var json = JsonSerializer.Serialize(enabled, JsonSerializerOptions.Web);
+    Require(JsonSerializer.Deserialize<GlassSettings>(json, JsonSerializerOptions.Web) == enabled, "Liquid lyric preferences");
+    Console.WriteLine("Liquid lyrics: previous settings and saved switches checked.");
 }
 
 static void CheckHotkeys()

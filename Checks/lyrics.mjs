@@ -18,6 +18,12 @@ assert.equal(parse('[offset:-500]\n[00:00.00]Start')[0].time, .5);
 assert.equal(parse('Plain lyrics\n[00:60]Invalid time\n[00:12.45]').length, 0);
 console.log('Lyrics: offsets, repeated timestamps, instrumental gaps and untimed text passed.');
 
+const preview = runInNewContext(`${script}\npreviewLyricRow`);
+const anchor = { position: 60, row: 10 };
+assert.deepEqual([0, 30, 60, 120, 180].map(t => preview(t, 180, 40, anchor)), [0, 5, 10, 25, 39]);
+assert.equal(preview(45, 180, 40, { position: 0, row: -1 }), 10);
+assert.equal(preview(180, 180, 1, { position: 180, row: 0 }), 0);
+
 // Music may reuse the fullscreen panel for the next track before its
 // previous lines are removed. Exercise the real reader with a retained row.
 const reader = readFileSync(new URL('../src/Services/music-rate.js', import.meta.url), 'utf8');
@@ -234,3 +240,22 @@ assert.equal(dock().playing, true);
 assert.equal(dock('play', restored.key), 'clicked');
 assert.equal(plays, 1);
 console.log('My Vibe: restored paused credits, clock and single Play without a Windows session passed.');
+
+// A hidden WebView can still report the last decoded image after the credits change.
+const artworkBase = 'https://music-avatars.music.yandex.net/get-music-content/';
+const album = {
+  currentSrc: artworkBase + '1/previous/100x100',
+  dataset: { srcset: ` ${artworkBase}2/current/100x100 1x, ${artworkBase}2/current/200x200 2x` },
+  querySelectorAll: () => [],
+};
+document.querySelector = selector => selector.includes('VibePlayerBar_root') ? player :
+  selector.includes('VibePage_albumCover') ? album : null;
+metadata.artwork = [{ src: album.currentSrc }];
+const lazy = dock();
+assert.deepEqual([lazy.cover, lazy.artworkTitle, lazy.artworkArtist], ['2/current', 'Title (Live)', 'Artist']);
+delete album.dataset.srcset;
+album.src = artworkBase + '3/current/100x100';
+assert.equal(dock().cover, '3/current');
+album.dataset.src = 'https://example.org/get-music-content/4/invalid/100x100';
+assert.equal(dock().cover, '3/current');
+console.log('My Vibe: updated artwork before the hidden image is decoded passed.');

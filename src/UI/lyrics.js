@@ -16,6 +16,15 @@ function timedLyrics(source) {
   return lines.some(line => line.text) ? lines.sort((a, b) => a.time - b.time) : [];
 }
 
+// Music sometimes supplies just the highlighted row. Anchor the drag preview
+// there; never use the estimate for playback, line clicks or a seek command.
+function previewLyricRow(seconds, duration, count, { position, row }) {
+  const start = Math.max(0, row);
+  if (seconds < position) return Math.floor(start * seconds / position);
+  if (position >= duration) return start;
+  return Math.min(count - 1, start + Math.floor((count - start) * (seconds - position) / (duration - position)));
+}
+
 function connectLyrics(send) {
   const button = $('#lyrics-button'), pane = $('#lyrics'), stack = $('.lyric-lines');
   const options = $('#lyrics-options'), layoutSwitch = $('#lyrics-auto-layout');
@@ -34,6 +43,22 @@ function connectLyrics(send) {
   let enabled = false, media, id = 0, pending = false, lines = [], index = -2, status = '', mirroring = false;
   let retry, retried = false, unavailable = false, layoutTimer, settleAt = 0;
   let scrollPosition, resumeTimer, selectedRow;
+  let siteRow = -1, preview, confirmTimer;
+
+  function clearPreview() {
+    clearTimeout(confirmTimer);
+    confirmTimer = 0;
+    preview = null;
+  }
+  seek.addEventListener('lostpointercapture', () => {
+    if (!preview) return;
+    clearPreview();
+    // A seek within the same line (or a cancelled drag) sends no new highlight.
+    confirmTimer = setTimeout(() => {
+      confirmTimer = 0;
+      highlight(siteRow);
+    }, 1000);
+  });
 
   function resume(animate = true) {
     clearTimeout(resumeTimer);
@@ -93,8 +118,17 @@ function connectLyrics(send) {
   }
   new ResizeObserver(() => resume(false)).observe(stack);
   function follow(heard) {
-    if (!enabled || !lines.length || mirroring || !player.classList.contains('active')) return;
+    if (!enabled || !lines.length || !player.classList.contains('active')) return;
     if (seekSlider.dragging && scrollPosition != null) resume();
+    if (mirroring) {
+      if (!seekSlider.dragging || !media.duration) return;
+      if (!preview) {
+        clearPreview();
+        preview = { position: media.position, row: siteRow };
+      }
+      highlight(previewLyricRow(heard, media.duration, lines.length, preview));
+      return;
+    }
     if (index >= -1 && (index < 0 || lines[index].time <= heard) &&
         (index + 1 === lines.length || heard < lines[index + 1].time)) return;
     let start = 0, end = lines.length;
@@ -107,9 +141,6 @@ function connectLyrics(send) {
   }
   function highlight(next) {
     if (index === next) return;
-    // Music may clear the active flag between two lines. Keep the last
-    // position rather than snapping back to the start of the song.
-    if (mirroring && next < 0 && index >= 0) return;
     // Only the first position is instant. Seeks in either direction retarget
     // the current transition, even when skipping many lines.
     const initialized = index !== -2;
@@ -120,7 +151,8 @@ function connectLyrics(send) {
     }
     index = next;
     for (let i = Math.max(0, index - 9); i <= index + 9 && i < lines.length; i++) {
-      stack.children[i].toggleAttribute('data-near', true);
+      const row = stack.children[i], state = i < index - 1 ? 'past' : '';
+      if (row.dataset.near !== state) row.dataset.near = state;
     }
     stack.children[index]?.setAttribute('aria-current', 'true');
     if (selectedRow === index) resume();
@@ -166,6 +198,7 @@ function connectLyrics(send) {
       retried = unavailable = false;
       if (pending && !next) send('syncLyrics', -1);
       id = next;
+      clearPreview();
       resume(false);
       index = -2;
       mirroring = false;
@@ -185,6 +218,7 @@ function connectLyrics(send) {
     const wanted = media?.service === 'soundcloud' ? soundCloud : media?.service === 'vk' ? vk : preferred;
     const active = wanted && !button.hidden;
     if (enabled && !active) {
+      clearPreview();
       resume(false);
       clearTimeout(retry);
       send('syncLyrics', wanted ? -1 : 0);
@@ -258,9 +292,16 @@ function connectLyrics(send) {
       // download. Follow its active line while lyrics are enabled.
       mirroring = Number.isInteger(data.active);
       if (mirroring && !data.rows) {
-        highlight(data.active);
+        // A missing highlight between lines must not send the text back to the intro.
+        if ((data.active < 0 && !confirmTimer && !preview) || data.active >= lines.length) return;
+        siteRow = data.active;
+        if (!preview && siteRow >= 0) {
+          clearPreview();
+          highlight(siteRow);
+        }
         return;
       }
+      clearPreview();
       pending = mirroring;
       resume(false);
       pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
@@ -286,7 +327,10 @@ function connectLyrics(send) {
         node.textContent = line.text || '•••';
         return node;
       }));
-      if (mirroring) highlight(data.active);
+      if (mirroring) {
+        siteRow = data.active < lines.length ? data.active : -1;
+        highlight(siteRow);
+      }
       else wakeFrame();
     },
   };

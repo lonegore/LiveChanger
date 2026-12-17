@@ -21,7 +21,7 @@ const transitionItems = [artwork, $('.track h1'), $('.track p'), ...$$('#player 
   elapsed, $('.progress .painted-slider'), $('#duration')];
 let coverAnimations = [];
 let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame, musicFrame;
-let reflections, bassWave, paintEqualizer, paintAtmospheres;
+let reflections, bassWave, paintEqualizer, paintAtmospheres, paintLyricDrops;
 const appearance = window.savedAppearance ?? {};
 const marbles = [];
 let marbleVisible = true;
@@ -1104,6 +1104,7 @@ function paintUI(time) {
   if (marbleVisible && marbles.length) paintMarbles(time, marbleTime);
   const rippling = reflections?.paint(delta) || bassWave?.paint(delta);
   const drifting = step && backgroundFrame?.(marbleTime);
+  const droplets = step && onPlayer && paintLyricDrops?.();
   const scenes = step && paintAtmospheres?.(marbleTime);
   if (step && scrolling) titleScroll.currentTime += step * scrollRate;
   const advancing = onPlayer ? desktopFrame?.(time) : musicFrame?.(time, delta);
@@ -1112,7 +1113,7 @@ function paintUI(time) {
   advanceTransitions(time);
   lastFrame = time;
   const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
-  const animating = !reduceMotion.matches && (drifting || scenes || scrolling || (marbleVisible && marbles.some((s) => s.ready)));
+  const animating = !reduceMotion.matches && (drifting || droplets || scenes || scrolling || (marbleVisible && marbles.some((s) => s.ready)));
   if (interacting || advancing || rippling || animating || sliders.some((s) => s.moving)) {
     const period = Math.max(motionPeriod, interacting ? interactivePeriod : framePeriod);
     due = (due && time - due < period ? due : time) + period;

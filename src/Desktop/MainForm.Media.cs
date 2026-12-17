@@ -58,7 +58,20 @@ internal sealed partial class MainForm
         try
         {
             // Debounce rapid skips and let Windows supply the duration and thumbnail first.
-            await Task.Delay(playerCover == null ? 600 : 150, request.Token);
+            await Task.Delay(150, request.Token);
+            if (playerCover == null)
+            {
+                if (target == track && target.PlayerCover == null && target.NeedsCoverUpgrade &&
+                    MusicSelected && IsYandex && musicReady && !minimized && musicBounds.IsEmpty &&
+                    musicSite is { Visible: false })
+                {
+                    // Hidden Music can defer mounting the album image until its next paint.
+                    coverWakeUntil = Environment.TickCount64 + 900;
+                    nextDockCheck = 0;
+                    LayoutMusicSite();
+                }
+                await Task.Delay(450, request.Token);
+            }
             if (heardDisplay is not { } heard || heard.Track != target || !target.NeedsCoverUpgrade) return;
             var query = new CoverQuery(target.Artist.Trim(), target.Title.Trim(), target.Album,
                 (int)Math.Round(heard.Duration));

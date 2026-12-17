@@ -137,6 +137,25 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+.lyric-lines[data-liquid] {
+  font-size: 106%;
+  letter-spacing: .005em;
+}
+.lyric-lines[data-liquid] [data-near]:has(.lg-letters) {
+  opacity: .58;
+  filter: blur(.018em);
+}
+.lyric-lines p:has(.lg-letters[data-evaporated]) {
+  pointer-events: none;
+}
+/* A larger viewport can expose a vanished line before its canvas exists. */
+.lyric-lines[data-drops] [data-near="past"]:not(:has(.lg-letters)) {
+  -webkit-text-fill-color: transparent;
+  pointer-events: none;
+}
+#lyrics[data-browsing] .lyric-lines[data-liquid] p {
+  filter: none;
+}
 .lyric-lines [data-near] {
   color: white;
   opacity: .46;
@@ -154,6 +173,28 @@
 }
 #lyrics[data-seekable] .lyric-lines p {
   cursor: pointer;
+}
+.lyric-lines .liquid-lyric {
+  display: block;
+  cursor: inherit;
+  box-shadow: none;
+}
+.liquid-lyric > canvas {
+  position: absolute;
+  inset: -1.6em;
+  width: calc(100% + 3.2em);
+  height: calc(100% + 3.2em);
+  visibility: hidden;
+}
+/* Keep the real text readable until the shader has drawn this line. */
+.liquid-lyric:not(.lg-letters) > .lg-pane,
+.liquid-lyric[data-reflow] > .lg-pane {
+  visibility: hidden;
+}
+.liquid-lyric[data-reflow] {
+  -webkit-text-fill-color: transparent !important;
+  background: linear-gradient(#fff, #d6dbe2) text;
+  filter: drop-shadow(0 .028em .055em #0005);
 }
 #lyrics .lyric-lines [aria-current],
 #lyrics[data-seekable] .lyric-lines p:hover {

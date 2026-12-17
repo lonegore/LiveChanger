@@ -860,11 +860,13 @@
   }
   const queueMenu = '[data-test-id=VIBE_CONTEXT_MENU_PLAY_QUEUE_ITEM]';
   const coverKey = src => src?.match(/^(?:https:)?\/\/(?:avatars\.(?:mds\.)?yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/([\w./-]+)\/[^/?#]+(?:[?#].*)?$/)?.[1];
+  // In a hidden WebView the lazy source can change before currentSrc does.
+  const imageKey = img => coverKey(img.dataset?.src) || coverKey(img.dataset?.srcset?.trim().split(/[\s,]/, 1)[0]) ||
+    coverKey(img.src) || coverKey(img.srcset?.trim().split(/[\s,]/, 1)[0]) || coverKey(img.currentSrc);
   function imageCover(row, panel = false) {
     for (const img of row.querySelectorAll('img,source')) {
       if (panel && img.closest('[class*=Queue],[data-test-id*=QUEUE],[role=listitem]')) continue;
-      const key = coverKey(img.currentSrc) || coverKey(img.src) || coverKey(img.dataset.src) ||
-        coverKey(img.srcset?.trim().split(/[\s,]/, 1)[0]);
+      const key = imageKey(img);
       if (key) return key;
     }
   }
@@ -1476,7 +1478,7 @@
     const artworkArtist = cover ? metadata.artist.slice(0, 240) : artist;
     if (!cover && credits) {
       const album = document.querySelector('[class*=VibePage_albumCover]');
-      cover = coverKey(album?.currentSrc || album?.src) || (album && imageCover(album));
+      cover = album && (imageKey(album) || imageCover(album));
     }
     if (!cover && bar) cover = imageCover(bar);
     if (!cover) {

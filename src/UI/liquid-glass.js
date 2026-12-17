@@ -1286,10 +1286,10 @@ var Shader = class {
     return this.able = true;
   }
   /** Numbers, as half floats: those can be smoothed by any WebGL 2. */
-  floats(name, w, h, data) {
+  floats(name, w, h, data, single = false) {
     const { gl } = this, t = this.tex[name];
     gl.activeTexture(gl.TEXTURE0 + t.unit);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.FLOAT, data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R16F : gl.RGBA16F, w, h, 0, single ? gl.RED : gl.RGBA, gl.FLOAT, data);
   }
   /** The row of this kind of glass in T, as the shader wants it. It is worked out when somebody asks for it the first time. */
   row(o) {
@@ -2342,7 +2342,9 @@ var Pane = class {
       if (!this.dead && this.pane.parentNode !== el) el.appendChild(this.pane);
     });
     this.keep.observe(el, { childList: true });
-    this.offTheme = onTheme(() => this.refresh());
+    // Lyrics receive their colours from the cover canvas. A theme refresh here
+    // would start cutting every line before the resize observer can reflow it.
+    if (!this.own.lyrics) this.offTheme = onTheme(() => this.refresh());
     this.paint();
     this.o = this.resolve();
     this.refresh();
@@ -2578,7 +2580,7 @@ var Pane = class {
     (_b = this.hand) == null ? void 0 : _b.end();
     this.size.disconnect();
     this.keep.disconnect();
-    this.offTheme();
+    this.offTheme?.();
     clearTimeout(this.later);
     (_c = this.bed) == null ? void 0 : _c.leave(this);
     (_d = this.mirror) == null ? void 0 : _d.destroy();
@@ -4786,15 +4788,16 @@ function run(job) {
 }
 var bell = null;
 var waiting = [];
-function soon(fn) {
+function soon(fn, priority) {
   if (!bell) {
     bell = new MessageChannel();
     bell.port1.onmessage = () => waiting.shift()();
   }
-  waiting.push(fn);
+  if (priority) waiting.unshift(fn);
+  else waiting.push(fn);
   bell.port2.postMessage(0);
 }
-function inPortions(job, ms = 7) {
+function inPortions(job, ms = 7, priority = false) {
   let on = true;
   soon(function next() {
     if (!on) return;
@@ -4804,10 +4807,10 @@ function inPortions(job, ms = 7) {
       r = job.next();
     while (on && !r.done && !r.value && performance.now() < until2);
     if (on && !r.done) {
-      if (r.value && !document.hidden) requestAnimationFrame(() => soon(next));
-      else soon(next);
+      if (r.value && !document.hidden) requestAnimationFrame(() => soon(next, priority));
+      else soon(next, priority);
     }
-  });
+  }, priority);
   return () => {
     on = false;
   };
@@ -5019,7 +5022,7 @@ function* cutUp(depth, w, h, deep) {
       if ((s2.x - x) ** 2 + (s2.y - y) ** 2 < own * own) free = false;
     });
     if (!free) continue;
-    const s = { x, y, r: 0, reach: 0 }, key = Math.floor(y / edge) * across2 + Math.floor(x / edge);
+    const s = { x, y, r: 0, reach: 0, index: seeds.length }, key = Math.floor(y / edge) * across2 + Math.floor(x / edge);
     seeds.push(s);
     if (cells.has(key)) cells.get(key).push(s);
     else cells.set(key, [s]);
@@ -5072,7 +5075,12 @@ function* cutUp(depth, w, h, deep) {
   for (const [n, s] of seeds.entries()) {
     if (!(n & 31)) yield;
     s.r = Math.sqrt(s.r / Math.PI);
-    s.next = seeds.flatMap((o, i) => o !== s && Math.hypot(o.x - s.x, o.y - s.y) < gap * 1.7 && [0.3, 0.5, 0.7].every((t) => depth(s.x + (o.x - s.x) * t, s.y + (o.y - s.y) * t) > deep * 0.3) ? [i] : []);
+    // The neighbour radius is smaller than one cell, even for long lyrics.
+    s.next = [];
+    near(s.x, s.y, (o) => {
+      if (o !== s && Math.hypot(o.x - s.x, o.y - s.y) < gap * 1.7 &&
+          [0.3, 0.5, 0.7].every((t) => depth(s.x + (o.x - s.x) * t, s.y + (o.y - s.y) * t) > deep * 0.3)) s.next.push(o.index);
+    });
   }
   return { seeds, soft: soft2, sum, W, H };
 }
@@ -5353,7 +5361,7 @@ var Wet = class extends Shader {
     this.word = this.program(GLASS2, ["M", "L", "A", "B", "T"]);
     this.blank(this.tex.C = { unit: this.units++ });
     this.target = gl.createFramebuffer();
-    this.sized = "";
+    this.line = null;
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     this.buffer = gl.createBuffer();
@@ -5363,6 +5371,29 @@ var Wet = class extends Shader {
       gl.vertexAttribPointer(i, n, gl.FLOAT, false, 36, at);
       gl.vertexAttribDivisor(i, 1);
     });
+  }
+  // Lyric lines share the programs, vertex buffer and context. Only the textures vary.
+  select(line) {
+    if (!line.own.surface || this.line === line) return;
+    this.line = line;
+    const { gl } = this;
+    if (!line.textures) {
+      line.textures = {};
+      for (const [name, t] of Object.entries(this.tex)) {
+        if (name !== "T") this.blank(line.textures[name] = { unit: t.unit });
+      }
+    } else {
+      for (const t of Object.values(line.textures)) {
+        gl.activeTexture(gl.TEXTURE0 + t.unit);
+        gl.bindTexture(gl.TEXTURE_2D, t.id);
+      }
+    }
+    Object.assign(this.tex, line.textures);
+  }
+  release(line) {
+    if (this.line === line) this.line = null;
+    if (line.textures) for (const t of Object.values(line.textures)) this.gl.deleteTexture(t.id);
+    line.textures = null;
   }
   /** The same for a large photo that is unpacked already. It goes over in strips: all at once would hold up two or three pictures of an animation. */
   *strips(map, name, rows = 128) {
@@ -5392,14 +5423,16 @@ var Wet = class extends Shader {
     this.blank(C);
   }
   /** rows: 9 numbers for every bead. W, H: how finely the beads are added up. lid: the glass that lies over them. */
-  draw(rows, values, W, H, lid) {
+  draw(rows, values, W, H, lid, output) {
     const { gl, canvas: c, melt, word, tex: { M } } = this;
+    if (c.width < output.width) c.width = output.width;
+    if (c.height < output.height) c.height = output.height;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
-    if (this.sized !== W + "x" + H) {
-      this.sized = W + "x" + H;
+    if (M.sized !== W + "x" + H) {
+      M.sized = W + "x" + H;
       this.floats("M", W, H, null);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, M.id, 0);
     }
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, M.id, 0);
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -5414,40 +5447,112 @@ var Wet = class extends Shader {
     gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, M.id);
-    gl.viewport(0, 0, c.width, c.height);
+    gl.viewport(0, 0, output.width, output.height);
     gl.useProgram(word.p);
     this.set(word, values);
     if (lid) this.glass(word, "lid", lid);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (output !== c) {
+      const pen = output.getContext("2d");
+      pen.globalCompositeOperation = "copy";
+      pen.drawImage(c, 0, output.height - c.height);
+    }
   }
 };
 var Liquid = class extends Letters {
+  resetTorch() {
+    this.torch = { x: 0, y: 0, near: 0, fast: 0, at: null, here: 0, run: -1, due: false };
+  }
+  resized() {
+    if (!this.own.lyrics) return super.resized();
+    const box = this.box(), old = this.b0, active = this.el.parentElement.hasAttribute("aria-current");
+    const fits = b => b && b.w === box.w && b.h === box.h && b.size === box.size;
+    if (fits(this.b)) return;
+    // Cancel unfinished outlines before they can replace the new layout.
+    this.halt?.();
+    this.halt = null;
+    clearTimeout(this.later);
+    this.last = this.pass = null;
+    if (old && this.beads) {
+      if (fits(old)) {
+        this.b = old;
+        this.finishReflow();
+        return;
+      }
+      // Reflow intact text immediately. Keep scattered droplets centred until recut.
+      const drops = this.split && !active;
+      this.el.toggleAttribute("data-reflow", !drops);
+      if (drops) {
+        // The pane includes empty margins. Fit the letters, keeping the new font scale.
+        const inkWidth = this.ink.x1 - this.ink.x0 + old.size * .3;
+        const k = Math.min(box.size / old.size, box.w / Math.max(1, inkWidth), box.h / old.h);
+        this.canvas.style.transformOrigin = `${old.w / 2 - this.area.x}px ${old.h / 2 - this.area.y}px`;
+        this.canvas.style.transform = `translate(${(box.w - old.w) / 2}px,${(box.h - old.h) / 2}px) scale(${k})`;
+      }
+    }
+    this.b = null;
+    this.later = setTimeout(() => this.refresh(true), active ? 24 : 90);
+  }
+  finishReflow() {
+    this.canvas.style.transform = this.canvas.style.transformOrigin = "";
+    this.el.removeAttribute("data-reflow");
+  }
   build() {
     super.build();
     const c = this.canvas = make("lg-wet", null, "canvas");
     this.off = [];
     this.voice = new Voice(this);
-    this.torch = { x: 0, y: 0, near: 0, fast: 0, at: null, here: 0, run: -1, due: false };
+    this.resetTorch();
     this.fade = 1;
     this.sharp = 1;
     this.late = 0;
+    const surface = this.own.surface;
     try {
-      this.wet = new Wet(c);
+      if (surface && !surface.wet) {
+        const shared = document.createElement("canvas");
+        surface.wet = new Wet(shared);
+        shared.addEventListener("webglcontextrestored", () => surface.wet?.start());
+      }
+      this.wet = surface?.wet || new Wet(c);
     } catch {
       this.wet = null;
       return;
     }
     this.pane.appendChild(c);
-    this.on(c, "webglcontextlost", (e) => e.preventDefault());
-    this.on(c, "webglcontextrestored", () => {
+    this.lost = this.wet.gl.isContextLost();
+    this.on(this.wet.canvas, "webglcontextlost", (e) => {
+      e.preventDefault();
+      this.lost = true;
+      this.busy = false;
+      this.halt?.();
+      this.beads = null;
+      float.delete(this);
+      if (this.own.lyrics) this.el.classList.remove("lg-letters");
+    });
+    this.on(this.wet.canvas, "webglcontextrestored", () => {
       var _a;
       (_a = this.coming) == null ? void 0 : _a.off();
-      this.wet.start();
+      if (!surface) this.wet.start();
+      this.textures = null;
+      this.lost = false;
       this.taken = this.asked = this.coming = this.beads = null;
       float.delete(this);
       this.refresh(true);
     });
     this.wire();
+  }
+  depart(target) {
+    if ((this.departure?.target ?? this.split ?? 0) === target && !(this.departure && reduceMotion.matches)) return;
+    const from = this.split ?? 0;
+    if (!this.beads || reduceMotion.matches || target === from) {
+      this.departure = null;
+      this.split = target;
+      this.mist = target === 1 ? 1 : 0;
+      this.draw();
+      return;
+    }
+    for (const b of this.beads.list) b.startFlow = b.flow ?? 0;
+    this.departure = { from, target, mist: this.mist ?? 0, start: performance.now(), duration: target === 1 ? 3600 : target > from ? 3200 : 280 };
   }
   on(t, n, f, o) {
     t.addEventListener(n, f, o);
@@ -5463,13 +5568,24 @@ var Liquid = class extends Letters {
     const source = this.picture, wet = this.wet && !!source;
     (_a = this.halt) == null ? void 0 : _a.call(this);
     this.halt = null;
+    if (this.own.lyrics && (!wet || this.lost)) {
+      this.flows = true;
+      this.beads = null;
+      float.delete(this);
+      this.el.classList.remove("lg-letters");
+      return;
+    }
     this.flows = wet;
     for (const e of [this.view, this.tint, this.pic, this.cast]) e.style.display = wet ? "none" : "";
     this.canvas.style.display = wet ? "" : "none";
     this.el.classList.toggle("lg-liquid", wet);
-    this.el.classList.toggle("lg-letters", !wet || !!this.beads || !!this.due);
+    if (!this.own.lyrics) this.el.classList.toggle("lg-letters", !wet || !!this.beads || !!this.due);
+    else if (!this.beads) this.el.classList.remove("lg-letters");
     if (wet) {
-      this.halt = inPortions(this.cutting(b, o, dpr2));
+      // Supersample the thin strokes in the compact player.
+      if (this.own.lyrics && b.size < 26) dpr2 = Math.max(dpr2, 1.5);
+      const active = this.own.lyrics && this.el.parentElement.hasAttribute("aria-current");
+      this.halt = inPortions(this.cutting(b, o, dpr2), 7, active);
       return;
     }
     this.beads = this.due = null;
@@ -5481,6 +5597,8 @@ var Liquid = class extends Letters {
     var _a, _b;
     if (config.engine === "copy") (_b = (_a = this.picture) == null ? void 0 : _a.decode) == null ? void 0 : _b.call(_a).catch(() => {
     });
+    // A round instrumental marker would otherwise yield just one bead per dot.
+    if (this.own.lyrics && this.el.textContent === "•••") o = { ...o, bezel: Math.max(1, b.size * .05) };
     const k = Math.min(2, dpr2, 140 / b.size, Math.sqrt(9e5 / (b.w * b.h))), { W, H, far, soft: soft2, opt: { bezel } } = yield* this.outline(b, o, k), data = new Float32Array(W * H * 4);
     for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
       if (!x && !(y & 31)) yield;
@@ -5489,10 +5607,6 @@ var Liquid = class extends Letters {
       data[i * 4 + 2] = (soft2[y < H - 1 ? i + W : i] - soft2[y ? i - W : i]) * k / 2;
     }
     const cut2 = yield* cutUp((x, y) => far[Math.min(H - 1, Math.floor(y * k)) * W + Math.min(W - 1, Math.floor(x * k))], b.w, b.h, bezel);
-    const sum = new Float32Array(cut2.sum.length * 4);
-    cut2.sum.forEach((v, i) => {
-      sum[i * 4] = v;
-    });
     const h = profiles[o.profile] || profiles.drop, table = new Float32Array(1024), e = 1e-3;
     for (let i = 0; i < 256; i++) {
       const t = Math.min(1 - e, Math.max(e, i / 255));
@@ -5501,16 +5615,17 @@ var Liquid = class extends Letters {
     }
     yield;
     const { wet } = this, give = () => {
+      wet.select(this);
       wet.floats("F", W, H, data);
-      wet.floats("S", cut2.W, cut2.H, sum);
+      wet.floats("S", cut2.W, cut2.H, cut2.sum, true);
       wet.floats("L", 256, 1, table);
     };
     const beads = new Beads(cut2.seeds, b.size, { x: 0, y: 0, w: b.w, h: b.h }), fresh = !this.beads;
-    if (fresh) {
+    if (fresh && !this.own.lyrics) {
       give();
       yield true;
       if (config.engine === "copy") {
-        this.hand(this.picture);
+        this.stagePicture(this.picture);
         yield true;
       }
       this.b0 = b;
@@ -5525,20 +5640,21 @@ var Liquid = class extends Letters {
     this.halt = null;
     this.opt = { ...this.o, bezel };
     this.b0 = b;
-    this.cut = cut2;
+    this.softness = cut2.soft;
     this.beads = beads;
+    if (this.own.lyrics) this.finishReflow();
     const xs = this.beads.list.map((o2) => o2.hx), ys = this.beads.list.map((o2) => o2.hy);
     this.ink = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-    if (!fresh) give();
+    if (!fresh || this.own.lyrics) give();
     this.place(true);
-    this.take(source);
+    if (!this.own.lyrics || !this.taken) this.take(source);
     if (this.blind) return;
-    this.el.classList.add("lg-letters");
     float.add(this);
     const then = this.due;
     this.due = null;
     if (then) then();
     else this.draw();
+    if (this.own.lyrics && (this.departure || this.split === .31)) wakeFrame();
   }
   shine(...a) {
     if (!this.flows) super.shine(...a);
@@ -5565,6 +5681,7 @@ var Liquid = class extends Letters {
   }
   /** The canvas is larger than the text, so there is room to roll about, but no larger than the picture. */
   place(force, beads = this.beads) {
+    if (!force && this.own.lyrics && this.b !== this.b0) return;
     const s = this.picture;
     if (!s || !beads) return;
     const b = this.b0, p = this.pane.getBoundingClientRect(), r = s.getBoundingClientRect(), k = p.width / b.w || 1, room2 = b.size * 2.4;
@@ -5574,7 +5691,8 @@ var Liquid = class extends Letters {
     const x = Math.floor(Math.max(-room2, Math.min(0, box.x))), y = Math.floor(Math.max(-room2, Math.min(0, box.y)));
     const w = Math.ceil(Math.min(b.w + room2, Math.max(b.w, box.x + box.w)) - x), h = Math.ceil(Math.min(b.h + room2, Math.max(b.h, box.y + box.h)) - y), was2 = this.area;
     if (force || !was2 || was2.x !== x || was2.y !== y || was2.w !== w || was2.h !== h) {
-      const q = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(5e6 / (w * h))) * this.sharp, c = this.canvas, W = Math.round(w * q), H = Math.round(h * q);
+      const ratio = Math.max(window.devicePixelRatio || 1, this.own.lyrics && b.size < 26 ? 1.5 : 1);
+      const q = Math.min(2, ratio, Math.sqrt(5e6 / (w * h))) * this.sharp, c = this.canvas, W = Math.round(w * q), H = Math.round(h * q);
       if (c.width !== W) c.width = W;
       if (c.height !== H) c.height = H;
       this.area = { x, y, w, h, q: c.width / w, m: Math.min(q, Math.sqrt(14e5 / (w * h))) };
@@ -5586,6 +5704,7 @@ var Liquid = class extends Letters {
   /** Takes the picture in; if another one was there, the new one fades in over it. */
   take(source) {
     var _a, _b, _c, _d, _e, _f, _g;
+    this.wet.select(this);
     if (this.source !== source) {
       (_a = this.source) == null ? void 0 : _a.removeEventListener("load", this.fresh);
       (_b = this.source) == null ? void 0 : _b.removeEventListener("loadeddata", this.fresh);
@@ -5723,10 +5842,10 @@ var Liquid = class extends Letters {
     if (config.engine !== "copy") return;
     await bedAhead(pic);
     await new Promise((f) => requestAnimationFrame(f));
-    this.hand(pic);
+    this.stagePicture(pic);
   }
   /** Hands it over now, for take() to find. */
-  hand(pic) {
+  stagePicture(pic) {
     var _a;
     if ((pic == null ? void 0 : pic.tagName) !== "IMG" || !pic.complete || !pic.naturalWidth || this.dead || this.blind) return;
     const key = pic.currentSrc || pic.src;
@@ -5756,31 +5875,80 @@ var Liquid = class extends Letters {
   draw() {
     var _a, _b, _c, _d, _e;
     const { beads, wet, area: a, opt: o, over, source: s } = this;
-    if (!beads || this.dead || !this.compiled) return;
+    if (!beads || this.dead || this.lost || !this.compiled) return;
     if (config.engine === "copy") this.where = this.pane.getBoundingClientRect();
     this.bare ||= !this.now;
     const at = s && fitted(s, over.w, over.h, this.lent || s);
     if (this.now && at) this.now.box = [over.x + at.x, over.y + at.y, at.w, at.h];
     const { size } = this.b0, { list } = beads, { torch } = this, blur = size * 0.045, rows = ((_a = this.rows) == null ? void 0 : _a.length) === list.length * 9 ? this.rows : this.rows = new Float32Array(list.length * 9);
-    list.forEach((b, i) => rows.set([b.hx, b.hy, b.x, b.y, b.r, b.m, b.a, b.b, Math.max(b.reach, b.r * 1.6) + blur * 3.4], i * 9));
+    // Hold each stage between lines without running the pointer simulation.
+    let progress = 1;
+    if (this.departure) {
+      const { from, target, mist, start, duration } = this.departure;
+      const t = Math.min(1, (performance.now() - start) / duration);
+      // Keep the breakup at 1.8 s while the detached droplets fade over 3.6 s.
+      const u = target === 1 ? Math.min(1, t * 2) : t;
+      progress = u * u * (3 - 2 * u);
+      this.split = from + (target - from) * progress;
+      this.mist = mist + ((target === 1 ? 1 : 0) - mist) * t * t * (3 - 2 * t);
+      if (t === 1) {
+        this.split = target;
+        this.departure = null;
+      }
+    }
+    const mist = this.mist ?? 0;
+    const time = this.split && !reduceMotion.matches ? performance.now() / 1000 : 0;
+    list.forEach((b, i) => {
+      let x = b.x, y = b.y, m = b.m;
+      if (this.split || this.departure) {
+        // Ease the whole journey of each drop, even when the next line arrives mid-flight.
+        const delay = .64 * (i * .618034 % 1) + .13 * b.hx / this.b0.w;
+        const u = Math.max(0, Math.min(1, ((this.departure?.target ?? this.split) - delay) / .23));
+        const goal = u * u * (3 - 2 * u);
+        b.flow = (b.startFlow ?? 0) * (1 - progress) + goal * progress;
+      } else b.flow = 0;
+      if (b.flow && !b.out) {
+        const flow = b.flow;
+        const phase = i * 19.3 + time * .4 * (1.8 + b.turn);
+        x += size * flow * (b.turn * .46 + .12 * Math.cos(phase));
+        y -= size * flow * (.28 + .2 * Math.sin(phase * 1.27) + .18 * mist);
+        m += (1 - m) * flow;
+      }
+      const j = i * 9;
+      rows[j] = b.hx;
+      rows[j + 1] = b.hy;
+      rows[j + 2] = x;
+      rows[j + 3] = y;
+      rows[j + 4] = b.r * (1 - .32 * mist);
+      rows[j + 5] = m;
+      rows[j + 6] = b.a;
+      rows[j + 7] = b.b;
+      rows[j + 8] = Math.max(b.reach, b.r * 1.6) + blur * 3.4;
+    });
     const r = o.light * Math.PI / 180, t = this.dye ||= rgba(getComputedStyle(this.tint).backgroundColor);
+    wet.select(this);
     wet.draw(rows, {
       area: [a.x, a.y, a.w, a.h],
       view: [a.x, a.y, 1 / a.q, this.canvas.height],
       size: [this.b0.w, this.b0.h],
-      melt: [30 / size, this.cut.soft, o.bezel],
+      melt: [30 / size, this.softness, o.bezel],
       pa: ((_b = this.now) == null ? void 0 : _b.box) || [0, 0, 1, 1],
       pb: ((_c = this.before) == null ? void 0 : _c.box) || [0, 0, 1, 1],
       has: [((_d = this.now) == null ? void 0 : _d.box) ? 1 : 0, ((_e = this.before) == null ? void 0 : _e.box) ? 1 : 0],
       fade: this.fade,
       lens: [o.bezel, o.depth, o.gap, o.ior],
-      look: [Math.log2(1 + o.blur), o.saturate, o.rainbow, Math.max(0, Math.min(1, o.amount * (this.seen ?? 1)))],
+      look: [Math.log2(1 + o.blur), o.saturate, o.rainbow, Math.max(0, Math.min(1, o.amount * (this.seen ?? 1))) * (1 - mist)],
       lamp: [Math.cos(r), Math.sin(r), o.shine, o.rim],
       tint: [t[0] / 255, t[1] / 255, t[2] / 255, t[3]],
       rest: [o.shade, 0.42, blur],
       torch: [torch.x, torch.y, torch.near, torch.fast],
       wear: this.lid ? [1, this.lid.saturate, this.lid.bright, this.lid.blur] : [0, 1, 1, 0]
-    }, Math.round(a.w * a.m), Math.round(a.h * a.m), this.lid);
+    }, Math.round(a.w * a.m), Math.round(a.h * a.m), this.lid, this.canvas);
+    if (list.length) {
+      this.el.classList.add("lg-letters");
+      this.own.surface?.ready?.();
+    }
+    if (this.own.lyrics) this.el.toggleAttribute("data-evaporated", mist === 1);
     spill(this);
   }
   /**
@@ -5819,7 +5987,7 @@ var Liquid = class extends Letters {
   keepUp() {
     const now = performance.now(), gap = now - this.then;
     this.then = now;
-    this.late = Math.max(0, this.late + (gap > 150 ? 2 : gap > 45 ? 1 : -1));
+    this.late = Math.max(0, this.late + (gap > 150 ? 2 : gap > Math.max(45, motionPeriod + 18) ? 1 : -1));
     if (this.late < 16) return true;
     this.late = 0;
     if (gap < 150 && this.sharp > 0.55) {
@@ -5841,7 +6009,7 @@ var Liquid = class extends Letters {
   wire() {
     const { el } = this, mine = ({ target: t }) => t instanceof Node && (t === this.source || el.contains(t) || t.contains(el));
     this.on(el, "pointerdown", (e) => {
-      if (e.button || this.grip || !this.beads || calm()) return;
+      if (this.own.lyrics?.lyricDrops === false || e.button || this.grip || !this.beads || calm()) return;
       this.grip = { id: e.pointerId, at: this.point(e), from: this.point(e), slow: e.pointerType === "touch" };
       if (this.grip.slow) this.grip.timer = setTimeout(() => {
         if (this.grip) {
@@ -5859,18 +6027,19 @@ var Liquid = class extends Letters {
       var _a;
       const g = this.grip;
       if (!this.beads || calm() || (g ? e.pointerId !== g.id : e.pointerType === "touch")) return;
+      if (!g && !mine(e)) {
+        this.last = null;
+        this.beckon(null);
+        return;
+      }
       const p = this.point(e);
       if (g) {
         g.at = p;
         if (Math.abs(p.x - g.from.x) > 6 && Math.abs(p.x - g.from.x) > Math.abs(p.y - g.from.y)) g.slow = false;
         if (g.slow) return;
       }
-      if (!g && !mine(e)) {
-        this.last = null;
-        this.beckon(null);
-        return;
-      }
       this.beckon(p);
+      if (this.own.lyrics?.lyricDrops === false) return;
       if (this.last) {
         this.pass = { x: p.x, y: p.y, from: ((_a = this.pass) == null ? void 0 : _a.from) || this.last };
         animate(this);
@@ -5891,11 +6060,17 @@ var Liquid = class extends Letters {
     };
     this.on(window, "pointerup", up);
     this.on(window, "pointercancel", up);
-    this.on(document, "pointerleave", () => {
+    this.on(el, "pointerleave", () => {
       if (!this.grip) {
         this.last = null;
         this.beckon(null);
       }
+    });
+    this.on(window, "blur", () => {
+      clearTimeout(this.grip?.timer);
+      this.grip = this.last = this.pass = null;
+      delete el.dataset.lgHeld;
+      this.beckon(null);
     });
     this.on(el, "touchmove", (e) => {
       if (this.grip && !this.grip.slow && e.cancelable) e.preventDefault();
@@ -5907,6 +6082,7 @@ var Liquid = class extends Letters {
   }
   /** The light turns towards the hand, and back to where it was once the hand has gone. */
   beckon(at) {
+    if (!this.ink || this.own.lyrics?.lyricShine === false) return;
     const h = this.torch, { x0, x1, y0, y1 } = this.ink, far = this.b0.size * 2.2;
     if (at && (at.x < x0 - far || at.y < y0 - far || at.x > x1 + far || at.y > y1 + far)) at = null;
     if (!at && (!h.here || h.run >= 0)) return;
@@ -5916,7 +6092,7 @@ var Liquid = class extends Letters {
     }
     h.run = -1;
     h.here = at ? 1 : 0;
-    if (at) h.at = at;
+    h.at = at || { x: h.x, y: h.y };
     animate(this);
   }
   /** Is it still on its way? */
@@ -5965,8 +6141,8 @@ var Liquid = class extends Letters {
     return this.when(() => {
       const s = this.b0.size;
       this.beads.burst(x, y, s * reach, s * power);
-      this.torch.due = true;
-      this.voice.struck();
+      this.torch.due = this.own.lyrics?.lyricShine !== false;
+      if (!this.own.lyrics) this.voice.struck();
       animate(this);
     });
   }
@@ -5983,15 +6159,19 @@ var Liquid = class extends Letters {
   }
   tick(dt) {
     const { beads, pass } = this;
-    if (!beads || this.dead) return false;
+    if (!beads || this.dead || this.lost) return false;
     if (!this.compiled) return !!this.beads;
     if (!this.keepUp()) return false;
     if (pass) beads.sweep(pass.from.x, pass.from.y, pass.x, pass.y, (pass.x - pass.from.x) / dt, (pass.y - pass.from.y) / dt, this.b0.size * (this.grip ? 0.2 : 0.1));
     this.pass = null;
-    if (this.fade < 1 && (this.fade = Math.min(1, this.fade + dt / 0.5)) === 1) this.wet.blank(this.wet.tex.B);
-    if (beads.loose.length) this.torch.due = true;
+    if (this.fade < 1 && (this.fade = Math.min(1, this.fade + dt / 0.5)) === 1) {
+      this.wet.select(this);
+      this.wet.blank(this.wet.tex.B);
+    }
+    if (beads.loose.length && this.own.lyrics?.lyricShine !== false) this.torch.due = true;
     const more = [beads.step(dt), this.turning(dt)].includes(true);
-    this.voice.step(dt);
+    if (!this.own.lyrics) this.voice.step(dt);
+    else beads.loose.length = beads.home.length = 0;
     this.draw();
     this.busy = more || this.fade < 1;
     if (!this.busy) this.then = void 0;
@@ -6011,7 +6191,8 @@ var Liquid = class extends Letters {
     (_f = this.reel) == null ? void 0 : _f.call(this);
     (_g = this.source) == null ? void 0 : _g.removeEventListener("load", this.fresh);
     (_h = this.source) == null ? void 0 : _h.removeEventListener("loadeddata", this.fresh);
-    (_j = (_i = this.wet) == null ? void 0 : _i.gl.getExtension("WEBGL_lose_context")) == null ? void 0 : _j.loseContext();
+    if (this.own.surface) this.wet?.release(this);
+    else (_j = (_i = this.wet) == null ? void 0 : _i.gl.getExtension("WEBGL_lose_context")) == null ? void 0 : _j.loseContext();
     this.el.classList.remove("lg-liquid");
     delete this.el.dataset.lgHeld;
     super.destroy();

@@ -795,6 +795,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       requestedSpeed = value;
     } else if ((action === 'seek' || action === 'seekLyric') && playlist.duration) {
       const position = action === 'seekLyric' ? value.time : (value * playlist.duration) / 10000;
+      if (action === 'seek' && seekSlider.dragging) lyrics.follow(position);
       pendingSeek = { position, until: performance.now() + 1400 };
       Object.assign(playlist, { position, at: performance.now(), pace: 0 });
       wakeFrame();
