@@ -135,7 +135,7 @@ internal sealed partial class MainForm
     private async Task OpenMusicReaderAsync(WebView2 view, Uri address, CancellationToken token)
     {
         Controls.Add(view);
-        var environment = (VkMusic ? null : musicSite?.CoreWebView2?.Environment) ?? await MusicEnvironmentAsync();
+        var environment = (IsYandex ? musicSite?.CoreWebView2?.Environment : null) ?? await MusicEnvironmentAsync();
         token.ThrowIfCancellationRequested();
         await view.EnsureCoreWebView2Async(environment);
         token.ThrowIfCancellationRequested();

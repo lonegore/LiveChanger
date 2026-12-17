@@ -71,6 +71,7 @@ switch (args.FirstOrDefault())
         await CheckLateArtworkAsync();
         CheckCoverSearch();
         CheckServices();
+        CheckHotkeys();
         CheckUpdates();
         break;
     default:
@@ -510,6 +511,25 @@ static void CheckEffectsQueue()
     Console.WriteLine($"Reverb + bass at 0.85x: bit-exact bypass, FIFO intact, peak sample step {maxStep:F5}, seek tail cleared.");
 }
 
+static void CheckHotkeys()
+{
+    var bindings = new Dictionary<string, int>(HotkeySettings.Defaults);
+    var hotkeys = new HotkeySettings(true, bindings);
+    Require(!new AppSettings().Hotkeys.Enabled && hotkeys.Validated() != null, "Hotkey defaults");
+    foreach (int code in new[] { bindings["next"], 65 << 16, (65 << 16) | 4, (123 << 16) | 2, (112 << 16) | 8 })
+    {
+        bindings["play"] = code;
+        Require(hotkeys.Validated() == null, "Duplicate, unmodified or reserved hotkey");
+    }
+    bindings["play"] = 112 << 16;
+    bindings["previous"] = bindings["next"] = 0;
+    Require(hotkeys.Validated() != null, "F1 and multiple unassigned actions");
+    bindings.Remove("like");
+    bindings["unknown"] = 0;
+    Require(hotkeys.Validated() == null, "Unknown hotkey action");
+    Console.WriteLine("Hotkeys: defaults, duplicates, reserved keys and cleared bindings checked.");
+}
+
 static void CheckUpdates()
 {
     byte[] data = JsonSerializer.SerializeToUtf8Bytes(new
@@ -562,6 +582,22 @@ static void CheckServices()
         && !MusicProvider.Yandex.IsPlayer(YandexMusic.Login.AbsoluteUri)
         && vk.Profile != MusicProvider.Yandex.Profile && vk.Key != MusicProvider.Yandex.Key,
         "Keep music profiles, playback sources and sign-in origins separate.");
+    var sc = MusicProvider.SoundCloud;
+    Require(sc.IsPlayer(sc.Home.AbsoluteUri) && sc.Allows("https://secure.soundcloud.com/connect")
+        && !sc.IsPlayer("https://secure.soundcloud.com/connect") && !sc.Allows("https://soundcloud.com.example.org/")
+        && !sc.Allows("https://soundcloud.com:8080/") && !sc.Allows("http://soundcloud.com/")
+        && !sc.Allows(vk.Home.AbsoluteUri) && !sc.Allows(YandexMusic.Home.AbsoluteUri)
+        && sc.Profile != vk.Profile && sc.Profile != MusicProvider.Yandex.Profile,
+        "SoundCloud sign-in and other services must not receive the SoundCloud audio bridge.");
+    Require(new SoundCloudConnection().Mode == "auto" &&
+        SoundCloudConnection.Endpoint("socks5://127.0.0.1:1080") == "socks5://127.0.0.1:1080" &&
+        SoundCloudConnection.Endpoint("http://[::1]:8000/") == "http://[::1]:8000" &&
+        SoundCloudConnection.Endpoint("http://EXAMPLE.org:80") == "http://example.org:80",
+        "SoundCloud proxy endpoints must preserve the scheme, host and explicit port.");
+    foreach (string value in new[] { "https://example.org:123", "http://proxy", "http://proxy:0",
+        "socks5://user:password@proxy:1080", "http://a:80;direct://", "http://a:1/a:12",
+        "http://a:80 --no-proxy-server", "socks5://proxy:65536", "http://a:8?x=3" })
+        Require(new SoundCloudConnection("proxy", value).Validated() == null, "Reject unsafe proxy settings.");
     Require(YandexMusic.IsSite("https://sso.passport.yandex.ru/prepare?finish=https%3A%2F%2Fmusic.yandex.ru%2F")
         && YandexMusic.IsSite("https://sso.ya.ru/sync")
         && !YandexMusic.IsSite("https://sso.passport.yandex.ru.example.org/prepare")
@@ -636,6 +672,19 @@ static void CheckCoverSearch()
         CoverCatalog.PlayerCoverUri(history.At(48000)?.Track.PlayerCover, true)?.AbsoluteUri ==
         "https://avatars.yandex.net/get-music-content/13/album-2/100x100",
         "HD player artwork follows the heard track, independently of dock thumbnails.");
+    const string artwork = "https://i1.sndcdn.com/artworks-123-abcd-t500x500.jpg";
+    next.RememberSoundCloudCover("Second", "Artist", artwork);
+    next.RememberSoundCloudCover("First", "Artist", null);
+    Require(next.PlayerCover == artwork && CoverCatalog.SoundCloudCoverUri("https://i1.sndcdn.com.example.org/artworks-1.jpg") == null
+        && CoverCatalog.SoundCloudCoverUri("https://i1.sndcdn.com/artworks-1.jpg?token=test") == null
+        && CoverCatalog.SoundCloudCoverUri("https://i1.sndcdn.com/other.jpg") == null,
+        "Keep SoundCloud covers on the correct track and restrict downloads to public artwork.");
+    const string vkCover = "https://sun9-12.userapi.com/music/album.jpg?size=600x600";
+    next.SetPlayerArtworkAvailable("Second", "Artist", true, vkCover);
+    next.SetPlayerArtworkAvailable("First", "Artist", false);
+    Require(next.PlayerCover == vkCover && CoverCatalog.VkCoverUri("https://cdn.userapi.com.example.org/test.jpg") == null &&
+        CoverCatalog.VkCoverUri("http://sun9-12.userapi.com/test.jpg") == null &&
+        CoverCatalog.VkCoverUri("https://cdn.userapi.com/test.mp3") == null, "Use only matching VK artwork from image hosts.");
 
     using var results = JsonDocument.Parse("""
         {"result":{"tracks":{"results":[

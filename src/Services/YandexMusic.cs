@@ -185,11 +185,11 @@ internal static class YandexMusic
         return new([.. tracks], total, perPage);
     }
 
-    internal static async Task<string?> ThumbnailAsync(Uri uri, CancellationToken token)
+    internal static async Task<string?> ThumbnailAsync(Uri uri, CancellationToken token, HttpClient? client = null)
     {
         try
         {
-            byte[] data = await Client.GetByteArrayAsync(uri, token).ConfigureAwait(false);
+            byte[] data = await (client ?? Client).GetByteArrayAsync(uri, token).ConfigureAwait(false);
             if (data is [0xff, 0xd8, 0xff, ..] && data.Length <= 128_000)
                 return "data:image/jpeg;base64," + Convert.ToBase64String(data);
             if (data is [137, 80, 78, 71, 13, 10, 26, 10, ..] && data.Length <= 2_500_000)

@@ -37,10 +37,10 @@ internal sealed partial class MainForm
         return page;
     }
 
-    private async Task<string?> CatalogCoverAsync(Uri uri, CancellationToken token)
+    private async Task<string?> CatalogCoverAsync(Uri uri, CancellationToken token, HttpClient? client = null)
     {
         if (recentCovers.TryGetValue(uri, out var cached)) return cached;
-        var image = await YandexMusic.ThumbnailAsync(uri, token);
+        var image = await YandexMusic.ThumbnailAsync(uri, token, client);
         if (image is { Length: <= 48_000 })
         {
             if (recentCovers.Count >= 96) recentCovers.Remove(recentCovers.Keys.First());
@@ -241,14 +241,14 @@ internal sealed partial class MainForm
     }
 
     private async Task ShowCoverGroupsAsync(IEnumerable<(Uri? Uri, long Id)> covers,
-        Action<IEnumerable<long>, string> publish, CancellationToken token)
+        Action<IEnumerable<long>, string> publish, CancellationToken token, HttpClient? client = null)
     {
         foreach (var batch in covers.Where(t => t.Uri != null).GroupBy(t => t.Uri!).Chunk(5))
         {
             token.ThrowIfCancellationRequested();
             await Task.WhenAll(batch.Select(async group =>
             {
-                string? image = await CatalogCoverAsync(group.Key, token);
+                string? image = await CatalogCoverAsync(group.Key, token, client);
                 if (image != null && !token.IsCancellationRequested)
                     publish(group.Select(t => t.Id), image);
             }));

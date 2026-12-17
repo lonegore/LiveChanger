@@ -307,19 +307,23 @@ function connectServices(send, timecode) {
   connectIsland(island, change => {
     change();
     hideHint();
-    if (!$('#vk-panel').inert) return showVk();
-    if (!yandex.inert && view.hasAttribute('data-vk')) return openSite('home');
+    for (const name of Object.keys(webTabs))
+      if (!$(`#${name}-panel`).inert) return showWebPlayer(name);
+    if (!yandex.inert && view.dataset.site) return openSite('home');
     watchList();
   });
   // Selecting the current service again returns to the same page and track.
   const yandexTab = $('[aria-controls=yandex-panel]');
-  const vkTab = $('[aria-controls=vk-panel]');
+  const webTabs = { vk: $('[aria-controls=vk-panel]'), soundcloud: $('[aria-controls=soundcloud-panel]') };
   yandexTab.addEventListener('click', () => {
     if (!yandex.inert) showHome();
   }, { capture: true });
-  vkTab.addEventListener('click', () => {
-    if (!$('#vk-panel').inert) showVk();
-  }, { capture: true });
+  for (const [name, tab] of Object.entries(webTabs)) {
+    tab.addEventListener('click', () => {
+      if (!$(`#${name}-panel`).inert) showWebPlayer(name);
+    }, { capture: true });
+    $(`#${name}-home`).onclick = () => showWebPlayer(name);
+  }
   connectScrollbar($('.originals-scroll'));
   connectScrollbar(lines.parentElement);
   $('#dock-lyrics').onclick = () => {
@@ -349,7 +353,7 @@ function connectServices(send, timecode) {
       search('');
       return;
     }
-    const visible = site.hidden && !view.hasAttribute('data-vk') && view.classList.contains('active');
+    const visible = site.hidden && !view.dataset.site && view.classList.contains('active');
     if (!visible) showMenu(false);
     send('musicList', visible);
     if (showing) requestAnimationFrame(loadMore);
@@ -438,26 +442,32 @@ function connectServices(send, timecode) {
     watchList();
   }
   function serviceLabel() {
-    const tab = view.hasAttribute('data-vk') ? vkTab : yandexTab;
+    const tab = webTabs[view.dataset.site] || yandexTab;
     $('#music-return span').textContent = tab.querySelector('span').textContent;
   }
-  function openSite(target) {
-    if (target !== 'reload') view.toggleAttribute('data-vk', target === 'vk');
+  function setSite(target) {
+    if (target !== 'reload') {
+      if (webTabs[target]) view.dataset.site = target;
+      else delete view.dataset.site;
+      view.toggleAttribute('data-vk', target === 'vk');
+    }
     serviceLabel();
-    $('#music-glow').hidden = view.hasAttribute('data-vk');
+    $('#music-glow').hidden = !!view.dataset.site;
     $('#music-host').textContent = '';
     $('#music-continue').hidden = true;
     frame.firstElementChild.hidden = false;
     frame.lastElementChild.hidden = true;
     siteOpen = true;
+  }
+  function openSite(target) {
+    setSite(target);
     send('musicSite', target);
     showSite(true);
   }
-  function showVk() {
-    if (siteOpen && view.hasAttribute('data-vk')) showSite(true);
-    else openSite('vk');
+  function showWebPlayer(name) {
+    if (siteOpen && view.dataset.site === name) showSite(true);
+    else openSite(name);
   }
-  $('#vk-home').onclick = showVk;
   function showHome() {
     if (siteOpen) showSite(true);
     else openSite('home');
@@ -465,10 +475,11 @@ function connectServices(send, timecode) {
   $('#music-home').onclick = showHome;
   // Choose the initial screen before the tab starts its first transition.
   $('[data-view=services]').addEventListener('click', () => {
-    if (!siteOpen && $('#startup-service').value === 'vk') vkTab.click();
+    const startup = webTabs[$('#startup-service').value];
+    if (!siteOpen && startup) startup.click();
     else showHome();
   }, { capture: true, once: true });
-  $('#music-continue').onclick = () => openSite(view.hasAttribute('data-vk') ? 'vk' : 'home');
+  $('#music-continue').onclick = () => openSite(view.dataset.site || 'home');
   $('#music-login').onclick = () => openSite(signedIn ? 'account' : 'login');
   for (const link of $$('.music-links [data-destination]'))
     link.onclick = () => {
@@ -479,7 +490,7 @@ function connectServices(send, timecode) {
   $('#music-retry').onclick = () => $('#music-home').click();
   function showCatalog() {
     if (view.hasAttribute('data-collapsed')) collapsePicker(false);
-    if (view.hasAttribute('data-vk')) return showSite(false);
+    if (view.dataset.site) return showSite(false);
     const reload = state !== 'idle' && (source === 'likes' || (isLibrary() && state === 'login'));
     likedTracks.clear();
     ratedTracks.clear();
@@ -1036,6 +1047,10 @@ function connectServices(send, timecode) {
       showPlayback();
       return;
     }
+    if (data.type === 'musicSiteOpening') {
+      setSite(data.service);
+      return;
+    }
     if (data.type === 'musicSiteClosed') {
       siteOpen = false;
       return;
@@ -1044,7 +1059,7 @@ function connectServices(send, timecode) {
       if (data.failed) visual.invalidate();
       siteOpen = !data.failed;
       $('#music-host').textContent = data.host;
-      $('#music-continue').hidden = data.failed || (!view.hasAttribute('data-vk') &&
+      $('#music-continue').hidden = data.failed || data.host === 'soundcloud.com' || (!view.dataset.site &&
         (data.host === 'music.yandex.ru' || data.host === 'music.yandex.com'));
       frame.firstElementChild.hidden = true;
       frame.lastElementChild.hidden = !data.failed;

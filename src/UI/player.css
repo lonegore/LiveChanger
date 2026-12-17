@@ -578,6 +578,28 @@ h1 {
     color 0.28s ease,
     box-shadow 0.24s ease;
 }
+/* Share the button's pixel grid so rounding the icon's position separately
+   can't move it relative to the hover circle. */
+.transport .round > .icon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.transport .round > .icon > use {
+  transform-origin: center;
+  transform: translate(-9px, -9px);
+  /* Ratio of lengths for WebView2 versions without typed calc division. */
+  scale: tan(atan2(var(--icon-size, 18px), 18px));
+
+  /* Balance asymmetric shapes within the same 18px viewport in both players. */
+  &[href="#heart"], &[href="#crossed-heart"] { transform: translate(-9px, -8.2px); }
+  &[href="#prev"], &[href="#shuffle"] { transform: translate(-9.5px, -9px); }
+  &[href="#next"], &[href="#track-mix"] { transform: translate(-8.5px, -9px); }
+  &[href="#lyric-lines"] { transform: translate(-8.4px, -9px); }
+  &[href="#speaker"] { transform: translate(-9.25px, -9px); }
+}
 .transport .round:enabled:active {
   box-shadow: inset 0 0 0 2em #ffffff18;
   transition-duration: .16s;
@@ -655,13 +677,6 @@ h1 {
   position: relative;
   z-index: 2;
 }
-.player:not(.compact) .transport:has(#lyrics-button[hidden]) .volume-dock {
-  position: absolute;
-  right: calc(100% + var(--transport-gap));
-}
-.player.compact .transport:has(#lyrics-button[hidden]) .volume-dock {
-  order: 1;
-}
 .volume-popup {
   position: absolute;
   z-index: 1;
@@ -680,10 +695,6 @@ h1 {
     opacity 0.17s,
     transform 0.2s var(--ease),
     visibility 0.2s;
-}
-.player.compact .transport:has(#lyrics-button[hidden]) .volume-popup {
-  left: auto;
-  right: 0;
 }
 .volume-popup::after {
   content: '';
@@ -1076,6 +1087,11 @@ output {
   box-shadow: var(--popup-shadow);
   font-size: 14px;
 }
+#up-next-panel:has(#queue-station:not([hidden])) {
+  width: fit-content;
+  min-width: min(360px, 100%);
+  max-width: 100%;
+}
 #up-next-panel > div:first-child {
   display: flex;
   align-items: center;
@@ -1083,7 +1099,7 @@ output {
   padding-left: 8px;
 }
 #up-next-panel .round:hover { background: var(--subtle); }
-#up-next-panel :is(.queue-scroll, .scrollbar) {
+#up-next-panel :is(.queue-scroll, .scrollbar, #queue-station) {
   grid-area: 3/1;
 }
 .queue-scroll {
@@ -1099,6 +1115,25 @@ output {
   padding: 0;
 }
 #up-next-panel p { padding: 8px; }
+#queue-station {
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  padding: 10px 8px;
+  align-items: center;
+  text-align: left;
+  border-radius: 10px;
+}
+#queue-station small { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
+#queue-station::before, #queue-station::after {
+  grid-area: 1/2/3;
+}
+#queue-station::after {
+  position: static;
+  justify-self: start;
+  margin-left: .23em;
+  background: #fff;
+}
+#queue-station[aria-checked=true]::before { background: #ff5500; }
 #up-next-panel li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px 32px;
@@ -1164,8 +1199,22 @@ output {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+#up-next-panel[data-waiting] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  #up-next-panel { animation: editor-in .2s var(--ease); }
+  #up-next-panel {
+    overflow: clip;
+    transition: opacity .24s ease, transform .32s var(--ease), display .32s allow-discrete;
+  }
+  #up-next-panel[hidden] {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  @starting-style {
+    #up-next-panel:not([hidden]) {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
 }
 #preset-editor {
   position: absolute;

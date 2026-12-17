@@ -1,7 +1,8 @@
 // Only the top-level Music player. The site keeps transport and gain.
 (() => {
   const vk = location.origin === 'https://vk.ru' || location.origin === 'https://vk.com';
-  if (window !== top || (!vk && !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin))) return;
+  const detached = vk || location.origin === 'https://soundcloud.com';
+  if (window !== top || (!detached && !['https://music.yandex.ru', 'https://music.yandex.com'].includes(location.origin))) return;
 
   // Only the four corners need blending. A shadow around the viewport
   // snaps to whole pixels and leaves a dark seam at fractional DPI.
@@ -52,7 +53,7 @@
 
   const players = new Set();
   let rate = 0, current, ended = 0, playbackSerial = 0, replacement;
-  let vkAudio, connectVk;
+  let siteAudio, connectAudio;
   function applyRate(audio) {
     // The site can restore a stretched rate on source changes. The slider
     // only controls playback while direct processing is running.
@@ -88,7 +89,7 @@
   const quietKey = 'livechanger.quietVolume';
   let quiet = 1;
   try {
-    const saved = vk ? 1 : Number(localStorage.getItem(quietKey));
+    const saved = detached ? 1 : Number(localStorage.getItem(quietKey));
     if (saved >= .1 && saved < 1) quiet = saved;
   } catch { /* Storage is optional for the current page. */ }
   function setQuiet(value) {
@@ -158,7 +159,7 @@
   window.liveChangerEffects = value => {
     failed = false;
     settings = value;
-    if (vkAudio && settings && !settings.bypassed && !connectVk()) failed = true;
+    if (siteAudio && settings && !settings.bypassed && !connectAudio()) failed = true;
     for (const player of players) configure(player);
   };
   window.liveChangerLevels = () => failed ? [-1, -1] : current?.route.deref()?.peaks ?? [0, 0];
@@ -168,12 +169,22 @@
   const host = window.chrome?.webview;
   const outputs = new WeakMap();
   let activeOutput, onPlayerStart, outputId = 0, serial = 0;
+  // A muted WebView may never raise IsDocumentPlayingAudioChanged.
+  function reportPlayback(audio) {
+    if (!outputId && !audio.paused && audio.duration >= 5) host?.postMessage('playing');
+  }
+  window.liveChangerPlaying = pause => {
+    const audio = detached ? siteAudio : current?.ref.deref();
+    if (!audio || audio.paused || audio.ended || !(audio.duration >= 5)) return false;
+    if (pause) audio.pause();
+    return true;
+  };
   if (host && window.AudioNode && AudioContext.prototype.setSinkId) {
     const connect = AudioNode.prototype.connect, disconnect = AudioNode.prototype.disconnect;
     window.AudioContext = new Proxy(AudioContext, {
       construct(target, [options], ctor) {
         return Reflect.construct(target, [{ ...options, sampleRate: 48000,
-          ...(outputId && !vk ? { sinkId: { type: 'none' } } : {}) }], ctor);
+          ...(outputId && !detached ? { sinkId: { type: 'none' } } : {}) }], ctor);
       }
     });
     AudioNode.prototype.connect = function (destination, ...args) {
@@ -185,7 +196,7 @@
         const bus = ctx.createGain(), monitor = ctx.createGain();
         connect.call(bus, monitor);
         connect.call(monitor, destination);
-        monitor.gain.value = outputId && (!vk || ctx.sinkId?.type === 'none') ? 0 : 1;
+        monitor.gain.value = outputId && (!detached || ctx.sinkId?.type === 'none') ? 0 : 1;
         out = { ctx, bus, monitor };
         outputs.set(ctx, out);
       }
@@ -266,9 +277,9 @@
         for (const ctx of contexts) restore(outputs.get(ctx));
         return true;
       }
-      if (vk) {
-        if (!vkAudio) return true; // navigation: wait for the next playing event
-        if (!connectVk()) return false;
+      if (detached) {
+        if (!siteAudio) return true; // navigation: wait for the next playing event
+        if (!connectAudio()) return false;
       }
       const owner = current ?? [...players].find(p => p.route.deref());
       if (!owner) return true; // new document: wait for the first play
@@ -288,7 +299,7 @@
   // Music creates detached audio elements, including a second player for
   // trailers. Give each element one route to the site's existing graph.
   const create = AudioContext.prototype.createMediaElementSource;
-  const vkPlayers = new WeakMap();
+  const sitePlayers = new WeakMap();
   AudioContext.prototype.createMediaElementSource = function (element) {
     const node = create.apply(this, arguments);
     if (element instanceof HTMLAudioElement) {
@@ -302,9 +313,9 @@
       const player = { ref: new WeakRef(element), route: new WeakRef(route) };
       for (const previous of players) if (!previous.ref.deref()) players.delete(previous);
       players.add(player);
-      if (vk) {
-        vkPlayers.set(element, player);
-        observeVk(element);
+      if (detached) {
+        sitePlayers.set(element, player);
+        observeAudio(element);
         return node;
       }
       element.addEventListener('play', () => {
@@ -318,6 +329,7 @@
       });
       element.addEventListener('playing', () => {
         playbackSerial++;
+        if (current === player) reportPlayback(element);
         startPrepared(player);
       });
       element.addEventListener('ended', () => {
@@ -335,13 +347,13 @@
   window.liveChangerRate = percent => {
     if (percent !== undefined) {
       rate = percent >= 75 && percent <= 125 ? percent / 100 : 0;
-      if (vkAudio) applyRate(vkAudio);
+      if (siteAudio) applyRate(siteAudio);
       for (const player of players) apply(player);
     }
-    if (vk) {
-      if (!vkAudio) return null;
-      if (!vkAudio.paused) applyRate(vkAudio);
-      return clock(vkAudio);
+    if (detached) {
+      if (!siteAudio) return null;
+      if (!siteAudio.paused) applyRate(siteAudio);
+      return clock(siteAudio);
     }
     if (!players.size) return null;
     let audio = current?.ref.deref();
@@ -364,20 +376,20 @@
     return [audio.currentTime, audio.duration, audio.paused || audio.readyState < 3 ? 0 : audio.playbackRate];
   }
 
-  // VK can play a detached Audio directly, without creating a Web Audio graph.
+  // VK and SoundCloud can play detached Audio without a Web Audio graph.
   // Leave the element with the site until processing is actually requested.
   const observed = new WeakSet();
-  function observeVk(audio) {
+  function observeAudio(audio) {
     if (observed.has(audio)) return;
     observed.add(audio);
     function activate() {
       // Short notification sounds must not take over a playing track.
-      if (vkAudio && audio !== vkAudio && !vkAudio.paused && audio.duration < 5) return;
-      vkAudio = audio;
-      current = vkPlayers.get(audio);
+      if (siteAudio && audio !== siteAudio && !siteAudio.paused && audio.duration < 5) return;
+      siteAudio = audio;
+      current = sitePlayers.get(audio);
       applyRate(audio);
       if (outputId || (settings && !settings.bypassed)) {
-        if (!connectVk()) {
+        if (!connectAudio()) {
           failed = true;
           if (outputId) host.postMessage(outputId + ':0:error');
           return;
@@ -391,39 +403,43 @@
     };
     audio.addEventListener('play', prepare);
     audio.addEventListener('loadedmetadata', prepare);
-    audio.addEventListener('playing', activate);
-    audio.addEventListener('ratechange', () => { if (audio === vkAudio) applyRate(audio); });
+    audio.addEventListener('playing', () => {
+      activate();
+      if (audio === siteAudio) reportPlayback(audio);
+    });
+    audio.addEventListener('ratechange', () => { if (audio === siteAudio) applyRate(audio); });
   }
-  if (vk) {
+  if (detached) {
     let context;
-    connectVk = () => {
-      if (!vkAudio) return false;
-      current = vkPlayers.get(vkAudio);
+    connectAudio = () => {
+      if (!siteAudio) return false;
+      current = sitePlayers.get(siteAudio);
       if (!current) {
         try {
           // A MediaElementSource permanently silences non-CORS remote media.
           // Keep HTML playback and speed control for those streams.
-          const url = new URL(vkAudio.currentSrc || vkAudio.src);
-          if (!vkAudio.crossOrigin && url.origin !== location.origin && url.protocol !== 'data:') return false;
+          const url = new URL(siteAudio.currentSrc || siteAudio.src);
+          if (!siteAudio.crossOrigin && url.origin !== location.origin && url.protocol !== 'data:') return false;
           context ??= new AudioContext(outputId ? { sinkId: { type: 'none' } } : {});
           if (context.state !== 'running') context.resume().catch(() => {
             if (outputId) host.postMessage(outputId + ':0:error');
           });
-          context.createMediaElementSource(vkAudio).connect(context.destination);
-          current = vkPlayers.get(vkAudio);
+          context.createMediaElementSource(siteAudio).connect(context.destination);
+          current = sitePlayers.get(siteAudio);
         } catch { return false; }
       }
       return !!current;
     };
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function (...args) {
-      if (this instanceof HTMLAudioElement) observeVk(this);
+      if (this instanceof HTMLAudioElement) observeAudio(this);
       return play.apply(this, args);
     };
     document.addEventListener('play', e => {
-      if (e.target instanceof HTMLAudioElement) observeVk(e.target);
+      if (e.target instanceof HTMLAudioElement) observeAudio(e.target);
     }, true);
-    connectVkSite(() => vkAudio);
+    if (vk) connectVkSite(() => siteAudio);
+    else connectSoundCloudSite(() => siteAudio);
     return;
   }
 
@@ -1229,7 +1245,7 @@
     const { item, audio } = solo, key = `FC:${item.id}`;
     if (!action) return {key, title:item.title, artist:item.artist, artists:item.artists, trackId:String(item.id),
       albumId:item.albumId, clock:window.liveChangerRate(), volume:Math.round(soloVolume * 1000) / 10,
-      mute:audio.muted ? 2 : 1, seek:true, toggle:true};
+      mute:audio.muted ? 2 : 1, seek:true, toggle:true, playing:!audio.paused};
     if (expected !== key) return 'changed';
     if (action === 'mute') {
       soloMuted = !audio.muted;
@@ -1244,7 +1260,8 @@
       fade(solo.output, Math.min(1, amount), .018);
     }
     else if (action === 'seek' && Number.isFinite(audio.duration)) audio.currentTime = amount / 10000 * audio.duration;
-    else if (action === 'toggle') soloTrack(item, audio.paused);
+    else if (action === 'toggle' || action === 'play' || action === 'pause')
+      soloTrack(item, action === 'toggle' ? audio.paused : action === 'play');
     else return 'unavailable';
     return 'clicked';
   }
@@ -1357,17 +1374,28 @@
     items[action].click();
     return 'waiting';
   }
+  function vibeCredits(bar) {
+    // The marquee repeats the same credit twice. Read only the first copy,
+    // including the artist span that Music hides while the title scrolls.
+    const root = bar?.querySelector('[data-test-id=VIBE_PLAYERBAR_TRACK_NAME],[class*=VibePlayerbarTimecodeContent_trackName]');
+    if (!root) return;
+    const line = root.querySelector('[class*=VibePlayerbarTrackName_trackNameText]') || root;
+    const credit = line.querySelector('[class*=VibePlayerbarMeta_artists]')?.textContent || '';
+    const title = line.textContent.trimStart().slice(credit.trimStart().length).trim();
+    return { title, artist: credit.replace(/\s*[—–-]\s*$/, '').trim() };
+  }
   window.liveChangerDock = (action, expected, amount) => {
     if (solo) return soloDock(action, expected, amount);
     const bar = playerBar();
     const source = sourceChip();
     const track = bar?.querySelector('a[href*="/track/"]');
     const metadata = navigator.mediaSession?.metadata;
-    const title = (track?.textContent.trim() || metadata?.title || '').slice(0, 240);
+    const credits = !track && vibeCredits(bar);
+    const title = (track?.textContent.trim() || credits?.title || metadata?.title || '').slice(0, 240);
     const artists = [...bar?.querySelectorAll('a[href*="/artist/"]') || []]
       .map(a => ({ id: Number(a.pathname.match(/^\/artist\/(\d+)/)?.[1]) || 0, name: a.textContent.trim().slice(0, 240) }))
       .filter(a => a.name).slice(0, 16);
-    const artist = (artists.map(a => a.name).join(', ') || metadata?.artist || '').slice(0, 240);
+    const artist = (artists.map(a => a.name).join(', ') || credits?.artist || metadata?.artist || '').slice(0, 240);
     const albumId = Number(track?.pathname.match(/^\/album\/(\d+)\//)?.[1]) || 0;
     const key = JSON.stringify([trackId(track?.pathname), title, artist, source?.name]);
     if (modeKey !== key) {
@@ -1390,15 +1418,25 @@
     const volume = bar?.querySelector('button:is([data-test-id=CHANGE_VOLUME_BUTTON],[class*=ChangeVolume_button])') || buttons.volume;
     const gain = bar?.querySelector('input[type=range]:is([data-test-id=CHANGE_VOLUME_SLIDER],[class*=ChangeVolume_slider]),' +
       ':is([data-test-id=CHANGE_VOLUME_SLIDER],[class*=ChangeVolume_root]) input[type=range]');
-    const seek = bar?.querySelector('input[type=range]:is([class*=ChangeTimecode], [class*=VibePlayerbarMeta_slider])');
+    const seek = bar?.querySelector('input[type=range]:is([class*=ChangeTimecode],[class*=VibePlayerbarMeta_slider]),' +
+      '[class*=VibePlayerbarMeta_slider] input[type=range]');
     const seekable = enabled(seek) && Number(seek.max) > Number(seek.min);
-    const toggle = buttons.pause || buttons.play || bar?.querySelector(pause) || bar?.querySelector(play);
+    const waveButton = location.pathname === '/' && (!bar || bar.matches(vibeBar)) ? waveControl() : null;
+    const pauseButton = buttons.pause || bar?.querySelector(pause);
+    const toggle = waveButton?.button || pauseButton || buttons.play || bar?.querySelector(play);
+    const playing = waveButton?.active ?? !!pauseButton;
     const controls = { mute: volume, like: buttons.like, dislike: buttons.dislike, previous: buttons.previous,
       next: buttons.next, shuffle: buttons.shuffle, repeat: buttons.repeat, toggle, reset: source?.button, seed: buttons.more };
     const muted = /включить звук|unmute|turn on sound/i.test(volume?.ariaLabel || '') || /mute|off|zero/i.test(iconName(volume || bar || document));
     const percent = enabled(gain) ? Math.round(100 * gain.valueAsNumber / Number(gain.max)) : null;
     if (action) {
       if (key !== expected) return 'changed';
+      if (action === 'play' || action === 'pause') {
+        if (loginPrompt()) return 'login';
+        if (!enabled(toggle)) return 'unavailable';
+        if (playing !== (action === 'play')) toggle.click();
+        return 'clicked';
+      }
       if (action === 'modes' || ((action === 'shuffle' || action === 'repeat') && (!buttons[action] || modeRequest)))
         return useMenuMode(menu, action);
       if (action === 'volume') {
@@ -1430,12 +1468,16 @@
     // Media Session supplies the same credits as Windows, even when the
     // site displays an extra version or producer credit beside the title.
     let cover;
-    for (const image of metadata?.artwork || []) {
+    for (const image of credits?.title && credits.title !== metadata?.title ? [] : metadata?.artwork || []) {
       cover = coverKey(image.src);
       if (cover) break;
     }
     const artworkTitle = cover ? metadata.title.slice(0, 240) : title;
     const artworkArtist = cover ? metadata.artist.slice(0, 240) : artist;
+    if (!cover && credits) {
+      const album = document.querySelector('[class*=VibePage_albumCover]');
+      cover = coverKey(album?.currentSrc || album?.src) || (album && imageCover(album));
+    }
     if (!cover && bar) cover = imageCover(bar);
     if (!cover) {
       const panel = document.querySelector(fullscreen);
@@ -1444,8 +1486,11 @@
     // A change on the website itself takes precedence. A hidden slider or
     // mute must not forget the fine level when the listener unmutes.
     if (!muted && percent > 1) setQuiet(1);
+    let clock = window.liveChangerRate();
+    if (!clock?.length && seek && Number(seek.max) > 0 && Number.isFinite(seek.valueAsNumber))
+      clock = [seek.valueAsNumber, Number(seek.max), 0];
     return { key, title, artist, artists, albumId, trackId: trackId(track?.pathname), cover, artworkTitle, artworkArtist,
-      source: source?.name, clock: window.liveChangerRate(),
+      source: source?.name, clock, playing,
       volume: percent === 1 ? quiet : percent, seek: seekable,
       needsModes: enabled(menu) && (!buttons.shuffle || !buttons.repeat) && !menuModes && !!title &&
         !queueView && !lyrics?.menu && !modeRequest && !dismissingMenu && !menuVisible(),

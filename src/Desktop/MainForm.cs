@@ -52,6 +52,14 @@ internal sealed partial class MainForm : Form
         }
         byProcess = AudioRun.CanTryProcessLoopback && !settings.EntireComputer;
         pendingStart = settings.ResumeSource;
+        // Select the configured player immediately, but load its site only on demand.
+        provider = MusicProvider.ForService(settings.Appearance?.StartupService);
+        if (byProcess && pendingStart?.Kind is not ("app" or "system"))
+        {
+            pendingStart = pendingStart?.Kind is "yandex-music" or "vk-music" or "soundcloud" ? new(MusicKey) : null;
+            selectedSession = MusicKey;
+            IncludeMusicPlayer();
+        }
         speed = settings.SpeedPercent is >= 75 and <= 125 ? settings.SpeedPercent : 100;
         effects = new(settings.Reverb?.IsValid() == true ? settings.Reverb : new(),
             settings.Bass?.IsValid() == true ? settings.Bass : new(), settings.EffectsBypassed,
@@ -63,6 +71,7 @@ internal sealed partial class MainForm : Form
         {
             // Older versions saved an empty ID for the optional website output.
             OutputId = settings.OutputId == "" ? null : settings.OutputId,
+            Hotkeys = settings.Hotkeys?.Validated() ?? new(),
             SoundPresets = (settings.SoundPresets ?? []).Where(p => p?.IsValid() == true).Take(48).ToArray(),
             MusicLikes = (settings.MusicLikes ?? []).Where(id => id > 0).Distinct().Take(20000).ToArray()
         };
@@ -318,7 +327,7 @@ internal sealed partial class MainForm : Form
     private bool Idle => audio == null && !directMusic && !starting;
     private bool SameEndpoint => !byProcess && cable != null && cable.Id == output?.Id;
     private bool CanStart => Idle && updatePhase != "downloading" &&
-        (byProcess && MusicSelected ? musicReady && (DirectSelected || output != null) : output != null && !SameEndpoint &&
+        (byProcess && MusicSelected ? (DirectSelected || output != null) : output != null && !SameEndpoint &&
             (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null));
 
     private async Task<AudioRun?> OpenOutputAsync(bool direct, int browser)
@@ -364,9 +373,14 @@ internal sealed partial class MainForm : Form
             return;
         }
         if (!CanStart) return;
+        if (byProcess && MusicSelected && (!musicReady || !musicDetected))
+        {
+            pendingStart = new(MusicKey);
+            return;
+        }
         bool direct = DirectSelected;
         int browser = musicBrowserId;
-        var vkPlayer = direct && VkMusic && dryOutput == null ? musicSite?.CoreWebView2 : null;
+        var sitePlayer = direct && !IsYandex && dryOutput == null ? musicSite?.CoreWebView2 : null;
         var source = process;
         bool embedded = byProcess && MusicSelected;
         bool SourceChanged() => embedded ? !MusicSelected || browser != musicBrowserId : byProcess && source != process;
@@ -389,9 +403,9 @@ internal sealed partial class MainForm : Form
             }
             // Change the playing element before opening WASAPI and negotiating
             // the PCM bridge. The final sync below also picks up slider changes.
-            if (vkPlayer != null)
+            if (sitePlayer != null)
             {
-                await vkPlayer.ExecuteScriptAsync(FormattableString.Invariant($"window.liveChangerRate?.({speed})"));
+                await sitePlayer.ExecuteScriptAsync(FormattableString.Invariant($"window.liveChangerRate?.({speed})"));
                 if (IsDisposed || closeAfterStart || SourceChanged()) return;
             }
             AudioRun? opened;
@@ -433,7 +447,7 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
-            if (vkPlayer != null && !directMusic && !IsDisposed && musicSite?.CoreWebView2 == vkPlayer)
+            if (sitePlayer != null && !directMusic && !IsDisposed && musicSite?.CoreWebView2 == sitePlayer)
                 await SyncMusicAsync(0);
             starting = false;
             if (closeAfterStart)
@@ -514,6 +528,9 @@ internal sealed partial class MainForm : Form
         }
         switch (action)
         {
+            case "hotkeys":
+                ConfigureHotkeys(value);
+                return;
             case "musicSearch" when value.ValueKind == JsonValueKind.Object:
                 await SearchMusicAsync(value);
                 break;
@@ -606,6 +623,14 @@ internal sealed partial class MainForm : Form
             case "musicSite":
                 await MusicSiteAsync(text, number);
                 break;
+            case "soundCloudConnection" when value.ValueKind == JsonValueKind.Object:
+                var connection = value.Deserialize<SoundCloudConnection>(WebJson)?.Validated();
+                if (connection != null)
+                    SaveSettings(settings with { SoundCloud = connection });
+                Send(new { type = "soundCloudSettings", connection });
+                if (connection != null && provider == MusicProvider.SoundCloud && (musicSite != null || soundCloudFailed))
+                    await ReconnectSoundCloudAsync(fallback: false);
+                break;
             case "checkUpdate":
                 await CheckUpdateAsync(automatic: text == "auto");
                 break;
@@ -618,8 +643,11 @@ internal sealed partial class MainForm : Form
             case "appearance" when value.ValueKind == JsonValueKind.Object:
                 var language = settings.Appearance?.Language;
                 SaveSettings(settings with { Appearance = value.Deserialize<Appearance>(WebJson) });
-                if (!VkMusic && language != settings.Appearance?.Language && musicSite?.CoreWebView2 is { } site)
-                    SetMusicLanguage(site);
+                if (language != settings.Appearance?.Language && musicSite?.CoreWebView2 is { } site)
+                {
+                    if (IsYandex) SetMusicLanguage(site);
+                    else if (provider == MusicProvider.SoundCloud) SetSoundCloudLanguage(site);
+                }
                 break;
             case "refreshDevices" when Idle:
                 error = null;
@@ -669,6 +697,11 @@ internal sealed partial class MainForm : Form
             case "pickSession" when !mediaBusy && !loadingSessions && !starting:
                 if (text == selectedSession || !(byProcess && text == "manual" || sessions.Any(s => s.Key == text)))
                     break;
+                if (byProcess && text == MusicKey)
+                {
+                    await SwitchToMusicAsync();
+                    break;
+                }
                 bool restart = byProcess && (audio != null || directMusic);
                 error = null;
                 if (restart)
@@ -737,6 +770,11 @@ internal sealed partial class MainForm : Form
                 if (CanAcceptMediaCommand && target >= 0 && target < musicQueue.Length)
                     await PlayMusicAsync(musicQueue, target);
                 break;
+            case "previous" when CanAcceptMediaCommand && WebPlayer is { Previous: true }:
+            case "next" when CanAcceptMediaCommand && WebPlayer is { Next: true }:
+                await RunMediaCommand(action == "next" ? new("Следующий трек", "Next track") :
+                    new("Предыдущий трек", "Previous track"), () => WebPlayerCommandAsync(action), true);
+                break;
             case "previous" when CanControl && playback!.Controls.IsPreviousEnabled:
                 await MediaCommand(new("Предыдущий трек", "Previous track"), s => s.TrySkipPreviousAsync().AsTask(), true);
                 break;
@@ -797,8 +835,8 @@ internal sealed partial class MainForm : Form
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null || directMusic ? null : meter!.Value.Seconds + current.OutputSeconds;
-        string serviceRu = VkMusic ? "VK Музыка" : "Яндекс Музыка";
-        string serviceEn = VkMusic ? "VK Music" : "Yandex Music";
+        string serviceRu = IsYandex ? "Яндекс Музыка" : VkMusic ? "VK Музыка" : "SoundCloud";
+        string serviceEn = IsYandex ? "Yandex Music" : VkMusic ? "VK Music" : "SoundCloud";
         var diagnostic = current?.WebInput != null ? new Notice($"{serviceRu} · Вывод через LiveChanger", $"{serviceEn} · Output via LiveChanger") :
             bassPreview ? new($"{serviceRu} · Прослушивание баса на 1×", $"{serviceEn} · Bass preview at 1×") :
             dryOutput != null ? new($"{serviceRu} · Вывод через LiveChanger · 1×", $"{serviceEn} · Output via LiveChanger · 1×") :
@@ -825,6 +863,7 @@ internal sealed partial class MainForm : Form
         var buttons = TransportButtons();
         var music = MusicSelected ? dockState : null;
         bool musicReadyForControls = music != null && musicReady && !SwitchingMusic;
+        bool canRate = musicReadyForControls && CanRateMusic;
         var state = new
         {
             type = "state",
@@ -871,7 +910,7 @@ internal sealed partial class MainForm : Form
             },
             devices = new
             {
-                vkMusic = VkMusic,
+                service = provider.Service,
                 processes = processes.Select(p => new Option(ProcessKey(p), p.ToString(), p.Id == musicBrowserId)),
                 endpoints = endpoints.Select(e => new Option(e.Id, e.Name)),
                 sessions = sessions.Select(s => new Option(s.Key, s.Name, s.Key == MusicKey)),
@@ -892,7 +931,7 @@ internal sealed partial class MainForm : Form
                 position = display?.Position ?? 0,
                 duration = display?.Duration ?? 0,
                 pace,
-                playing = musicReadyForControls && music!.Toggle && currentTrack != 0 && !holdingPause
+                playing = WebPlayer == null && musicReadyForControls && music!.Toggle && currentTrack != 0 && !holdingPause
                     ? trackPlaying : IsPlaying || holdingPause,
                 canPlay = CanPlay || holdingPause,
                 canSeek = CanSeek,
@@ -900,14 +939,21 @@ internal sealed partial class MainForm : Form
                 canPrevious = buttons.Previous,
                 canNext = buttons.Next,
                 embedded = MusicSelected,
-                vk = MusicSelected && VkMusic,
-                lyricsKey = MusicSelected && !VkMusic ? display?.Track.Key : null,
+                awaitingTrack = MusicSelected && !musicDetected && display == null,
+                loadingPlayer = FirstSitePlay && dockPlayRequested,
+                needsTrack = FirstSitePlay && WebPlayer?.NeedsTrack == true,
+                service = MusicSelected ? provider.Service : null,
+                lyricsKey = MusicSelected && (IsYandex || display?.Duration > 0)
+                    ? display?.Track.Key : null,
                 canClickLyrics = CanClickLyrics,
                 musicKey = music?.Key,
+                loginRequired = music?.LoginRequired == true,
                 queueIndex = MusicQueueSelected ? musicIndex : -1,
                 queueSize = MusicQueueSelected ? musicQueue.Length : 0,
-                like = musicReadyForControls && CanRateMusic ? music!.Like : 0,
-                dislike = musicReadyForControls && CanRateMusic ? music!.Dislike : 0,
+                like = canRate ? music!.Like : 0,
+                dislike = canRate && IsYandex ? music!.Dislike : 0,
+                siteTrack = canRate && !IsYandex ? music!.Identity : null,
+                mix = canRate && !IsYandex && music!.Mix,
                 canShuffle = MusicSelected ? musicReadyForControls && music!.Shuffle > 0 : CanControl && controls!.IsShuffleEnabled,
                 canRepeat = MusicSelected ? musicReadyForControls && music!.Repeat > 0 : CanControl && controls!.IsRepeatEnabled,
                 shuffle = MusicSelected ? music?.Shuffle >= 2 : playback?.IsShuffleActive == true,

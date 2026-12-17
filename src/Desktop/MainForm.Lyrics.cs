@@ -12,7 +12,7 @@ internal sealed partial class MainForm
     private (long Id, string? Text) lastLyrics;
     private long lyricsSerial;
     private sealed record LyricView(string? Status, string[]? Rows, int? Active);
-    private bool CanClickLyrics => CanRateMusic && heardDisplay != null && !readingQueue &&
+    private bool CanClickLyrics => IsYandex && CanRateMusic && heardDisplay != null && !readingQueue &&
         !minimized && musicBounds.IsEmpty && !mediaBusy && pendingSeek == null;
     private int lyricClick;
 
@@ -57,7 +57,7 @@ internal sealed partial class MainForm
     private async Task SetLyricsVisibleAsync(bool visible)
     {
         lyricsVisible = visible;
-        if (lyricsRequest == null) return;
+        if (!IsYandex || lyricsRequest == null) return;
         LayoutMusicSite();
         if (visible || musicSite?.CoreWebView2 is not { } core) return;
         // Dismiss only our temporary Vibe menu before the native view appears.
@@ -85,7 +85,7 @@ internal sealed partial class MainForm
         {
             // Only the explicit off switch closes a panel we opened. A gap
             // between two Windows metadata events merely stops the reader.
-            if (id == 0 && musicSite?.CoreWebView2 is { } site)
+            if (id == 0 && IsYandex && musicSite?.CoreWebView2 is { } site)
             {
                 try { await site.ExecuteScriptAsync("window.liveChangerLyrics?.(0)"); }
                 catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
@@ -104,6 +104,20 @@ internal sealed partial class MainForm
         lyricsVisible = true;
         long serial = ++lyricsSerial;
         string? cached = lastLyrics.Id == id ? lastLyrics.Text : null;
+        if (!IsYandex)
+        {
+            try
+            {
+                string? lyrics = cached ?? await LrcLib.ReadAsync(heard.Track.Title, heard.Track.Artist,
+                    heard.Duration, request.Token);
+                if (request.IsCancellationRequested || musicSite?.CoreWebView2 != core ||
+                    !MusicSelected || heardDisplay?.Track != heard.Track) return;
+                lastLyrics = (id, lyrics);
+                Send(new { type = "syncLyrics", id, text = lyrics, status = lyrics == null ? "unavailable" : "ready" });
+            }
+            finally { if (lyricsRequest == request) lyricsRequest = null; }
+            return;
+        }
         if (cached != null) Send(new { type = "syncLyrics", id, text = cached });
         string title = JsonSerializer.Serialize(heard.Track.Title);
         var token = request.Token;

@@ -2,7 +2,7 @@
 
 [Русский](ROADMAP.ru.md) · [Back to README](README.md) · [Releases](https://github.com/lonegore/LiveChanger/releases)
 
-LiveChanger processes audio from other apps and plays Yandex Music and VK Music directly. Next up are more music services, followed by local files and a music library.
+LiveChanger processes audio from other apps and plays Yandex Music, SoundCloud and VK Music directly. Next up are more music services, followed by local files and a music library.
 
 ## Released
 
@@ -38,6 +38,13 @@ LiveChanger processes audio from other apps and plays Yandex Music and VK Music 
 - [x] Choose a startup service and resume processing when switching services.
 - [x] Use the selected audio output for both built-in players before processing starts.
 
+### 1.4.x · SoundCloud and global hotkeys
+
+- [x] Play **SoundCloud** with a separate profile and connection settings.
+- [x] Manage the queue and follow synced lyrics in SoundCloud and VK Music.
+- [x] Resume a restored track from the Player tab.
+- [x] Customize global hotkeys for playback, speed and processing.
+
 ## Planned
 
 ### Next up · Music services
@@ -45,7 +52,6 @@ LiveChanger processes audio from other apps and plays Yandex Music and VK Music 
 - [ ] Improve collection sync between Yandex Music and LiveChanger’s catalog.
 - [ ] Add account management to **Settings**.
 - [ ] Integrate **Spotify**.
-- [ ] Integrate **SoundCloud**.
 - [ ] Integrate **Apple Music**.
 
 ### Local files
@@ -61,7 +67,6 @@ LiveChanger processes audio from other apps and plays Yandex Music and VK Music 
 
 ### Playback controls
 
-- [ ] Add global keyboard shortcuts.
 - [ ] Add a sleep timer.
 - [ ] Add crossfades between tracks.
 

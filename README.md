@@ -30,15 +30,19 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 | --- | --- |
 | <img src="docs/icons/yandex-music.svg" width="18" height="18" align="absmiddle" alt=""> **Yandex Music** | Available (Web) |
 | <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> Spotify | Planned |
+| <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> **SoundCloud** | Available (Web) |
 | <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> **VK Music** | Available (Web) |
 | <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
-| <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> SoundCloud | Planned |
 
-In **Services**, click the current service name next to the arrow to choose **Yandex Music** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
+In **Services**, click the current service name to choose **Yandex Music**, **SoundCloud** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
 
-To open your preferred site on launch, go to **Settings → Appearance**, set **Startup tab** to **Services** and choose a **Startup service**. If you start on another tab, the site loads when you first open **Services**.
+Choose a **Startup service** in **Settings → Appearance**. Set **Startup tab** to **Services** to load the site immediately. Otherwise, press ▶ in **Player** to resume a track the site has restored. If there’s no track yet, choose one in **Services**.
 
-For **VK Music**, sign in with VK ID, play a track and click **Start**. Your VK profile is stored separately in `Data/VKMusic`.
+**SoundCloud** lets you like tracks and start a station from the current track. The site profile lives in `Data/SoundCloud`. In **Settings → SoundCloud**, automatic mode tries a direct connection first, then [ByeDPI](https://github.com/hufrea/byedpi) if the initial connection fails. You can also choose a mode manually or specify an HTTP or SOCKS5 proxy. This setting applies only to SoundCloud.
+
+For **VK Music**, sign in with VK ID to add tracks to your music and start a mix from a track. Your VK profile is stored separately in `Data/VKMusic`.
+
+Both services support queue controls and optional synced lyrics. Lyrics are off by default. Enabling them for a service sends the artist, track title and duration to [LRCLIB](https://lrclib.net/) to find a match.
 
 Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 
@@ -106,11 +110,13 @@ Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/m
 
 ### Built-in player
 
-1. Open **Services**, sign in on the Yandex Music website and play a track.
-2. Select **Yandex Music (built-in)** in the player if another source is selected. Press **Start**, then move the speed slider or try **×0.9**.
+1. Open **Services**, choose a music service, sign in if needed and play a track.
+2. Press **Start**, then move the speed slider or try **×0.9**.
 3. Open **Effects** to adjust the sound. **Direct with effects** changes playback speed without accumulating delay. To change the output device, stop processing and open **Settings → Audio**.
 
 To stream in Discord, start processing and share the **LiveChanger** window with sound. Look for **Output via LiveChanger** in **Settings → Diagnostics**. If direct output is unavailable, playback automatically falls back to the website and Discord may miss the audio.
+
+Enable global shortcuts in **Settings → Hotkeys** to control playback, speed and processing while LiveChanger is minimized. They are off by default. Click a shortcut to change it or right-click to restore its default.
 
 ### Your usual music app
 
@@ -129,7 +135,7 @@ If you select a player before playback starts, play music on this computer. Live
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
-**Built-in Yandex Music and VK Music** use the device selected in **Settings → Audio → Output device** even before you press **Start**. **Start** enables speed control and effects. **Stop** returns playback to 1× on the same device. When **Diagnostics** shows **Output via LiveChanger**, adjust the volume in the player or use the LiveChanger slider in the Windows mixer. If direct output is unavailable, the website uses its usual output.
+**All built-in players** use the device selected in **Settings → Audio → Output device** even before you press **Start**. **Start** enables speed control and effects. **Stop** returns playback to 1× on the same device. When **Diagnostics** shows **Output via LiveChanger**, adjust the volume in the player or use the LiveChanger slider in the Windows mixer. If direct output is unavailable, the website uses its usual output.
 
 **Why does an external app’s Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
 
@@ -204,7 +210,7 @@ dotnet run --project LiveChanger.csproj -c Release --no-build
 
 With no arguments, `Checks` tests pitch, effects, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
 
-With [Node.js](https://nodejs.org/) installed, run `node Checks/recording-level.mjs` and `node Checks/lyrics.mjs` to check recording levels and synced lyrics.
+With [Node.js](https://nodejs.org/) installed, run `node Checks/recording-level.mjs`, `node Checks/lyrics.mjs` and `node Checks/soundcloud.mjs` to check recording levels, synced lyrics and web player controls.
 
 </details>
 

@@ -210,3 +210,27 @@ assert.equal(dock('shuffle', key), 'changed');
 assert.equal(popup, false);
 assert.equal(dock().needsModes, true);
 console.log('My Vibe: hidden shuffle/repeat, delayed state, menu cleanup and stale command rejection passed.');
+
+// A restored Wave has a duplicated marquee, but no track link or audio element yet.
+const credit = { textContent: 'Artist —' };
+const line = { textContent: 'Artist — Title (Live)', querySelector: () => credit };
+const marquee = { textContent: line.textContent.repeat(2), querySelector: () => line };
+const slider = { ...modeControl(''), min: '0', max: '266', valueAsNumber: 37 };
+let plays = 0;
+const wavePlay = {
+  ...modeControl(''), getAttribute: name => name === 'aria-label' ? (plays ? 'Пауза' : 'Воспроизведение') : null,
+  click() { plays++; },
+};
+player.querySelector = selector => selector.includes('VIBE_PLAYERBAR_TRACK_NAME') ? marquee :
+  selector.includes('VibePlayerbarMeta_slider') ? slider : null;
+document.querySelectorAll = selector => selector.includes('VibePlayerControls_root') ? [wavePlay] : [];
+const restored = dock();
+assert.deepEqual([restored.title, restored.artist, restored.playing, restored.toggle], ['Title (Live)', 'Artist', false, true]);
+assert.deepEqual(Array.from(restored.clock), [37, 266, 0]);
+assert.equal(plays, 0);
+assert.equal(dock('play', key), 'changed');
+assert.equal(dock('play', restored.key), 'clicked');
+assert.equal(dock().playing, true);
+assert.equal(dock('play', restored.key), 'clicked');
+assert.equal(plays, 1);
+console.log('My Vibe: restored paused credits, clock and single Play without a Windows session passed.');

@@ -5,7 +5,7 @@ namespace LiveChanger;
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
     int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false,
     bool ServicesCollapsed = false, bool SiteGlow = true, string StartupTab = "player", bool LyricsEnabled = false,
-    bool LyricsAutoLayout = true, string StartupService = "yandex");
+    bool LyricsAutoLayout = true, string StartupService = "yandex", bool SoundCloudLyrics = false, bool VkLyrics = false);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {
@@ -29,6 +29,8 @@ internal sealed record AppSettings
     private static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public Appearance? Appearance { get; init; }
+    public SoundCloudConnection SoundCloud { get; init; } = new();
+    public HotkeySettings Hotkeys { get; init; } = new();
     public int SpeedPercent { get; init; } = 100;
     public ReverbSettings Reverb { get; init; } = new();
     public BassSettings Bass { get; init; } = new();

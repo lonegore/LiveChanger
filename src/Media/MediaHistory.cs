@@ -100,11 +100,14 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public string? PlayerCover { get; private set; }
     private bool recovering;
 
-    public void SetPlayerArtworkAvailable(string name, string performer, bool available)
+    public void SetPlayerArtworkAvailable(string name, string performer, bool available, string? address = null)
     {
         if (!Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
             !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
         playerMissingArtwork = !available;
+        if (!available) PlayerCover = null;
+        else if (address != PlayerCover && CoverCatalog.VkCoverUri(address) is { } cover)
+            PlayerCover = cover.AbsoluteUri;
     }
 
     // Store just the image key with this observation. By the time the FIFO
@@ -115,6 +118,12 @@ internal sealed class TrackInfo(string title, string artist, string album)
             !Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
             !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
         if (CoverCatalog.PlayerCoverUri(key) != null) PlayerCover = key;
+    }
+
+    public void RememberSoundCloudCover(string name, string performer, string? address)
+    {
+        if (name != Title || performer != Artist || address == PlayerCover) return;
+        PlayerCover = CoverCatalog.SoundCloudCoverUri(address)?.AbsoluteUri;
     }
 
     public bool Matches(string title, string artist, string album) =>

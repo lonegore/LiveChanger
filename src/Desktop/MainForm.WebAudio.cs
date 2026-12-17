@@ -16,7 +16,7 @@ internal sealed partial class MainForm
     // processing session and must never be saved as one on exit.
     private AudioRun? dryOutput;
     private string? dryDevice;
-    private bool dryCapture, webOutputFailed;
+    private bool dryCapture, webOutputFailed, mutedForCapture;
     private Task? installingOutput;
 
     private bool WantsWebOutput => byProcess && output != null &&
@@ -43,7 +43,19 @@ internal sealed partial class MainForm
     // page or for an unused service. The first PCM request opens WASAPI.
     private void SyncDryOutput()
     {
-        if (!Idle || musicSite?.CoreWebView2 is not { } core || musicBrowserId == 0) return;
+        if (musicSite?.CoreWebView2 is not { } core || musicBrowserId == 0) return;
+        // Keep the browser silent until the previous player has yielded and
+        // the new route is ready. Never undo a pre-existing WebView mute.
+        bool external = byProcess && !MusicSelected && (selectedSession != null || process != null || manualSource);
+        if (external && !core.IsMuted)
+        {
+            mutedForCapture = core.IsMuted = true;
+            if (musicDetected) _ = core.ExecuteScriptAsync("window.liveChangerPlaying?.(true)");
+        }
+        else if (mutedForCapture && !external && (!byProcess || output == null || webOutputFailed ||
+                 (directMusic && audio == null) || webBuffer != null))
+            mutedForCapture = core.IsMuted = false;
+        if (!Idle) return;
         if (!WantsWebOutput)
         {
             if (webOutputScript != null || dryOutput != null) ReleaseWebOutput();
@@ -116,13 +128,19 @@ internal sealed partial class MainForm
         webOutputReady = null;
     }
 
-    // This WebView has no UI command channel. Only the current music document
-    // can request a fresh, empty PCM mapping for a new AudioContext.
+    // Only the current music document can signal playback or request a PCM mapping.
     private void ReceiveWebOutput(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (webOutputScript == null || sender is not CoreWebView2 core || musicSite?.CoreWebView2 != core ||
+        if (sender is not CoreWebView2 core || musicSite?.CoreWebView2 != core ||
             !provider.IsPlayer(e.Source) ||
             e.Source != core.Source || e.WebMessageAsJson is not { Length: > 2 and <= 48 } json || json[0] != '"') return;
+        if (json == "\"playing\"")
+        {
+            if (byProcess && !MusicSelected && !starting && !mediaBusy)
+                _ = SwitchToMusicAsync(core);
+            return;
+        }
+        if (webOutputScript == null) return;
         var parts = JsonSerializer.Deserialize<string>(json)?.Split(':');
         if (parts is not [var id, var count, var command] || id != webOutputId.ToString(CultureInfo.InvariantCulture) ||
             !int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out int serial) ||

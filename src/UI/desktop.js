@@ -17,6 +17,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   let positionLabel;
 
   const send = (action, value) => bridge.postMessage({ action, value });
+  const hotkeys = connectHotkeys(send);
   const lyrics = connectLyrics(send);
   const text = (node, value) => {
     if (node.textContent !== value) node.textContent = value;
@@ -29,35 +30,52 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const queueButton = $('#up-next'), queuePanel = $('#up-next-panel');
   const queueScroll = queuePanel.querySelector('.queue-scroll'), queueList = queueScroll.querySelector('ol');
   const queueMessage = queuePanel.querySelector('p');
-  const queueKey = media => JSON.stringify([media.lyricsKey ?? media.musicKey, media.queueIndex,
+  const station = $('#queue-station');
+  const queueKey = media => JSON.stringify([media.service, media.lyricsKey ?? media.title, media.artist, media.queueIndex,
     media.queueSize, media.shuffle, media.repeat, media.repeatOne]);
-  let queueId = 0, queueIdentity, queueEdit, catalogQueue, queueRows = [];
+  let queueId = 0, queueIdentity, queueEdit, catalogQueue, queueRows = [], queueLoading, queueResize;
   function clearQueue() {
-    queueEdit = null;
+    finishEdit();
+    station.hidden = true;
     queueRows = [];
     queueList.replaceChildren();
   }
   function closeQueue() {
     if (queuePanel.hidden) return;
+    clearTimeout(queueLoading);
+    queuePanel.inert = true;
     queuePanel.hidden = true;
     queueButton.setAttribute('aria-expanded', 'false');
     send('upNext', 0);
     queueIdentity = null;
-    clearQueue();
+    finishEdit();
+    // Keep the rows and scroll position intact while the panel fades out.
+    const id = queueId;
+    Promise.allSettled(queuePanel.getAnimations().map(animation => animation.finished)).then(() => {
+      if (queuePanel.hidden && queueId === id) clearQueue();
+    });
   }
   function updateQueue(media) {
-    queueButton.disabled = !media.embedded || media.vk;
+    queueButton.disabled = !media.embedded || media.awaitingTrack;
     text($('#up-next-help'), !queueButton.disabled ? bilingual('Дальше в очереди', 'Up next')
-      : bilingual('Очередь доступна во встроенной Яндекс Музыке.', 'Queue is available in the built-in Yandex Music player.'));
+      : media.awaitingTrack ? bilingual('Включите трек в «Сервисах».', 'Play a track in Services.')
+      : bilingual('Очередь доступна во встроенных музыкальных сервисах.', 'Queue is available in built-in music services.'));
     if (queueButton.disabled) return closeQueue();
     if (queuePanel.hidden) return;
     const key = queueKey(media);
     if (queueIdentity === key || queueEdit?.action === 'play') return;
     queueIdentity = key;
-    clearQueue();
-    queueScroll.hidden = true;
-    queueMessage.hidden = false;
-    text(queueMessage, bilingual('Загружаем очередь…', 'Loading queue…'));
+    clearTimeout(queueLoading);
+    queueScroll.inert = station.inert = true;
+    // Fast replies open at their final height. A slow site still gets a loading indicator.
+    queueLoading = setTimeout(() => {
+      if (!queuePanel.hasAttribute('data-waiting')) return;
+      clearQueue();
+      queueScroll.hidden = true;
+      queueMessage.hidden = false;
+      text(queueMessage, bilingual('Загружаем очередь…', 'Loading queue…'));
+      queuePanel.removeAttribute('data-waiting');
+    }, 140);
     send('upNext', ++queueId);
   }
   function queueLike(row) {
@@ -66,8 +84,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!row.like) return;
     const liked = catalogQueue ? isLiked(row.trackId) : row.like === 2;
     like.setAttribute('aria-pressed', liked);
-    like.setAttribute('aria-label', liked ? bilingual('Снять лайк', 'Unlike') : bilingual('Мне нравится', 'Like'));
+    like.disabled = !!state.media.loginRequired;
+    like.setAttribute('aria-label', likeLabel(liked, like.disabled));
   }
+  const likeLabel = (liked, login) => login ? bilingual('Войдите в SoundCloud, чтобы ставить лайки', 'Sign in to SoundCloud to like tracks')
+    : liked ? bilingual('Снять лайк', 'Unlike') : bilingual('Мне нравится', 'Like');
   function queueItem(row) {
     const item = $('#queue-row').content.firstElementChild.cloneNode(true);
     item.querySelector('b').textContent = row.title;
@@ -90,8 +111,13 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     text(queueMessage, bilingual('Не удалось изменить очередь. Откройте её снова.',
       'Could not update the queue. Reopen it to refresh.'));
   }
-  function showQueue({ id, rows, catalog, edit, queueIndex, queueSize }) {
+  function showQueue({ id, rows, catalog, edit, queueIndex, queueSize, station: autoplay }) {
     if (queueId !== id || queuePanel.hidden) return;
+    clearTimeout(queueLoading);
+    const from = !edit && !reduceMotion.matches ? queuePanel.offsetHeight : 0;
+    queueResize?.cancel();
+    queueScroll.inert = station.inert = false;
+    queuePanel.removeAttribute('data-waiting');
     catalogQueue = catalog;
     if (catalog) queueIdentity = queueKey({ ...state.media, queueIndex, queueSize });
     const removed = edit?.action === 'remove' && queueRows.splice(edit.index, 1)[0]?.item;
@@ -104,7 +130,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     queueRows = rows ?? [];
     for (const [index, row] of queueRows.entries()) {
       const old = previous[index];
-      if (old && old.trackId === row.trackId && old.title === row.title && old.artist === row.artist) {
+      if (old && old.identity === row.identity && old.trackId === row.trackId && old.title === row.title && old.artist === row.artist) {
         row.item = old.item;
       } else {
         row.item = queueItem(row);
@@ -117,15 +143,21 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       queueLike(row);
     }
     for (const row of previous.slice(queueRows.length)) row.item.remove();
-    queueMessage.hidden = !!queueRows.length;
+    station.hidden = !!queueRows.length || typeof autoplay !== 'boolean';
+    if (!station.hidden) station.setAttribute('aria-checked', autoplay);
+    queueMessage.hidden = !!queueRows.length || !station.hidden;
     queueScroll.hidden = !queueRows.length && !animate;
-    if (!queueRows.length) {
+    if (!queueRows.length && station.hidden) {
       text(queueMessage, rows ? bilingual('Очередь пуста', 'The queue is empty')
-        : bilingual('Яндекс Музыка не показывает следующие треки.', 'Yandex Music isn’t showing upcoming tracks.'));
+        : bilingual('Сервис не показывает следующие треки.', 'The service isn’t showing upcoming tracks.'));
       if (animate) queueMessage.animate([{ height: '0px', paddingBlock: 0, opacity: 0 },
         { height: `${queueMessage.offsetHeight}px`, paddingBlock: '8px', opacity: 1 }], timing);
     }
     if (!edit) queueScroll.scrollTop = 0;
+    if (from && from !== queuePanel.offsetHeight) {
+      queueResize = queuePanel.animate([{ height: `${from}px` }, { height: `${queuePanel.offsetHeight}px` }],
+        { duration: 300, easing: 'cubic-bezier(.22,.74,.24,1)' });
+    }
     if (animate) {
       removed.inert = true;
       removed.animate([{ height, opacity: 1 }, { height: '0px', opacity: 0 }], timing).onfinish = () => {
@@ -139,6 +171,12 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       finishEdit();
     }
   }
+  station.onclick = () => {
+    if (queueEdit || station.hidden) return;
+    queueEdit = { button: station, action: 'station' };
+    station.setAttribute('aria-busy', 'true');
+    send('queueAction', { id: queueId, action: 'station', enabled: station.getAttribute('aria-checked') !== 'true' });
+  };
   queueList.onclick = event => {
     const button = event.target.closest('button');
     if (queueEdit || !button || button.disabled) return;
@@ -157,6 +195,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!player.classList.contains('active')) $('[data-view=player]').click();
     closeEditor();
     queueButton.setAttribute('aria-expanded', 'true');
+    queuePanel.toggleAttribute('data-waiting', !queuePanel.offsetHeight);
+    queuePanel.inert = false;
     queuePanel.hidden = false;
     updateQueue(state.media);
   };
@@ -250,12 +290,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     Recovered: ['Получена повторно', 'Received from a fresh session'],
     Yandex: ['Яндекс Музыка', 'Yandex Music'],
     Deezer: ['Deezer', 'Deezer'],
+    SoundCloud: ['SoundCloud', 'SoundCloud'],
+    VK: ['VK Музыка', 'VK Music'],
     DisplayError: ['Ошибка отображения', 'Could not display image'],
   };
   let artworkDisplayError = false;
   let artworkResolution = '';
   function showArtworkStatus(status) {
-    const received = ['Ready', 'Recovered', 'Yandex', 'Deezer'].includes(status);
+    const received = ['Ready', 'Recovered', 'Yandex', 'Deezer', 'SoundCloud', 'VK'].includes(status);
     const label = artworkLabels[received && artworkDisplayError ? 'DisplayError' : status] ?? artworkLabels.Idle;
     const size = received && !artworkDisplayError && artworkResolution ? ` · ${artworkResolution}` : '';
     const search = state?.media.searching ? bilingual(' · Поиск HD…', ' · Searching for HD…') : '';
@@ -381,7 +423,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   function showVolume() {
     if (!state) return;
     const { phase, percent, canOpen } = state.volume;
-    volumeSlider.setMaximum(state.media.embedded ? musicVolumeMax : 100);
+    const fineVolume = state.media.embedded && state.media.service !== 'soundcloud';
+    volumeSlider.setMaximum(fineVolume ? musicVolumeMax : 100);
     const ready = phase === 'ready';
     const muted = state.volume.muted || (ready && percent === 0);
     const symbol = muted ? '#muted-speaker' : '#speaker';
@@ -412,7 +455,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       )
         pendingVolume = null;
       if (!volumeSlider.dragging && !pendingVolume)
-        volumeSlider.follow(state.media.embedded ? musicVolumeTick(percent) : percent);
+        volumeSlider.follow(fineVolume ? musicVolumeTick(percent) : percent);
       text($('#volume-value'), volumeLabel(volume));
     }
   }
@@ -500,8 +543,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     for (const selector of ['#mode', '#process', '#cable', '#refresh-devices'])
       $(selector).disabled = !audio.idle;
     $('#output').disabled = !audio.idle || !devices.endpoints.length;
-    const embeddedName = devices.vkMusic ? bilingual('VK Музыка (встроенная)', 'VK Music (built-in)')
-      : bilingual('Яндекс Музыка (встроенная)', 'Yandex Music (built-in)');
+    const serviceName = devices.service === 'soundcloud' ? 'SoundCloud'
+      : devices.service === 'vk' ? bilingual('VK Музыка', 'VK Music') : bilingual('Яндекс Музыка', 'Yandex Music');
+    const embeddedName = serviceName + bilingual(devices.service === 'soundcloud' ? ' (встроенный)' : ' (встроенная)', ' (built-in)');
     populate('#process', devices.processes.map((item) =>
       item.embedded ? { id: item.id, name: embeddedName } : item), audio.source, choose);
     populate('#cable', devices.endpoints, audio.cable, choose);
@@ -521,7 +565,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     );
     $('#session').disabled = !devices.canSetSession;
     const noPlayer = !media.linked && !devices.session && !(audio.byProcess && audio.source);
-    updatePicker(players, noPlayer && devices.canSetSession);
+    updatePicker(players, noPlayer || media.awaitingTrack);
+    $('.source-hint').hidden = !noPlayer;
     if (
       quickSelection &&
       (quickSelection === devices.session || (quickSelection === 'manual' && devices.manualSource))
@@ -569,7 +614,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     text($('#effect-status'), audio.musicEffectsFailed
       ? bilingual('Не удалось подключить эффекты. Выберите «Захват с эффектами».', 'Effects unavailable. Choose “Capture with effects”.')
       : audio.bassPreview ? bilingual('Бас · Прослушивание на 1×', 'Bass · Preview at 1×')
-      : audio.directMusic ? (media.vk ? bilingual('VK Музыка · Напрямую', 'VK Music · Direct')
+      : audio.directMusic ? (media.service === 'soundcloud' ? bilingual('SoundCloud · Напрямую', 'SoundCloud · Direct')
+        : media.service === 'vk' ? bilingual('VK Музыка · Напрямую', 'VK Music · Direct')
         : bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct'))
       : audio.capturing
       ? audio.paused ? bilingual('Пауза', 'Paused') : bilingual('Захват включён', 'Capture active')
@@ -592,7 +638,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const actualText = audio.actual == null || audio.paused ? '' : ` · x${audio.actual.toFixed(2)}`;
     const resetText = audio.resets ? ` · ${bilingual('автосбросов', 'auto-resets')}: ${audio.resets}` : '';
     text($('#engine'), engineText + actualText + resetText);
-    const title = media.title ||
+    const title = media.title || (media.awaitingTrack ? serviceName : '') ||
       (noPlayer ? bilingual('Веб-плеер', 'Web player') : bilingual('Нет трека', 'No track'));
     if (titleText.textContent !== title) {
       titleText.textContent = title;
@@ -601,7 +647,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     text(
       $('.track p'),
       media.artist ||
-        (!media.linked
+        (media.loadingPlayer ? bilingual('Загрузка…', 'Loading…')
+          : media.needsTrack ? bilingual('Выберите трек в «Сервисах»', 'Choose a track in Services')
+          : media.awaitingTrack && media.canPlay ? bilingual('Нажмите ▶ для воспроизведения', 'Press ▶ to play')
+          : !media.linked
           ? audio.source && audio.byProcess
             ? bilingual('Нет данных от плеера', 'No player metadata')
             : bilingual('Откройте «Сервисы»', 'Open Services')
@@ -638,11 +687,36 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#repeat-button').toggleAttribute('data-one', media.repeatOne);
     $('#repeat-button').setAttribute('aria-label', media.repeatOne ? bilingual('Повтор трека', 'Repeat track')
       : media.embedded && media.repeat ? bilingual('Повтор очереди', 'Repeat queue') : bilingual('Повтор', 'Repeat'));
-    for (const action of ['like', 'dislike']) {
-      const button = $(`#${action}-button`);
-      button.hidden = !media.embedded || media.vk;
-      button.disabled = !media[action];
-      button.setAttribute('aria-pressed', media[action] === 2);
+    const vk = media.service === 'vk', soundCloud = media.service === 'soundcloud';
+    const like = $('#like-button'), dislike = $('#dislike-button'), mix = $('#mix-button');
+    mix.hidden = !vk && !soundCloud;
+    mix.disabled = !media.mix;
+    mix.setAttribute('aria-label', soundCloud ? bilingual('Станция по треку', 'Track station')
+      : bilingual('Микс по треку', 'Track mix'));
+    dislike.hidden = media.service !== 'yandex';
+    dislike.disabled = !media.dislike;
+    dislike.setAttribute('aria-pressed', media.dislike === 2);
+    like.disabled = !media.like || !!media.loginRequired;
+    like.setAttribute('aria-pressed', media.like === 2);
+    like.setAttribute('aria-label', vk
+      ? media.like === 2 ? bilingual('Убрать из моей музыки', 'Remove from My music')
+        : bilingual('Добавить в мою музыку', 'Add to My music')
+      : likeLabel(media.like === 2, media.loginRequired));
+    for (const button of [like, mix]) {
+      const hint = !button.disabled ? '' : (noPlayer || media.awaitingTrack) && button === like
+        ? bilingual('Включите трек в «Сервисах», чтобы поставить лайк.', 'Play a track in Services to like it.')
+        : vk ? (media.siteTrack
+        ? bilingual('LiveChanger не нашёл эту кнопку в плеере VK.', 'LiveChanger could not find this control in the VK player.')
+        : bilingual('Ожидаем совпадения трека с плеером VK.', 'Waiting for the track to match the VK player.'))
+        : button !== like || media.loginRequired ? ''
+        : !media.embedded ? bilingual('Лайки недоступны при захвате внешнего плеера.', 'Likes are unavailable for external players.')
+        : reason === 'queued' ? bilingual('В буфере ещё звучит предыдущий трек.', 'You still hear the previous track.')
+        : bilingual('Лайк недоступен для текущего трека.', 'Liking is unavailable for this track.');
+      if (hint !== (button.dataset.hint || '')) {
+        if (hintTarget === button) hideHint();
+        if (hint) button.dataset.hint = hint;
+        else delete button.dataset.hint;
+      }
     }
     icon(play, media.playing ? '#pause' : '#play');
     text($('#duration'), timecode(media.duration));
@@ -693,7 +767,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   };
 
   function playerMusic(action, amount) {
-    send('playerMusic', {action, key: state.media.musicKey, amount});
+    const media = state.media;
+    if (action === 'mix' || (action === 'like' && media.service !== 'yandex'))
+      send('playerMusic', {action, key: media.musicKey, title: media.title, artist: media.artist,
+        identity: media.siteTrack, liked: action === 'like' ? media.like !== 2 : undefined});
+    else send('playerMusic', {action, key: media.musicKey, amount});
   }
   let lastGain = -Infinity;
   desktopCommand = (action, value) => {
@@ -764,7 +842,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const startupTab = $('#startup-tab');
   startupTab.value = tabs.some(tab => tab.dataset.view === appearance.startupTab) ? appearance.startupTab : 'player';
   const startupService = $('#startup-service');
-  startupService.value = appearance.startupService === 'vk' ? 'vk' : 'yandex';
+  startupService.value = ['vk', 'soundcloud'].includes(appearance.startupService) ? appearance.startupService : 'yandex';
   if (/^#[0-9a-f]{6}$/i.test(appearance.accent)) accent.value = appearance.accent;
   saveAppearance = () => {
     send('appearance', {
@@ -776,6 +854,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       motion: motion.value === 'on',
       expanded: !player.classList.contains('compact'),
       lyricsEnabled: lyrics.preferred,
+      soundCloudLyrics: lyrics.soundCloud,
+      vkLyrics: lyrics.vk,
       lyricsAutoLayout: lyrics.autoLayout,
       speedPresets: presets.map((button) => Number(button.value)),
       detailedReverb: $('#reverb-detailed').getAttribute('aria-pressed') === 'true',
@@ -787,6 +867,43 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   language.addEventListener('change', saveAppearance);
   startupTab.onchange = saveAppearance;
   startupService.onchange = saveAppearance;
+  const scMode = $('#sc-mode'), scProxy = $('#sc-proxy'), scApply = $('#sc-apply');
+  let scSaved = window.savedSoundCloud || { mode: 'auto', proxy: '' };
+  let scStatus = 'closed', scInvalid = false;
+  scMode.value = scSaved.mode;
+  scProxy.value = scSaved.proxy;
+  function showConnection() {
+    const custom = scMode.value === 'proxy';
+    $('#sc-endpoint').hidden = !custom;
+    scApply.hidden = scStatus !== 'failed' && scMode.value === scSaved.mode && (!custom || scProxy.value.trim() === scSaved.proxy);
+    text(scApply, scStatus === 'closed' ? bilingual('Сохранить', 'Save') :
+      bilingual('Переподключить', 'Reconnect'));
+    text($('#sc-note'), {
+      auto: bilingual('Сначала напрямую, при ошибке — через ByeDPI.',
+        'Try a direct connection first, then ByeDPI if it fails.'),
+      direct: bilingual('Обычное подключение без ByeDPI.', 'Use the regular connection without ByeDPI.'),
+      builtin: bilingual('ByeDPI работает на этом компьютере, только пока открыт SoundCloud.',
+        'ByeDPI runs on this computer only while SoundCloud is open.'),
+      proxy: bilingual('HTTP или SOCKS5 без пароля. Например, http://127.0.0.1:8080',
+        'HTTP or SOCKS5 without authentication. Example: http://127.0.0.1:8080'),
+    }[scMode.value]);
+    text($('#sc-status'), scInvalid ? bilingual('Проверьте протокол, адрес и порт.', 'Check the protocol, address and port.') : {
+      closed: '',
+      connecting: bilingual('Подключаемся…', 'Connecting…'),
+      retry: bilingual('Пробуем через ByeDPI…', 'Retrying with ByeDPI…'),
+      direct: bilingual('Подключено напрямую', 'Connected directly'),
+      builtin: bilingual('Подключено через ByeDPI', 'Connected via ByeDPI'),
+      proxy: bilingual('Подключено через свой прокси', 'Connected via custom proxy'),
+      failed: bilingual('Не удалось подключиться. Попробуйте другой режим.', 'Connection failed. Try another mode.'),
+    }[scStatus]);
+  }
+  scMode.onchange = scProxy.oninput = () => { scInvalid = false; showConnection(); };
+  scApply.onclick = () => send('soundCloudConnection', {
+    mode: scMode.value, proxy: scMode.value === 'proxy' ? scProxy.value.trim() : scSaved.proxy,
+  });
+  scProxy.onkeydown = e => { if (e.key === 'Enter' && !scApply.hidden) scApply.click(); };
+  language.addEventListener('change', showConnection);
+  showConnection();
   function applyTheme() {
     const custom = theme.value === 'custom';
     const onSite = speedPanel.hasAttribute('data-site');
@@ -1009,7 +1126,23 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   window.addEventListener('resize', layoutViewport);
   const { receive: musicMessage, isLiked } = connectServices(send, timecode);
   bridge.addEventListener('message', ({ data }) => {
-    if (data.type === 'syncLyrics') {
+    if (data.type === 'hotkeys') {
+      hotkeys(data);
+    } else if (data.type === 'hotkeySpeed') {
+      requestedSpeed = data.speed;
+      speed.value = data.speed;
+      speed.dispatchEvent(new Event('input'));
+    } else if (data.type === 'soundCloudSettings') {
+      scInvalid = !data.connection;
+      if (!scInvalid) {
+        scSaved = data.connection;
+        scProxy.value = scSaved.proxy;
+      }
+      showConnection();
+    } else if (data.type === 'soundCloudStatus') {
+      scStatus = data.status;
+      showConnection();
+    } else if (data.type === 'syncLyrics') {
       lyrics.receive(data);
     } else if (data.type === 'upNext') {
       showQueue(data);
@@ -1031,7 +1164,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         applyTheme();
       }
       musicMessage(data);
-      if (catalogQueue && queueRows.length && ['musicFavoriteIds', 'musicLike', 'musicAccount'].includes(data.type)) {
+      if (!queuePanel.hidden && catalogQueue && queueRows.length && ['musicFavoriteIds', 'musicLike', 'musicAccount'].includes(data.type)) {
         for (const row of queueRows) queueLike(row);
         if (data.type === 'musicLike' && queueEdit?.action === 'like' && queueEdit.trackId === data.id) {
           if (data.confirmed) finishEdit();
@@ -1066,7 +1199,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       artworkResolution = '';
       showArtworkStatus(state?.media.artworkStatus);
       if (data.artwork) loadArtwork(data.artwork, JSON.stringify([state?.media.title, state?.media.artist]));
-      else if (state?.media.title) emptyTimer = setTimeout(() => loadArtwork('cover-empty.svg'), state.media.vk ? 180 : 1500);
+      else if (state?.media.title) emptyTimer = setTimeout(() => loadArtwork('cover-empty.svg'), state.media.service === 'vk' ? 180 : 1500);
       else loadArtwork('cover-empty.svg');
     } else if (data.type === 'state') {
       state = data;
@@ -1106,7 +1239,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     '#open-player': 'openPlayer',
   };
   for (const [selector, action] of Object.entries(buttonCommands)) $(selector).onclick = () => send(action);
-  for (const action of ['shuffle', 'repeat', 'like', 'dislike']) {
+  for (const action of ['shuffle', 'repeat', 'like', 'dislike', 'mix']) {
     $(`#${action}-button`).onclick = () => {
       if (state.media.embedded) playerMusic(action);
       else if (action === 'shuffle' || action === 'repeat') send(action);

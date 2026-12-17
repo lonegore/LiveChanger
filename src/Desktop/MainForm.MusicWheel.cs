@@ -45,7 +45,7 @@ internal sealed partial class MainForm
 
     private async Task ReadWheelAsync(int serial)
     {
-        if (VkMusic) return;
+        if (!IsYandex) return;
         using var request = new CancellationTokenSource();
         wheelRequest = request;
         wheelSerial = serial;

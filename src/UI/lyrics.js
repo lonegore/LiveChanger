@@ -24,9 +24,11 @@ function connectLyrics(send) {
     preview: ['Для текста песни открой полную версию в Яндекс Музыке.', 'Play the full track in Yandex Music to see lyrics.'],
     missing: ['Синхронный текст недоступен', 'Synced lyrics unavailable'],
     reading: ['Загружаем текст…', 'Loading lyrics…'],
-    waiting: ['Выбери трек в Яндекс Музыке', 'Choose a track in Yandex Music'],
+    waiting: ['Выбери трек', 'Choose a track'],
   };
   let preferred = appearance.lyricsEnabled === true;
+  let soundCloud = appearance.soundCloudLyrics === true;
+  let vk = appearance.vkLyrics === true;
   let autoLayout = appearance.lyricsAutoLayout !== false;
   layoutSwitch.setAttribute('aria-checked', autoLayout);
   let enabled = false, media, id = 0, pending = false, lines = [], index = -2, status = '', mirroring = false;
@@ -180,11 +182,12 @@ function connectLyrics(send) {
   function applyPreference() {
     // A non-embedded source (including startup before Music is detected)
     // suspends the reader without changing the listener's choice.
-    const active = preferred && !button.hidden;
+    const wanted = media?.service === 'soundcloud' ? soundCloud : media?.service === 'vk' ? vk : preferred;
+    const active = wanted && !button.hidden;
     if (enabled && !active) {
       resume(false);
       clearTimeout(retry);
-      send('syncLyrics', preferred ? -1 : 0);
+      send('syncLyrics', wanted ? -1 : 0);
       pending = false;
       id = 0;
       status = '';
@@ -196,7 +199,9 @@ function connectLyrics(send) {
     sync();
   }
   button.onclick = () => {
-    preferred = !preferred;
+    if (media?.service === 'soundcloud') soundCloud = !soundCloud;
+    else if (media?.service === 'vk') vk = !vk;
+    else preferred = !preferred;
     applyPreference();
     saveAppearance();
   };
@@ -236,11 +241,14 @@ function connectLyrics(send) {
   return {
     follow,
     get preferred() { return preferred; },
+    get soundCloud() { return soundCloud; },
+    get vk() { return vk; },
     get autoLayout() { return autoLayout; },
     update(value) {
       media = value;
       pane.toggleAttribute('data-seekable', mirroring ? media.canClickLyrics : media.canSeek);
-      button.hidden = !media.embedded || media.vk;
+      button.hidden = !media.embedded;
+      button.toggleAttribute('data-lrclib', media.service === 'soundcloud' || media.service === 'vk');
       if (button.hidden && options.matches(':popover-open')) options.hidePopover();
       applyPreference();
     },

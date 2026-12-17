@@ -69,6 +69,66 @@ const connectVkSite = getAudio => {
     try { return typeof getAudioPlayer === 'function' ? getAudioPlayer() : null; }
     catch { return null; }
   }
+  // The playback queue is already in shuffle order. Never edit the source
+  // playlist or library, and never pass a full VK audio tuple to the host.
+  const audioId = track => Array.isArray(track) && /^\d+$/.test(track[0]) && /^-?\d+$/.test(track[1])
+    ? `${track[1]}_${track[0]}` : null;
+  // VK's queue contains HTML character references, unlike Media Session.
+  const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  function label(value) {
+    if (typeof value !== 'string') return '';
+    return value.replace(/&(amp|lt|gt|quot|apos|nbsp|#(?:\d+|[xX][\da-fA-F]+));/g, (original, entity) => {
+      if (entity[0] !== '#') return entities[entity];
+      const code = Number(entity.slice(1).replace(/^x/i, '0x'));
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : original;
+    }).trim().slice(0, 240);
+  }
+  let queueRead;
+  window.liveChangerQueue = (read, cancel, edit) => {
+    if (!read) {
+      queueRead = null;
+      return true;
+    }
+    const site = player();
+    const queue = site?.getPlaylistQueue?.();
+    const current = site?.getCurrentAudio?.();
+    const key = audioId(current);
+    if (!key || !Array.isArray(queue?.list)) return null;
+    const list = queue.list;
+    const index = queue.indexOfAudio?.(current) ?? list.findIndex(item => audioId(item) === key);
+    if (index < 0 || audioId(list[index]) !== key) return null;
+    const request = queueRead ??= { queue, key };
+    if (request.queue !== queue || request.key !== key) return false;
+    if (request.loading) return null;
+    const start = index + 1;
+    const items = list.slice(start, start + 50);
+    if (!request.loaded && typeof queue.getAudios === 'function' &&
+        items.some(item => !item?.[3])) {
+      request.loaded = request.loading = true;
+      Promise.resolve(queue.getAudios(start, start + items.length)).catch(() => {})
+        .finally(() => { request.loading = false; });
+      return null;
+    }
+    const rows = [];
+    for (const item of items) {
+      const identity = audioId(item), title = label(item?.[3]);
+      if (!identity || !title) break;
+      rows.push({ identity, title, artist: label(item[4]),
+        play: identity !== key && typeof site.operate === 'function', remove: typeof queue.remove === 'function' });
+    }
+    if (items.length && !rows.length) return false;
+    if (!edit) return rows;
+    const row = rows[edit.index];
+    if (!row || row.identity !== edit.expected?.identity || row.title !== edit.expected.title ||
+        row.artist !== edit.expected.artist || request.edited) return false;
+    request.edited = true;
+    if (edit.action === 'play' && row.play) {
+      return site.operate(row.identity) === false ? false : [];
+    }
+    if (edit.action !== 'remove' || !row.remove || queue.remove(start + edit.index) !== true) return false;
+    site.saveStateCurrentPlaylist?.();
+    return window.liveChangerQueue(true);
+  };
   const selectors = {
     shuffle: '[data-testid="ToggleShuffled"], .audio_page_player_shuffle',
     repeat: '[data-testid="AudioPlayerBlock_RepeatSwitcher"], .audio_page_player_repeat',
@@ -326,31 +386,190 @@ const connectVkSite = getAudio => {
     try { return getter(site); }
     catch { return getter(null); }
   }
-  // Windows can keep the previous thumbnail when VK publishes an empty
-  // cover. Report only the presence of artwork, tied to the current song.
-  function artwork(site) {
+  // Match the name VK publishes to Windows, including alternate versions.
+  const credit = artists => Array.isArray(artists) ? artists.map(a => a?.name).filter(Boolean).join(', ') : '';
+  const clean = value => label(value).replace(/<[^>]*>?/g, '').trim();
+  let lastMediaKey, mediaRevision = 0;
+  function currentSong(site) {
     const track = site?.getCurrentAudio?.();
     const meta = navigator.mediaSession?.metadata;
     const cover = window.AudioUtils?.AUDIO_ITEM_INDEX_COVER_URL ?? 14;
-    if (Array.isArray(track) && track.length > cover && typeof track[3] === 'string' &&
-        typeof track[4] === 'string' && (track[cover] == null || typeof track[cover] === 'string')) {
-      // Use VK's own title even if Media Session still describes the last song.
-      // The desktop side checks the title and artist against the Windows track.
-      return { title: track[3], artist: track[4], hasArtwork: !!track[cover]?.replace(/[,\s]/g, '') };
+    const tuple = Array.isArray(track);
+    const id = tuple ? audioId(track) : track?.fullId ?? `${track?.ownerId ?? track?.owner_id}_${track?.id}`;
+    const name = tuple ? track[3] : track?.title;
+    const song = {};
+    if (name) {
+      // Match the credits VK sends to Windows, including featured artists.
+      const subtitle = tuple ? track[16] : track.subTitle;
+      const main = credit(tuple ? track[17] : track.mainArtists);
+      const feat = credit(tuple ? track[18] : track.featArtists);
+      song.title = clean(subtitle ? `${name} (${subtitle})` : name);
+      song.artist = clean(main ? main + (feat ? ` feat. ${feat}` : '') : tuple ? track[4] : track.performer);
+    } else if (meta?.title) {
+      song.title = meta.title.trim();
+      song.artist = meta.artist.trim();
+    } else {
+      const bar = document.querySelector('[data-testid="AudioPlayerBlock_PlaybackBody"], .audio_page_player');
+      song.title = label(bar?.querySelector('[data-testid="AudioPlayerBlock_AudioTitle"], .audio_page_player_title')?.textContent);
+      if (!song.title) return;
+      song.artist = label(bar.querySelector('[data-testid="AudioPlayerBlock_Authors"], .audio_page_player_artist')?.textContent);
     }
-    if (meta?.title) return { title: meta.title, artist: meta.artist, hasArtwork: !!meta.artwork.length };
+    const duration = Number(tuple ? track[5] : track?.duration);
+    if (duration > 0 && duration <= 86400) song.clock = [0, duration, 0];
+    // Windows can retain the previous thumbnail when VK supplies no cover.
+    if (tuple && track.length > cover && (track[cover] == null || typeof track[cover] === 'string')) {
+      song.hasArtwork = !!track[cover]?.replace(/[,\s]/g, '');
+      if (song.hasArtwork) song.cover = track[cover].split(',').filter(Boolean).at(-1)?.trim();
+    } else if (meta?.title === song.title && meta.artist === song.artist) {
+      song.hasArtwork = !!meta.artwork.length;
+      song.cover = meta.artwork.at(-1)?.src;
+    }
+    if (/^-?\d+_\d+$/.test(id)) song.identity = id;
+    else {
+      // Some player variants expose only Media Session. Give each change a
+      // local revision so a delayed click can't act on the following song.
+      const key = JSON.stringify([song.title, song.artist, meta?.artwork[0]?.src]);
+      if (key !== lastMediaKey) {
+        lastMediaKey = key;
+        mediaRevision++;
+      }
+      song.identity = `media:${mediaRevision}`;
+    }
+    return song;
   }
-  window.liveChangerDock = (command, key, amount) => {
+
+  const buttonSelector = 'button, [role="button"]';
+  const inactive = '[disabled], [aria-disabled="true"], [hidden], [data-lc-covered-player]';
+  const buttonLabel = button => (button.ariaLabel || button.title || button.dataset.tooltip ||
+    button.querySelector('title')?.textContent || '').replace(/\s+/g, ' ').trim();
+  function symbol(button) {
+    const icon = button.querySelector('svg');
+    return [icon?.getAttribute('class'), icon?.querySelector('use')?.getAttribute('href'),
+      icon?.querySelector('use')?.getAttribute('xlink:href')].join(' ');
+  }
+  function owningState(button) {
+    if (!button) return 0;
+    const name = buttonLabel(button);
+    if (/^(remove|delete|убрать|удалить)/i.test(name)) return 2;
+    if (/^(add|добавить)/i.test(name)) return 1;
+    const active = button.dataset.testactive ?? button.getAttribute('aria-pressed');
+    if (active === 'true' || active === 'false') return active === 'true' ? 2 : 1;
+    const type = symbol(button);
+    if (/(?:done|check|remove|delete)/i.test(type)) return 2;
+    if (/(?:add|plus)/i.test(type)) return 1;
+    return 0;
+  }
+  // VK sometimes omits the action test IDs. Scope all label/icon fallbacks
+  // to the playback bar, never a library row or an unrelated Add button.
+  const playbackBody = '[data-testid="AudioPlayerBlock_PlaybackBody"], [data-testid="audioplayerplaybackbody"], ' +
+    '[data-testid="AudioPlayerBlock_LayoutGroups"], ' +
+    '[class*="AudioPlayerPlaybackBody"], [class*="AudioPlayerBlock__root"], .audio_page_player';
+  const barAnchor = `${marker}, ${selectors.shuffle}, [class*="vkuiIcon--shuffle"], ${volumeSelector}`;
+  const actionIds = '[data-testid="AudioPlayerBlock_Action_ToggleOwning"], [data-testid="AudioPlayerBlock_Action_PlayMix"]';
+  function trackButtons() {
+    const actions = {};
+    for (const node of document.querySelectorAll(actionIds)) {
+      const button = node.closest(buttonSelector) ?? node.querySelector(buttonSelector) ?? node;
+      if (button.closest(inactive)) continue;
+      if (node.dataset.testid.endsWith('PlayMix')) actions.mix ??= button;
+      else actions.like ??= button;
+    }
+    if (actions.mix && actions.like) return actions;
+    // The pinned copy can be the only interactive player and have no IDs.
+    const bars = new Set();
+    if (pinned?.isConnected && pinned.querySelector(parts)) bars.add(pinned);
+    for (const bar of document.querySelectorAll(playbackBody)) {
+      if (!bar.closest(inactive)) bars.add(bar);
+    }
+    if (!bars.size) {
+      for (const anchor of document.querySelectorAll(barAnchor)) {
+        // A compact layout may have only VKUI classes. Require a second
+        // transport control before treating its common parent as a player.
+        let bar = anchor.parentElement;
+        for (let depth = 0; bar && bar !== document.body && depth < 10; depth++, bar = bar.parentElement) {
+          if (bar.querySelector('[class*="vkuiIcon--repeat"], [data-testid="AudioPlayerBlock_RepeatSwitcher"]') &&
+              bar.querySelector('[role="slider"], [class*="vkuiIcon--play_next"], [class*="vkuiIcon--skip_next"]')) {
+            bars.add(bar);
+            break;
+          }
+        }
+      }
+    }
+    for (const bar of bars) {
+      if (bar.closest(inactive) || bar.querySelector('[role="listitem"], .audio_row')) continue;
+      for (const button of bar.querySelectorAll(buttonSelector)) {
+        if (button.closest(inactive)) continue;
+        const name = buttonLabel(button);
+        const icon = symbol(button);
+        if (/^(?:track mix|mix by track|микс по треку)$/i.test(name) || /music[_-]?note[_-]?wave/i.test(icon))
+          actions.mix ??= button;
+        else if (/^(?:add to my music|remove from my music|добавить в мою музыку|(?:убрать|удалить) из моей музыки)$/i.test(name) ||
+            (!name && /(?:--|#)(?:add|plus|check|done)(?:_outline)?(?:_\d+)?(?:\s|$)/i.test(icon)))
+          actions.like ??= button;
+      }
+      if (actions.mix && actions.like) break;
+    }
+    return actions;
+  }
+  let pendingAction;
+  function trackAction(site, command, target, title, artist, identity) {
+    const song = currentSong(site);
+    if (!identity || song?.identity !== identity || song.title !== title || song.artist !== artist) return 'changed';
+    const button = trackButtons()[command];
+    if (!button) return 'unavailable';
+    if (command === 'like') {
+      const state = owningState(button);
+      if (!state || typeof target !== 'boolean') return 'unavailable';
+      if ((state === 2) === target) return 'clicked';
+    }
+    // The site can take a moment to update the plus or replace the queue.
+    const now = performance.now();
+    if (pendingAction?.identity === identity && pendingAction.command === command &&
+        pendingAction.target === target && now - pendingAction.at < 1200) return 'clicked';
+    pendingAction = { identity, command, target, at: now };
+    button.click();
+    return 'clicked';
+  }
+  window.liveChangerDock = (command, key, amount, title, artist, identity) => {
     const audio = getAudio();
     const site = player();
-    if (!audio && !site) return null;
-    if (!command) {
+    if (!command || ['play', 'pause', 'previous', 'next', 'seek'].includes(command)) {
+      const song = read(currentSong, site);
+      const toggle = document.querySelector('[data-testid="audio-player-controls-state-button"], .audio_page_player_play');
+      const enabled = toggle && !toggle.closest(inactive);
+      const playing = audio ? !audio.paused : typeof site?.isPlaying === 'function' ? site.isPlaying() :
+        !!toggle && /pause|пауз/i.test(buttonLabel(toggle));
+      const method = command === 'previous' ? 'prev' : command;
+      if (command) {
+        if (key !== 'vk' || title !== (song?.title ?? '') || artist !== (song?.artist ?? '') ||
+            (identity && identity !== song?.identity)) return 'changed';
+        if (command === 'seek') {
+          if (!audio?.seekable.length || !Number.isFinite(amount) || !(amount >= 0 && amount <= audio.duration))
+            return 'unavailable';
+          audio.currentTime = amount;
+        } else if (command === 'play' || command === 'pause') {
+          if (playing === (command === 'play')) return 'clicked';
+          if (song && typeof site?.[method] === 'function') site[method]();
+          else if (enabled) toggle.click();
+          else return 'unavailable';
+        } else if (typeof site?.[method] === 'function') site[method]();
+        else return 'unavailable';
+        return 'clicked';
+      }
       const volume = read(siteVolume, site) ?? (audio && level(audio));
-      if (!volume) return null;
-      return { key: 'vk', title: '', artist: '', playing: audio ? !audio.paused : !!site.isPlaying?.(),
-        ...read(artwork, site), ...volume, shuffle: read(shuffle, site), repeat: read(repeat, site) };
+      if (!volume && !song && !enabled) return null;
+      const buttons = song?.identity ? trackButtons() : {};
+      const clock = window.liveChangerRate();
+      return { key: 'vk', title: '', artist: '', playing, ...song, ...volume,
+        clock: clock?.length ? clock : song?.clock,
+        toggle: !!enabled || (!!song && typeof site?.[playing ? 'pause' : 'play'] === 'function'),
+        previous: !!song && typeof site?.prev === 'function', next: !!song && typeof site?.next === 'function',
+        seek: !!audio?.seekable.length, shuffle: read(shuffle, site), repeat: read(repeat, site),
+        like: owningState(buttons.like), mix: !!buttons.mix };
     }
     if (key !== 'vk') return null;
+    if (command === 'like' || command === 'mix')
+      return trackAction(site, command, amount, title, artist, identity);
     if (command === 'shuffle' || command === 'repeat') {
       const mode = command === 'shuffle' ? shuffle : repeat;
       return mode(site, true) ? 'clicked' : null;

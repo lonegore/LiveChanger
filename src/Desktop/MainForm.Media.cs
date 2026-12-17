@@ -32,6 +32,10 @@ internal sealed partial class MainForm
     private void SyncCoverLookup(MediaDisplay? display)
     {
         var target = settings.OnlineArtwork ? display?.Track : null;
+        // SoundCloud can publish artwork after the title. A catalog search
+        // in that gap can pin a larger cover from a different release.
+        if (MusicSelected && provider == MusicProvider.SoundCloud && target?.PlayerCover == null)
+            target = null;
         if (target is not { NeedsCoverUpgrade: true } || string.IsNullOrWhiteSpace(target.Artist) ||
             string.IsNullOrWhiteSpace(target.Title) || target.Artist.Length > 200 || target.Title.Length > 300)
             target = null;
@@ -58,7 +62,8 @@ internal sealed partial class MainForm
             if (heardDisplay is not { } heard || heard.Track != target || !target.NeedsCoverUpgrade) return;
             var query = new CoverQuery(target.Artist.Trim(), target.Title.Trim(), target.Album,
                 (int)Math.Round(heard.Duration));
-            var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token, playerCover), request.Token);
+            string? proxy = soundCloudProxy;
+            var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token, playerCover, proxy), request.Token);
             if (request == coverRequest && heardDisplay?.Track == target && !IsDisposed &&
                 result is { } image && target.CanUpgradeTo(image.Edge) && image.Edge >= (catalogCover?.Edge ?? 0))
                 catalogCover = result;
@@ -142,7 +147,7 @@ internal sealed partial class MainForm
             return;
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
         var selected = choice?.Session;
-        if (!Equals(mediaSession, selected) || (!refresh && choice == null))
+        if (!Equals(mediaSession, selected) || (selected == null && boundPlayer != choice?.Name) || (!refresh && choice == null))
         {
             bool reconnect = refresh && boundPlayer != null && (choice == null || choice.Name == boundPlayer);
             DetachMedia();
@@ -222,7 +227,7 @@ internal sealed partial class MainForm
                 return;
             long? frame = ReferenceEquals(audio, observedRun) ? observedFrame : null;
             if (info == null || string.IsNullOrWhiteSpace(info.Title) ||
-                (MusicSelected && !VkMusic && YandexMusic.IsPageTitle(info.Title, info.Artist)))
+                (MusicSelected && IsYandex && YandexMusic.IsPageTitle(info.Title, info.Artist)))
             {
                 MarkMetadataGap(frame ?? audio?.Queue.Status.Written ?? 0);
                 return;
@@ -261,10 +266,49 @@ internal sealed partial class MainForm
         }
     }
 
+    // A WebView playing through the PCM bridge need not publish a Windows
+    // media session. Keep the same frame-based history in that case.
+    private DockState? WebPlayer => mediaSession == null && MusicSelected && musicReady ? dockState : null;
+
+    private void ReadWebTrack(DockState song)
+    {
+        // A site can restore a track before creating its audio element.
+        var (position, duration, rate) = song.Clock is [var p, var d, var r] ? (p, d, r) : (0, 0, 0);
+        if (string.IsNullOrWhiteSpace(song.Title) || duration is < 0 or > 86400 ||
+            (duration == 0 && musicDetected) || position < 0 || position > duration || rate is < 0 or > 1.25)
+        {
+            if (track != null) MarkMetadataGap(audio?.Queue.Status.Written ?? 0);
+            return;
+        }
+        missingUntil = 0;
+        track = TrackInfo.Resolve(track, song.Title, song.Artist, "");
+        musicClock = (position, duration, rate, Environment.TickCount64, track.Key, true);
+        ObserveMedia();
+        PaintMedia();
+    }
+
     private void ObserveMedia(long? frame = null)
     {
         if (mediaSession is not { } session)
+        {
+            if (WebPlayer is not { } song || track == null || musicClock is not { } sample ||
+                sample.TrackKey != track.Key) return;
+            if (audio is { IsPaused: true } paused)
+            {
+                if (!song.Playing) pauseObserved = true;
+                else if (pauseObserved && !mediaBusy)
+                {
+                    paused.SetPaused(false);
+                    pauseObserved = false;
+                }
+            }
+            double elapsed = Math.Min(1, (Environment.TickCount64 - sample.At) / 1000.0);
+            double position = Math.Min(sample.Duration, sample.Position + elapsed * sample.Rate);
+            liveDisplay = new MediaDisplay(track, position, sample.Duration, sample.Rate);
+            if (audio is { IsPaused: false } run)
+                history.Add(frame ?? run.Queue.Status.Written, track, position, sample.Duration, sample.Rate);
             return;
+        }
         try
         {
             bool wasPlaying = playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
@@ -361,18 +405,23 @@ internal sealed partial class MainForm
 
     private double pausedFrame;
 
-    private bool IsPlaying => playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+    private bool IsPlaying => WebPlayer?.Playing ??
+        playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
     private bool CanAcceptMediaCommand => !mediaBusy || pendingSeek != null;
     private bool CanControl => playback?.Controls != null && CanAcceptMediaCommand && !loadingSessions;
-    private bool CanPlay => CanControl && (playback!.Controls.IsPlayPauseToggleEnabled ||
+    private bool FirstSitePlay => MusicSelected && !musicDetected && mediaSession == null;
+    private bool CanPlay => FirstSitePlay || WebPlayer != null
+        ? !loadingSessions && CanAcceptMediaCommand && !controllingMusic && !wavePending && musicRequest == null &&
+          (FirstSitePlay || WebPlayer?.Toggle == true) :
+        CanControl && (playback!.Controls.IsPlayPauseToggleEnabled ||
         (IsPlaying ? playback.Controls.IsPauseEnabled : playback.Controls.IsPlayEnabled));
     private bool CanSeek => SeekBlockedReason == null;
     private string? SeekBlockedReason =>
         heardDisplay == null ? "empty" :
         liveDisplay == null ? "waiting" :
         liveDisplay.Value.Track != heardDisplay.Value.Track ? "queued" :
-        !CanControl ? "waiting" :
-        !playback!.Controls.IsPlaybackPositionEnabled ? "unsupported" :
+        !CanAcceptMediaCommand || loadingSessions || (WebPlayer == null && !CanControl) ? "waiting" :
+        !(WebPlayer?.Seek ?? playback!.Controls.IsPlaybackPositionEnabled) ? "unsupported" :
         heardDisplay.Value.Duration <= 0 ? "duration" : null;
 
     private long lastPauseAvailable, lastPreviousAvailable, lastNextAvailable;
@@ -401,23 +450,49 @@ internal sealed partial class MainForm
         holdingPause = Show(pause, ref lastPauseAvailable) && !pause;
         if (MusicQueueSelected)
             return (CanAcceptMediaCommand && QueueTarget(-1) >= 0, CanAcceptMediaCommand && QueueTarget(1) >= 0);
+        if (WebPlayer is { } song)
+            return (CanAcceptMediaCommand && song.Previous, CanAcceptMediaCommand && song.Next);
         return (Show(CanControl && playback!.Controls.IsPreviousEnabled, ref lastPreviousAvailable),
             Show(CanControl && playback!.Controls.IsNextEnabled, ref lastNextAvailable));
+    }
+
+    private async Task<bool> WebPlayerCommandAsync(string action, double seconds = 0)
+    {
+        if (WebPlayer is not { } song || musicSite?.CoreWebView2 is not { } core) return false;
+        var navigation = musicNavigation;
+        double amount = IsYandex && action == "seek" && liveDisplay is { Duration: > 0 } item
+            ? Math.Clamp(seconds / item.Duration, 0, 1) * 10000 : seconds;
+        string result = await core.ExecuteScriptAsync(TransportScript(song, action, amount));
+        if (musicSite?.CoreWebView2 != core || musicNavigation != navigation || WebPlayer == null) return false;
+        nextDockCheck = 0;
+        if (!readingDock) await ReadMusicDockAsync(core);
+        return result == "\"clicked\"";
     }
 
     private async Task PlayOrPause()
     {
         bool playing = IsPlaying;
+        Notice name = playing ? new("Пауза", "Pause") : new("Воспроизведение", "Play");
+        if (FirstSitePlay && !playing)
+        {
+            await StartSitePlayerAsync();
+            return;
+        }
+        if (WebPlayer != null)
+        {
+            await RunMediaCommand(name, () => WebPlayerCommandAsync(playing ? "pause" : "play"), pause: playing);
+            return;
+        }
         var controls = playback?.Controls;
         if (controls == null)
             return;
-        await MediaCommand(playing ? new("Пауза", "Pause") : new("Воспроизведение", "Play"), session =>
+        await MediaCommand(name, session =>
             playing && controls.IsPauseEnabled ? session.TryPauseAsync().AsTask() :
             !playing && controls.IsPlayEnabled ? session.TryPlayAsync().AsTask() :
             session.TryTogglePlayPauseAsync().AsTask(), pause: playing);
     }
 
-    private async Task PauseAudioAsync(AudioRun current, GlobalSystemMediaTransportControlsSession session,
+    private async Task PauseAudioAsync(AudioRun current, GlobalSystemMediaTransportControlsSession? session,
         string behavior)
     {
         // Freeze at the frame reaching the speakers, including device latency.
@@ -436,17 +511,18 @@ internal sealed partial class MainForm
         PaintMedia();
         if (heardDisplay is not { Duration: > 0 } heard || liveDisplay?.Track != heard.Track ||
             track != heard.Track || metadataPending || readingTitle ||
-            playback?.Controls.IsPlaybackPositionEnabled != true)
+            !(WebPlayer?.Seek ?? playback?.Controls.IsPlaybackPositionEnabled == true))
             return;
 
         // A normal seek obeys the separate skip policy. Here the queue must
         // remain intact until this player accepts the compensating seek.
-        var timeline = session.GetTimelineProperties();
-        if (timeline == null || timeline.EndTime <= timeline.StartTime) return;
-        var target = timeline.StartTime + TimeSpan.FromSeconds(heard.Position);
-        if (target > timeline.EndTime) return;
+        var timeline = session?.GetTimelineProperties();
+        var target = (timeline?.StartTime ?? TimeSpan.Zero) + TimeSpan.FromSeconds(heard.Position);
+        if (session != null && (timeline == null || timeline.EndTime <= timeline.StartTime || target > timeline.EndTime)) return;
         SendState();
-        if (!await session.TryChangePlaybackPositionAsync(SeekTicks(target)) ||
+        bool accepted = session == null ? await WebPlayerCommandAsync("seek", heard.Position) :
+            await session.TryChangePlaybackPositionAsync(SeekTicks(target));
+        if (!accepted ||
             IsDisposed || !Equals(session, mediaSession) || !ReferenceEquals(current, audio) ||
             !current.IsPaused || track != heard.Track)
             return;
@@ -456,11 +532,13 @@ internal sealed partial class MainForm
 
     // Yandex Music's Media Session handler ignores seekTime == 0.
     private long SeekTicks(TimeSpan target) =>
-        MusicSelected && !VkMusic && target == TimeSpan.Zero ? TimeSpan.TicksPerMillisecond : target.Ticks;
+        MusicSelected && IsYandex && target == TimeSpan.Zero ? TimeSpan.TicksPerMillisecond : target.Ticks;
 
     private async Task SeekAsync(double progress)
     {
-        if (mediaSession is not { } player || heardDisplay is not { Duration: > 0 } item || liveDisplay?.Track != item.Track)
+        var player = mediaSession;
+        var site = musicSite;
+        if ((player == null && WebPlayer == null) || heardDisplay is not { Duration: > 0 } item || liveDisplay?.Track != item.Track)
             return;
         var target = TimeSpan.FromSeconds(item.Duration * progress);
         if (pendingSeek != null)
@@ -473,15 +551,19 @@ internal sealed partial class MainForm
         burst.Request(target);
         try
         {
-            await MediaCommand(new("Перемотка", "Seek"), session => burst.SendAsync(async position =>
+            await RunMediaCommand(new("Перемотка", "Seek"), () => burst.SendAsync(async position =>
             {
-                if (IsDisposed || !Equals(session, mediaSession) || liveDisplay?.Track != item.Track ||
+                if (IsDisposed || !Equals(player, mediaSession) || liveDisplay?.Track != item.Track ||
                     heardDisplay?.Track != item.Track)
                     return false;
-                var start = session.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero;
+                var start = player?.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero;
                 var queue = audio?.Queue;
                 queue?.SetSeeking(true);
-                try { return await session.TryChangePlaybackPositionAsync(SeekTicks(start + position)); }
+                try
+                {
+                    return player == null ? await WebPlayerCommandAsync("seek", position.TotalSeconds) :
+                        await player.TryChangePlaybackPositionAsync(SeekTicks(start + position));
+                }
                 finally { queue?.SetSeeking(false); }
             }), reposition: true);
         }
@@ -489,14 +571,22 @@ internal sealed partial class MainForm
         {
             pendingSeek = null;
         }
-        if (!IsDisposed && Equals(player, mediaSession) && burst.FollowUp is { } action)
+        if (!IsDisposed && Equals(player, mediaSession) && (player != null || (site == musicSite && WebPlayer != null)) &&
+            burst.FollowUp is { } action)
             await HandleCommandAsync(action, default);
     }
 
-    private async Task MediaCommand(Notice name, Func<GlobalSystemMediaTransportControlsSession, Task<bool>> command,
+    private Task MediaCommand(Notice name, Func<GlobalSystemMediaTransportControlsSession, Task<bool>> command,
+        bool reposition = false, bool? pause = null) => mediaSession is { } session
+        ? RunMediaCommand(name, () => command(session), reposition, pause) : Task.CompletedTask;
+
+    private async Task RunMediaCommand(Notice name, Func<Task<bool>> command,
         bool reposition = false, bool? pause = null)
     {
-        if (mediaBusy || mediaSession is not { } session)
+        var session = mediaSession;
+        var site = musicSite;
+        var navigation = musicNavigation;
+        if (mediaBusy || (session == null && WebPlayer == null))
             return;
         var current = audio;
         bool clear = reposition && !keepQueue;
@@ -506,8 +596,9 @@ internal sealed partial class MainForm
         SendState();
         try
         {
-            bool accepted = await command(session);
-            if (IsDisposed || !Equals(session, mediaSession))
+            bool accepted = await command();
+            if (IsDisposed || !Equals(session, mediaSession) ||
+                (session == null && (site != musicSite || navigation != musicNavigation || WebPlayer == null)))
                 return;
             if (!accepted)
                 error = new($"Плеер не принял команду «{name.Ru}».", $"The player did not accept “{name.En}”.");

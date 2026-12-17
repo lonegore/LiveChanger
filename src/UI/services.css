@@ -19,7 +19,7 @@
 .services .effect-island:has(.nav-window:not([inert])) {
   --track-width: calc(720px + var(--room) * .30);
 }
-#vk-home {
+#vk-home, #soundcloud-home {
   margin-top: .6em;
   padding: .7em 1.4em;
 }
@@ -722,9 +722,6 @@
 }
 :is([data-music=like], #like-button)[aria-pressed=true] .icon { color: #ff8296; }
 .transport .round:is([data-music=like], #like-button) { background: transparent; }
-.transport .round:is([data-music=like], #like-button)::before { content: none; }
-.transport .round:is([data-music=like], #like-button) .icon { transition: scale .28s var(--ease); }
-.transport .round:is([data-music=like], #like-button):enabled:hover .icon { scale: 1.1; }
 #originals-panel, #lyrics-panel {
   grid-template-rows: auto minmax(0, 1fr);
 }
@@ -1283,11 +1280,8 @@
 .music-dock .round.play {
   width: clamp(33px, 5cqw, 2.72em);
 }
-.music-dock .round .icon {
-  width: 1.27em;
-  height: 1.27em;
-}
-.music-dock .round.play .icon { width: 1.48em; height: 1.48em; }
+.music-dock .round .icon { --icon-size: 1.27em; }
+.music-dock .round.play .icon { --icon-size: 1.48em; }
 .transport [data-one]::after {
   content: '1';
   position: absolute;

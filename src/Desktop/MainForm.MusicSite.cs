@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Windows.Media.Control;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -24,6 +25,7 @@ internal sealed partial class MainForm
     private bool checkedMusicSession;
     private long restoreMusicBy, restoreMusicUntil;
     private MusicProvider provider = MusicProvider.Yandex;
+    private bool IsYandex => provider == MusicProvider.Yandex;
     private bool VkMusic => provider == MusicProvider.Vk;
     private string MusicKey => provider.Key;
     private int musicBrowserId;
@@ -79,7 +81,7 @@ internal sealed partial class MainForm
 
     private async Task ToggleWaveAsync(string? choice = null)
     {
-        if (VkMusic || wavePending) return;
+        if (!IsYandex || wavePending) return;
         restoreMusicUntil = 0;
         int revision = ++waveRevision;
         bool start = choice != null || !WavePlaying;
@@ -166,7 +168,7 @@ internal sealed partial class MainForm
     private async Task PlayMusicAsync(MusicTrack[] tracks, int index, bool toggle = false, bool automatic = false,
         bool startFavorites = false)
     {
-        if (VkMusic) return;
+        if (!IsYandex) return;
         LeaveWave();
         var target = tracks[index];
         long id = target.Id;
@@ -242,16 +244,21 @@ internal sealed partial class MainForm
     private void PollMusicTrack()
     {
         long now = Environment.TickCount64;
-        if (!VkMusic && !minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
+        if (IsYandex && !minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
             settings.Appearance?.SiteGlow != false && musicReady && musicSite?.CoreWebView2 is { } page)
         {
             nextGlowCheck = now + 650;
             _ = ReadSiteGlowAsync(page, musicNavigation);
         }
+        if (soundCloudWakeUntil != 0 && now >= soundCloudWakeUntil)
+        {
+            soundCloudWakeUntil = 0;
+            LayoutMusicSite();
+        }
         if (trimMusicAt != 0 && now >= trimMusicAt)
         {
             trimMusicAt = 0;
-            if (musicSite is { Visible: false } hidden) SetMemoryTarget(hidden, true);
+            if (!SoundCloudPlaying && musicSite is { Visible: false } hidden) SetMemoryTarget(hidden, true);
         }
         if (wavePending) return;
         // The first list opens a collection reader. Let it finish starting up
@@ -268,7 +275,7 @@ internal sealed partial class MainForm
             }
         }
         PollMusicDock();
-        if (VkMusic) return;
+        if (!IsYandex) return;
         if (restoreMusicUntil != 0 && ((now >= restoreMusicUntil && !readingDock) || musicRequest != null ||
             dockState is { Title.Length: > 0, Toggle: true }))
         {
@@ -535,8 +542,18 @@ internal sealed partial class MainForm
     // sessions, in contrast, only advertise the shared msedgewebview2.exe name.
     private void IncludeMusicPlayer()
     {
-        if (!musicDetected) return;
         int index = Array.FindIndex(sessions, s => s.Key == MusicKey);
+        if (!musicDetected)
+        {
+            if (index < 0 && (MusicSelected || (musicReady && musicSite?.CoreWebView2 is { } core && provider.IsPlayer(core.Source))))
+                sessions = [.. sessions, new(MusicKey, null, MusicKey)];
+            return;
+        }
+        if (index >= 0 && sessions[index].Session == null)
+        {
+            sessions = sessions.Where(s => s.Key != MusicKey).ToArray();
+            index = -1;
+        }
         if (index < 0)
         {
             var candidates = sessions.Where(s => IsWebPlayer(s) && !otherWebPlayers.Contains(s.Key)).Take(2).ToArray();
@@ -559,18 +576,100 @@ internal sealed partial class MainForm
     {
         if (musicDetected) return;
         musicDetected = true;
-        IncludeMusicPlayer();
         if (byProcess && Idle && !manualSource && selectedSession == null && process == null)
         {
             if (pendingStart is { Kind: not "system" } saved && saved.Kind != MusicKey)
                 pendingStart = null;
-            selectedSession = MusicKey;
-            process = MatchProcess(sessions.First(s => s.Key == MusicKey));
-            nextSourceCheck = 0;
-            BindMedia();
-            TryResumeProcessing();
+            SelectMusicPlayer();
         }
+        else
+        {
+            IncludeMusicPlayer();
+            if (MusicSelected) BindMedia();
+        }
+        TryResumeProcessing();
         SendState();
+    }
+
+    private void SelectMusicPlayer()
+    {
+        manualSource = false;
+        selectedSession = MusicKey;
+        IncludeMusicPlayer();
+        process = MatchProcess(sessions.First(s => s.Key == MusicKey));
+        nextSourceCheck = 0;
+        BindMedia();
+    }
+
+    private async Task SwitchToMusicAsync(CoreWebView2? playingSite = null)
+    {
+        var site = musicSite;
+        var navigation = musicNavigation;
+        var source = process;
+        var player = mediaSession;
+        var selection = selectedSession;
+        var run = audio;
+        bool Unchanged() => !IsDisposed && musicSite == site && navigation == musicNavigation &&
+            byProcess && !starting && audio == run && process == source && selection == selectedSession &&
+            Equals(player, mediaSession);
+
+        mediaBusy = true;
+        try
+        {
+            if (playingSite != null)
+            {
+                if (await playingSite.ExecuteScriptAsync("window.liveChangerPlaying?.()") != "true" || !Unchanged()) return;
+                MusicStarted();
+                if (MusicSelected) return;
+            }
+            bool paused = run == null;
+            if (player != null && (source == null || source.MatchesMediaSession(player.SourceAppUserModelId)))
+            {
+                var info = player.GetPlaybackInfo();
+                paused = info.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                if (!paused && (info.Controls.IsPauseEnabled ? await player.TryPauseAsync() :
+                    info.Controls.IsPlayPauseToggleEnabled && await player.TryTogglePlayPauseAsync()))
+                {
+                    // Acknowledging a command can precede the actual pause.
+                    for (int i = 0; i <= 12 && Unchanged(); i++)
+                    {
+                        if (i != 0) await Task.Delay(60);
+                        paused = player.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                        if (paused) break;
+                    }
+                }
+            }
+            if (!Unchanged()) return;
+            if (playingSite != null && paused &&
+                (await playingSite.ExecuteScriptAsync("window.liveChangerPlaying?.()") != "true" || !Unchanged())) return;
+            if (!paused)
+            {
+                if (playingSite != null) await playingSite.ExecuteScriptAsync("window.liveChangerPlaying?.(true)");
+                error = new("Не удалось поставить внешний плеер на паузу. Остановите его и повторите.",
+                    "Could not pause the external player. Stop it and try again.");
+                return;
+            }
+            error = null;
+            if (run != null)
+            {
+                Stop();
+                if (error != null) return;
+                pendingStart = new(MusicKey);
+            }
+            else pendingStart = null;
+            SelectMusicPlayer();
+            TryResumeProcessing();
+            SyncDryOutput();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            if (Unchanged()) error = new("Не удалось переключить плеер.", "Could not switch players.");
+        }
+        finally
+        {
+            mediaBusy = false;
+            SendState();
+        }
     }
 
     private async Task ReadSiteGlowAsync(CoreWebView2 core, ulong navigation)
@@ -657,21 +756,22 @@ internal sealed partial class MainForm
             }
             // WebView2 suspends rendering in a hidden view. Give the track
             // modal a desktop viewport outside the client area until it starts.
-            bool preparing = musicRequest != null || wavePending || controllingMusic || readingWheel ||
-                ((preparingVolume || preparingModes || readingQueue) && !minimized) ||
-                (lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
+            bool preparing = soundCloudWakeUntil != 0 || musicRequest != null || wavePending || controllingMusic || readingWheel ||
+                preparingVolume || ((preparingMenu || readingQueue) && !minimized) ||
+                (IsYandex && lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
             if (preparing)
             {
                 site.Region = null;
-                int width = LogicalToDeviceUnits(1100);
-                site.Bounds = new(-width - 1, 0, width, LogicalToDeviceUnits(760));
+                Size size = soundCloudWakeUntil != 0 && !site.Size.IsEmpty ? site.Size :
+                    LogicalToDeviceUnits(new Size(1100, 760));
+                site.Bounds = new(-size.Width - 1, 0, size.Width, size.Height);
             }
             if (site.Visible != preparing)
             {
                 site.Visible = preparing;
                 // Rapid tab switches should not evict and reload the site renderer.
                 if (!preparing && !minimized) trimMusicAt = Environment.TickCount64 + 2500;
-                else SetMemoryTarget(site, minimized);
+                else SetMemoryTarget(site, minimized && !SoundCloudPlaying);
             }
             return;
         }
@@ -724,6 +824,9 @@ internal sealed partial class MainForm
 
     private void CloseMusicSite()
     {
+        queueRequest = 0;
+        displayedQueue = null;
+        queueCovers?.Cancel();
         lyricsRequest?.Cancel();
         lastLyrics = default;
         if (siteGlow != null) Send(new { type = "musicGlow", rgb = (int[]?)null });
@@ -744,11 +847,12 @@ internal sealed partial class MainForm
         currentTrack = 0;
         trackPlaying = false;
         var site = musicSite;
-        if (site == null) return;
+        if (site != null && provider == MusicProvider.SoundCloud) CloseSoundCloudConnection(site);
         musicFrameSerial++;
         stagedMusicSize = Size.Empty;
         musicFrameReady = false;
         musicSite = null;
+        mutedForCapture = false;
         musicReady = false;
         installingOutput = null;
         webOutputFailed = false;
@@ -772,7 +876,7 @@ internal sealed partial class MainForm
         musicBrowserId = 0;
         musicDetected = false;
         otherWebPlayers.Clear();
-        site.Dispose();
+        site?.Dispose();
     }
 
     private void MusicSiteFailed()
@@ -783,6 +887,7 @@ internal sealed partial class MainForm
         if (waveRequested) ReportWave("page");
         ReportTrack(failed: requested);
         Send(new { type = "musicSite", host = "", failed = true });
+        if (provider == MusicProvider.SoundCloud) ReportConnection("failed");
     }
 
     // WebViews sharing a browser process must keep the same environment options.
@@ -793,8 +898,22 @@ internal sealed partial class MainForm
         {
             Language = musicBrowserLanguage ??= settings.Appearance?.Language == "en" ? "en-US" : "ru-RU"
         };
+        if (service == MusicProvider.SoundCloud)
+        {
+            // Native PCM output makes Chromium classify the site as silent.
+            // Keep normal background throttling but avoid minute-long timer gaps.
+            options.AdditionalBrowserArguments = "--disable-features=IntensiveWakeUpThrottling";
+            if (soundCloudProxy != null)
+                options.AdditionalBrowserArguments += $" --proxy-server={soundCloudProxy} --disable-quic";
+        }
         return CoreWebView2Environment.CreateAsync(
             userDataFolder: Path.Combine(AppSettings.DataDirectory, (service ?? MusicProvider.Yandex).Profile), options: options);
+    }
+
+    private void SetSoundCloudLanguage(CoreWebView2 core)
+    {
+        string language = settings.Appearance?.Language == "en" ? "en" : "ru";
+        _ = core.ExecuteScriptAsync($"window.liveChangerLanguage?.('{language}')");
     }
 
     private void SetMusicLanguage(CoreWebView2 core)
@@ -817,7 +936,7 @@ internal sealed partial class MainForm
 
     private void ConfigureMusicView(CoreWebView2 core, MusicProvider? service = null)
     {
-        if (service != MusicProvider.Vk) SetMusicLanguage(core);
+        if (service == null || service == MusicProvider.Yandex) SetMusicLanguage(core);
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -835,12 +954,12 @@ internal sealed partial class MainForm
             e.SavesInProfile = false;
             e.State = e.PermissionKind == CoreWebView2PermissionKind.Autoplay &&
                 musicSite?.CoreWebView2 == core && (dockPlayRequested || queuePlayRequested || wavePending || musicRequest is { Play: true }) &&
-                service == MusicProvider.Yandex && service.IsPlayer(e.Uri)
+                service != null && service.IsPlayer(e.Uri)
                 ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
         };
     }
 
-    private async Task MusicSiteAsync(string? action, int index)
+    private async Task MusicSiteAsync(string? action, int index, bool fallback = false)
     {
         checkedMusicSession = true;
         restoreMusicBy = 0;
@@ -851,23 +970,25 @@ internal sealed partial class MainForm
             ReportTrack();
             return;
         }
-        if (action is "vk" or "home")
+        if (action is "vk" or "home" or "soundcloud")
         {
-            var next = action == "vk" ? MusicProvider.Vk : MusicProvider.Yandex;
+            var next = MusicProvider.ForService(action);
             if (provider != next)
             {
                 // Closing the old WebView tears down its PCM mapping. Carry
                 // only the processing request to the next service, including
                 // a second switch before the first track has started.
-                if (musicSite != null && byProcess && (directMusic || audio?.WebInput != null ||
+                bool selected = MusicSelected;
+                if (byProcess && (directMusic || audio?.WebInput != null ||
                     (starting && MusicSelected) || pendingStart?.Kind == MusicKey))
                     pendingStart = new(next.Key);
                 CloseMusicSite();
                 provider = next;
+                if (selected) SelectMusicPlayer();
                 SendState();
             }
         }
-        if (VkMusic && action is not ("vk" or "reload")) return;
+        if (!IsYandex && action != provider.Service && action != "reload") return;
         if (action != "restore") restoreMusicUntil = 0;
         if (action is not ("play" or "restore"))
         {
@@ -880,7 +1001,7 @@ internal sealed partial class MainForm
         }
         if (action == "login") musicDestination = YandexMusic.Login;
         else if (action == "account") musicDestination = new Uri("https://id.yandex.ru/");
-        else if (action is "home" or "vk") musicDestination = provider.Home;
+        else if (action is "home" or "vk" or "soundcloud") musicDestination = provider.Home;
         else if (index >= 0 && index < searchTracks.Length) musicDestination = searchTracks[index].Link;
         else if (action is not ("reload" or "play" or "restore")) return;
 
@@ -910,6 +1031,11 @@ internal sealed partial class MainForm
             site.BringToFront();
             LayoutMusicSite();
             var service = provider;
+            if (service == MusicProvider.SoundCloud)
+            {
+                await OpenSoundCloudConnectionAsync(site, fallback);
+                if (musicSite != site) return;
+            }
             var environment = await MusicEnvironmentAsync(service);
             if (musicSite != site) return;
             await site.EnsureCoreWebView2Async(environment);
@@ -926,7 +1052,8 @@ internal sealed partial class MainForm
             core.WebMessageReceived += ReceiveWebOutput;
             InstallMusicProcessor(core, service);
             if (VkMusic) InstallVkBannerFilter(core);
-            else InstallOriginals(core);
+            else if (IsYandex) InstallOriginals(core);
+            else if (automaticSoundCloud) WatchSoundCloudLoad(site, core);
             core.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
@@ -942,22 +1069,58 @@ internal sealed partial class MainForm
                 else
                 {
                     musicNavigation = e.NavigationId;
+                    if (service != MusicProvider.Yandex) dockState = null;
                     webOutputSerial = 0;
                     musicRevision++;
                     musicClock = null;
                     sentEffects = null;
                 }
             };
-            core.NavigationCompleted += (_, e) =>
+            int proxyRetries = 0;
+            core.NavigationCompleted += async (_, e) =>
             {
                 if (musicSite != site || musicNavigation != e.NavigationId) return;
                 if (!e.IsSuccess || !service.Allows(core.Source))
                 {
-                    if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                        OnUi(() => { if (musicSite == site && musicNavigation == e.NavigationId) MusicSiteFailed(); });
+                    var status = e.WebErrorStatus;
+                    ulong navigation = e.NavigationId;
+                    if (status != CoreWebView2WebErrorStatus.OperationCanceled)
+                    {
+                        // On first launch the local listener may be ready a few
+                        // seconds before its outbound connection. WebView2 maps
+                        // ERR_SOCKS_CONNECTION_FAILED to Unknown. Only retry
+                        // the initial GET, never a login or a loaded player.
+                        if (byeDpi != null && !musicReady && status == CoreWebView2WebErrorStatus.Unknown &&
+                            e.HttpStatusCode == 0 && core.Source == MusicProvider.SoundCloud.Home.AbsoluteUri &&
+                            proxyRetries < 2)
+                        {
+                            await Task.Delay(proxyRetries++ == 0 ? 1000 : 3000);
+                            if (musicSite == site && musicNavigation == navigation && !musicReady)
+                                await MusicSiteAsync("reload", -1);
+                            return;
+                        }
+                        bool retry = service == MusicProvider.SoundCloud && automaticSoundCloud && !musicReady &&
+                            e.HttpStatusCode == 0 && IsConnectionFailure(status);
+                        OnUi(() =>
+                        {
+                            if (musicSite != site || musicNavigation != navigation) return;
+                            if (retry) _ = ReconnectSoundCloudAsync(fallback: true);
+                            else MusicSiteFailed();
+                        });
+                    }
                     return;
                 }
                 musicReady = true;
+                if (byProcess && Idle && !manualSource && selectedSession == null && process == null &&
+                    pendingStart?.Kind != "app" && service.IsPlayer(core.Source))
+                    SelectMusicPlayer();
+                else IncludeMusicPlayer();
+                SendState();
+                if (service == MusicProvider.SoundCloud)
+                {
+                    SetSoundCloudLanguage(core);
+                    ReportConnection(byeDpi != null ? "builtin" : soundCloudProxy == null ? "direct" : "proxy");
+                }
                 if (webOutputScript == null) _ = core.ExecuteScriptAsync("window.liveChangerOutput?.(0)");
                 nextGlowCheck = 0;
                 _ = UpdateMusicRimAsync();
@@ -973,10 +1136,10 @@ internal sealed partial class MainForm
             };
             using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("music-rate.js")!);
             string adapter = "";
-            if (service == MusicProvider.Vk)
+            if (service != MusicProvider.Yandex)
             {
-                using var vk = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("vk-site.js")!);
-                adapter = vk.ReadToEnd();
+                using var siteScript = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream($"{service.Service}-site.js")!);
+                adapter = siteScript.ReadToEnd();
             }
             var model = JsonSerializer.Serialize(new
             {
@@ -986,7 +1149,7 @@ internal sealed partial class MainForm
                 $"if (window === top && {JsonSerializer.Serialize(service.Origins)}.includes(location.origin)) {{\n" +
                 $"window.liveChangerModel={model};\n" + adapter + "\n" + script.ReadToEnd() + "\n}");
             if (musicSite != site) return;
-            if (!VkMusic) await InstallWheelAsync(core);
+            if (IsYandex) await InstallWheelAsync(core);
             if (musicSite != site) return;
             musicBrowserId = (int)core.BrowserProcessId;
             SyncDryOutput();
@@ -995,7 +1158,8 @@ internal sealed partial class MainForm
             core.Navigate(musicDestination.AbsoluteUri);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or
-            UnauthorizedAccessException or ArgumentException or NotImplementedException)
+            UnauthorizedAccessException or ArgumentException or NotImplementedException or
+            System.ComponentModel.Win32Exception or OperationCanceledException)
         {
             if (site == musicSite) MusicSiteFailed();
         }

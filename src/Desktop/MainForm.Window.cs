@@ -92,11 +92,18 @@ internal sealed partial class MainForm
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        if (pageReady) RegisterHotkeys();
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             int round = 2; // DWMWCP_ROUND
             _ = DwmSetWindowAttribute(Handle, 33, in round, sizeof(int)); // DWMWA_WINDOW_CORNER_PREFERENCE
         }
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        UnregisterHotkeys();
+        base.OnHandleDestroyed(e);
     }
 
     protected override void OnLayout(LayoutEventArgs levent)
@@ -131,7 +138,7 @@ internal sealed partial class MainForm
     {
         Send(new { type = "window", nativeDrag, maximized, minimized });
         SetMemoryTarget(web, minimized);
-        if (musicSite != null) SetMemoryTarget(musicSite, minimized || !musicSite.Visible);
+        if (musicSite != null) SetMemoryTarget(musicSite, !SoundCloudPlaying && (minimized || !musicSite.Visible));
     }
 
     private static void SetMemoryTarget(WebView2 view, bool low)
@@ -150,6 +157,11 @@ internal sealed partial class MainForm
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x0312) // WM_HOTKEY
+        {
+            HandleHotkey((int)m.WParam, (int)m.LParam);
+            return;
+        }
         const int calculateFrame = 0x83;
         const int hitTest = 0x84;
         const int left = 10, right = 11, top = 12, bottom = 15;
@@ -407,11 +419,12 @@ internal sealed partial class MainForm
                     InterfaceFailed($"Интерфейс {AppName} не загрузился. Перезапустите приложение или обновите WebView2 Runtime.");
             };
             string appearance = JsonSerializer.Serialize(settings.Appearance, WebJson);
+            string connection = JsonSerializer.Serialize(settings.SoundCloud?.Validated() ?? new(), WebJson);
             string effect = JsonSerializer.Serialize(effects, WebJson);
             string presets = JsonSerializer.Serialize(settings.SoundPresets, WebJson);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 $"window.savedAppearance = {appearance}; window.savedSpeed = {speed}; window.savedEffects = {effect};" +
-                $"window.savedSoundPresets = {presets};");
+                $"window.savedSoundPresets = {presets}; window.savedSoundCloud = {connection};");
             if (IsDisposed || Disposing) return;
             core.Navigate(Page);
         }
@@ -477,6 +490,7 @@ internal sealed partial class MainForm
                 if (command == "ready" && !pageReady)
                 {
                     pageReady = true;
+                    RegisterHotkeys();
                     SendViewport(ClientSize);
                     SendWindowState();
                     RefreshDevices();

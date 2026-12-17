@@ -9,8 +9,10 @@ internal readonly record struct CatalogCover(string Source, string Image, int Ed
 
 internal static class CoverCatalog
 {
-    private static readonly HttpClient Client = new(new HttpClientHandler
+    private static readonly HttpClient Client = CreateClient();
+    internal static HttpClient CreateClient(string? proxy = null) => new(new HttpClientHandler
     {
+        Proxy = proxy == null ? null : new System.Net.WebProxy(proxy),
         AllowAutoRedirect = false,
         UseCookies = false,
         AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
@@ -26,14 +28,37 @@ internal static class CoverCatalog
         !cover.Contains("..", StringComparison.Ordinal)
             ? CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, thumbnail) : null;
 
-    public static async Task<CatalogCover?> FindAsync(CoverQuery query, CancellationToken token, string? playerCover = null)
+    internal static Uri? SoundCloudCoverUri(string? address) =>
+        address is { Length: > 0 and < 400 } && Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+        uri.IdnHost is "i1.sndcdn.com" or "i2.sndcdn.com" && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+        uri.AbsolutePath.StartsWith("/artworks-", StringComparison.Ordinal) &&
+        uri.AbsolutePath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? uri : null;
+
+    internal static Uri? VkCoverUri(string? address) =>
+        address is { Length: > 0 and < 1500 } && Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+        (uri.IdnHost.EndsWith(".userapi.com", StringComparison.Ordinal) ||
+         uri.IdnHost.EndsWith(".vkuseraudio.net", StringComparison.Ordinal)) &&
+        uri.AbsolutePath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? uri : null;
+
+    public static async Task<CatalogCover?> FindAsync(CoverQuery query, CancellationToken token, string? playerCover = null,
+        string? soundCloudProxy = null)
     {
-        var exact = PlayerCoverUri(playerCover);
+        if (SoundCloudCoverUri(playerCover) is { } soundCloud)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var routed = soundCloudProxy == null ? null : CreateClient(soundCloudProxy);
+            return await DownloadAsync(soundCloud, "SoundCloud", timeout.Token, routed);
+        }
+        var vk = VkCoverUri(playerCover);
+        var exact = vk ?? PlayerCoverUri(playerCover);
         if (exact != null)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(4));
-            var image = await DownloadAsync(exact, "Yandex", timeout.Token);
+            var image = await DownloadAsync(exact, vk == null ? "Yandex" : "VK", timeout.Token);
             token.ThrowIfCancellationRequested();
             if (image != null) return image;
         }
@@ -63,14 +88,15 @@ internal static class CoverCatalog
         return null;
     }
 
-    private static async Task<CatalogCover?> DownloadAsync(Uri uri, string source, CancellationToken token)
+    private static async Task<CatalogCover?> DownloadAsync(Uri uri, string source, CancellationToken token, HttpClient? client = null)
     {
         try
         {
-            byte[] bytes = await Client.GetByteArrayAsync(uri, token);
+            byte[] bytes = await (client ?? Client).GetByteArrayAsync(uri, token);
             using var stream = new MemoryStream(bytes, writable: false);
             using var picture = Image.FromStream(stream);
-            if (picture.Width != picture.Height || picture.Width is < 600 or > 2048) return null;
+            if (picture.Width != picture.Height || picture.Width < (source is "SoundCloud" or "VK" ? 250 : 600) ||
+                picture.Width > 2048) return null;
             string? type = picture.RawFormat.Equals(ImageFormat.Jpeg) ? "jpeg" :
                 picture.RawFormat.Equals(ImageFormat.Png) ? "png" : null;
             if (type == null) return null;

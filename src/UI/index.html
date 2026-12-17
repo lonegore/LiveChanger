@@ -27,8 +27,22 @@
         <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4" />
       </symbol>
       <symbol id="muted-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5"/></symbol>
-      <symbol id="heart" viewBox="0 0 24 24">
+      <!-- The heart's vertical bounds are 4.01–21. Center the path for both fill states. -->
+      <symbol id="heart" viewBox="0 .505 24 24">
         <path d="M12 21 3.8 13C-2 6.9 6.2.3 12 6.5 17.8.3 26 6.9 20.2 13Z" />
+      </symbol>
+      <symbol id="crossed-heart" viewBox="0 0 24 24">
+        <use href="#heart"/><path d="m3 2 18 20"/>
+      </symbol>
+      <symbol id="track-mix" viewBox="0 0 24 24">
+        <ellipse cx="5.5" cy="17.5" rx="3" ry="2.5" fill="currentColor"/>
+        <path d="M8.5 17.5V5l3 1.5M14.5 6a9 9 0 0 1 0 10M18 3a13.5 13.5 0 0 1 0 16"/>
+      </symbol>
+      <symbol id="lyric-lines" viewBox="0 0 24 24">
+        <path d="M4 5h16M4 10h10M4 15h15M4 20h8"/>
+      </symbol>
+      <symbol id="more-dots" viewBox="0 0 24 24">
+        <circle cx="5" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="19" cy="12" r="1.25"/>
       </symbol>
       <symbol id="queue" viewBox="0 0 24 24">
         <path d="M3 5h18M3 11h10M3 17h7m6-4 6 4-6 4Z" />
@@ -164,13 +178,13 @@
             <div class="track">
               <h1><span></span></h1>
               <p></p>
-              <span class="source-hint" data-en="Other apps: right-click the cover">Другой плеер — ПКМ по обложке</span>
+              <span class="source-hint" hidden data-en="Other apps: right-click the cover">Другой плеер — ПКМ по обложке</span>
             </div>
             <div class="transport">
               <div class="volume-dock">
                 <button type="button" class="round volume-toggle" aria-label="Громкость"
                   aria-expanded="false" aria-controls="volume-popup">
-                  <svg class="icon"><use href="#speaker" /></svg>
+                  <svg class="icon"><use href="#speaker" x="50%" y="50%" width="18" height="18"/></svg>
                 </button>
                 <div class="volume-popup" id="volume-popup" inert>
                   <div class="volume-control" id="volume-control">
@@ -190,7 +204,10 @@
                 </div>
               </div>
               <button class="round" id="dislike-button" aria-label="Не нравится" data-en-label="Dislike" hidden disabled>
-                <svg class="icon" viewBox="0 0 24 24"><use href="#heart"/><path d="m3 2 18 20" /></svg>
+                <svg class="icon"><use href="#crossed-heart" x="50%" y="50%" width="18" height="18"/></svg>
+              </button>
+              <button class="round" id="mix-button" aria-label="Микс по треку" data-en-label="Track mix" hidden disabled>
+                <svg class="icon" aria-hidden="true"><use href="#track-mix" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <button
                 class="round toggle"
@@ -199,7 +216,7 @@
                 data-en-label="Shuffle"
                 aria-pressed="false"
               >
-                <svg class="icon"><use href="#shuffle" /></svg>
+                <svg class="icon"><use href="#shuffle" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <button
                 class="round"
@@ -207,13 +224,13 @@
                 aria-label="Предыдущий трек"
                 data-en-label="Previous track"
               >
-                <svg class="icon"><use href="#prev" /></svg>
+                <svg class="icon"><use href="#prev" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <button class="round play" aria-label="Воспроизвести">
-                <svg class="icon"><use href="#play" /></svg>
+                <svg class="icon"><use href="#play" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <button class="round" data-skip="1" aria-label="Следующий трек" data-en-label="Next track">
-                <svg class="icon"><use href="#next" /></svg>
+                <svg class="icon"><use href="#next" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <button
                 class="round toggle"
@@ -222,16 +239,16 @@
                 data-en-label="Repeat"
                 aria-pressed="false"
               >
-                <svg class="icon"><use href="#repeat" /></svg>
+                <svg class="icon"><use href="#repeat" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
-              <button class="round" id="like-button" aria-label="Мне нравится" data-en-label="Like" hidden disabled>
-                <svg class="icon"><use href="#heart"/></svg>
+              <button class="round" id="like-button" aria-label="Мне нравится" data-en-label="Like" disabled>
+                <svg class="icon" aria-hidden="true">
+                  <use href="#heart" x="50%" y="50%" width="18" height="18"/>
+                </svg>
               </button>
               <button class="round" id="lyrics-button" aria-label="Текст песни" data-en-label="Lyrics"
                 aria-controls="lyrics lyrics-options" aria-pressed="false" hidden>
-                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M4 5h16M4 10h10M4 15h15M4 20h8"/>
-                </svg>
+                <svg class="icon"><use href="#lyric-lines" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
             </div>
             <div class="progress">
@@ -336,6 +353,10 @@
               <button class="round" aria-label="Закрыть" data-en-label="Close"><svg class="icon"><use href="#close"/></svg></button>
             </div>
             <p role="status"></p>
+            <button id="queue-station" role="switch" aria-checked="false" aria-labelledby="station-title" aria-describedby="station-note" hidden>
+              <strong id="station-title" data-en="Autoplay station">Автовоспроизведение станции</strong>
+              <small id="station-note" data-en="Hear related tracks based on what’s playing now.">Слушайте треки, похожие на тот, что играет сейчас.</small>
+            </button>
             <div class="queue-scroll" tabindex="0" aria-labelledby="up-next-title" hidden><ol></ol></div>
             <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
           </aside>
@@ -622,14 +643,14 @@
                 <button aria-pressed="false" aria-controls="spotify-panel">
                   <svg class="icon" aria-hidden="true"><use href="#spotify" /></svg><span>Spotify</span>
                 </button>
+                <button aria-pressed="false" aria-controls="soundcloud-panel">
+                  <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><span>SoundCloud</span>
+                </button>
                 <button aria-pressed="false" aria-controls="vk-panel">
                   <svg class="icon" aria-hidden="true"><use href="#vk" /></svg><span data-en="VK Music">VK Музыка</span>
                 </button>
                 <button aria-pressed="false" aria-controls="apple-panel">
                   <svg class="icon" aria-hidden="true"><use href="#music" /></svg><span>Apple Music</span>
-                </button>
-                <button aria-pressed="false" aria-controls="soundcloud-panel">
-                  <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><span>SoundCloud</span>
                 </button>
               </div>
             </div>
@@ -850,13 +871,14 @@
           <div class="service-panel placeholder" id="spotify-panel" inert>
             <svg class="icon"><use href="#spotify" /></svg><h1>Spotify</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
           </div>
+          <div class="service-panel placeholder" id="soundcloud-panel" inert>
+            <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><h1>SoundCloud</h1>
+            <button class="action" id="soundcloud-home" data-en="Open site">Открыть сайт</button>
+          </div>
           <div class="service-panel placeholder" id="vk-panel" inert>
             <svg class="icon" aria-hidden="true"><use href="#vk" /></svg>
             <h1 data-en="VK Music">VK Музыка</h1>
             <button class="action" id="vk-home" data-en="Open site">Открыть сайт</button>
-          </div>
-          <div class="service-panel placeholder" id="soundcloud-panel" inert>
-            <svg class="icon"><use href="#soundcloud" /></svg><h1>SoundCloud</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
           </div>
           <div class="service-panel placeholder" id="apple-panel" inert>
             <svg class="icon"><use href="#music" /></svg><h1>Apple Music</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
@@ -869,19 +891,19 @@
                 <div class="music-text"><strong></strong><span></span></div>
               </div>
               <button class="round" data-music="dislike" aria-label="Не нравится" data-en-label="Dislike" disabled>
-                <svg class="icon" viewBox="0 0 24 24"><use href="#heart"/><path d="m3 2 18 20" /></svg>
+                <svg class="icon"><use href="#crossed-heart" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <button class="round" data-music="like" aria-label="Мне нравится" data-en-label="Like" disabled>
-                <svg class="icon"><use href="#heart"/></svg>
+                <svg class="icon"><use href="#heart" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
             </div>
             <div class="dock-center">
               <div class="transport">
-                <button class="round" data-music="shuffle" data-hint="" aria-label="В случайном порядке" data-en-label="Shuffle" disabled><svg class="icon"><use href="#shuffle"/></svg></button>
-                <button class="round" data-music="previous" data-hint="" aria-label="Предыдущий трек" data-en-label="Previous track" disabled><svg class="icon"><use href="#prev"/></svg></button>
-                <button class="round play" data-music="toggle" data-hint="" disabled><svg class="icon"><use href="#play"/></svg></button>
-                <button class="round" data-music="next" data-hint="" aria-label="Следующий трек" data-en-label="Next track" disabled><svg class="icon"><use href="#next"/></svg></button>
-                <button class="round" data-music="repeat" data-hint="" disabled><svg class="icon"><use href="#repeat"/></svg></button>
+                <button class="round" data-music="shuffle" data-hint="" aria-label="В случайном порядке" data-en-label="Shuffle" disabled><svg class="icon"><use href="#shuffle" x="50%" y="50%" width="18" height="18"/></svg></button>
+                <button class="round" data-music="previous" data-hint="" aria-label="Предыдущий трек" data-en-label="Previous track" disabled><svg class="icon"><use href="#prev" x="50%" y="50%" width="18" height="18"/></svg></button>
+                <button class="round play" data-music="toggle" data-hint="" disabled><svg class="icon"><use href="#play" x="50%" y="50%" width="18" height="18"/></svg></button>
+                <button class="round" data-music="next" data-hint="" aria-label="Следующий трек" data-en-label="Next track" disabled><svg class="icon"><use href="#next" x="50%" y="50%" width="18" height="18"/></svg></button>
+                <button class="round" data-music="repeat" data-hint="" disabled><svg class="icon"><use href="#repeat" x="50%" y="50%" width="18" height="18"/></svg></button>
               </div>
               <div class="dock-time">
                 <span id="dock-elapsed">0:00</span>
@@ -893,10 +915,10 @@
             </div>
             <div class="transport dock-tools">
               <button class="round" id="dock-more" data-hint="" aria-label="Ещё" data-en-label="More" aria-controls="dock-actions" aria-expanded="false">
-                <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="19" cy="12" r="1.25"/></svg>
+                <svg class="icon"><use href="#more-dots" x="50%" y="50%" width="18" height="18"/></svg>
               </button>
               <div class="dock-volume">
-                <button class="round" data-music="mute" disabled><svg class="icon"><use href="#speaker"/></svg></button>
+                <button class="round" data-music="mute" disabled><svg class="icon"><use href="#speaker" x="50%" y="50%" width="18" height="18"/></svg></button>
                 <div class="painted-slider">
                   <input id="dock-volume" type="range" min="0" max="100" step="1" value="0" aria-label="Громкость Яндекс Музыки" data-en-label="Yandex Music volume" disabled/>
                   <output for="dock-volume">0%</output>
@@ -972,10 +994,11 @@
                   <span data-en="Startup service">Сервис при запуске</span>
                   <select id="startup-service" aria-describedby="startup-service-note">
                     <option value="yandex" data-en="Yandex Music">Яндекс Музыка</option>
+                    <option value="soundcloud">SoundCloud</option>
                     <option value="vk" data-en="VK Music">VK Музыка</option>
                   </select>
                 </label>
-                <p id="startup-service-note" hidden data-en="Opens the first time you visit Services after starting LiveChanger.">Откроется при первом переходе в «Сервисы» после запуска LiveChanger.</p>
+                <p id="startup-service-note" hidden data-en="Selected at startup. The site loads when you press Play or open Services.">Выбирается при запуске. Сайт загрузится при нажатии ▶ или переходе в «Сервисы».</p>
                 <label class="field">
                   <span data-en="Theme">Тема приложения</span>
                   <select id="theme">
@@ -1006,6 +1029,25 @@
                   </select>
                 </label>
                 <p id="artwork-note" hidden data-en="Auto search sends the artist and track title to Yandex Music and, if needed, Deezer.">Автопоиск отправляет исполнителя и название трека в Яндекс Музыку, а если обложка не найдена — в Deezer.</p>
+              </div>
+            </section>
+            <section class="group" id="hotkeys">
+              <h2 data-en="Hotkeys">Горячие клавиши</h2>
+              <div class="field">
+                <span id="hotkey-label" data-en="Global hotkeys">Глобальные сочетания</span>
+                <button role="switch" id="hotkey-toggle" aria-checked="false" aria-labelledby="hotkey-label" aria-controls="hotkey-editor"></button>
+              </div>
+              <div id="hotkey-editor" hidden>
+                <div class="field">
+                  <p class="muted" id="hotkey-help" data-en="Click to reassign, right-click to restore the default. Delete clears, Esc cancels.">Нажмите, чтобы изменить сочетание. ПКМ — вернуть стандартное, Delete — убрать, Esc — отменить.</p>
+                  <button class="action" id="hotkey-defaults" data-en="Reset all">Сбросить все</button>
+                </div>
+                <div id="hotkey-list">
+                  <h3 id="hotkey-player-title" data-en="Playback">Управление плеером</h3>
+                  <div class="fields" id="hotkey-player" role="group" aria-labelledby="hotkey-player-title"></div>
+                  <h3 id="hotkey-processing-title" data-en="Speed and processing">Скорость и обработка</h3>
+                  <div class="fields" id="hotkey-processing" role="group" aria-labelledby="hotkey-processing-title"></div>
+                </div>
               </div>
             </section>
             <section class="group" id="capture-settings">
@@ -1083,6 +1125,30 @@
                     </option>
                   </select>
                 </label>
+              </div>
+            </section>
+            <section class="group" id="soundcloud-settings">
+              <h2>SoundCloud</h2>
+              <div class="fields">
+                <label class="field">
+                  <span data-en="Connection">Подключение</span>
+                  <select id="sc-mode" aria-describedby="sc-note">
+                    <option value="auto" data-en="Automatic">Автоматически</option>
+                    <option value="direct" data-en="Direct">Напрямую</option>
+                    <option value="builtin" data-en="Built-in bypass · ByeDPI">Встроенный обход · ByeDPI</option>
+                    <option value="proxy" data-en="Custom proxy">Свой прокси</option>
+                  </select>
+                </label>
+                <label class="field" id="sc-endpoint" hidden>
+                  <span data-en="Proxy address">Адрес прокси</span>
+                  <input id="sc-proxy" type="text" maxlength="300" autocomplete="off" spellcheck="false"
+                         placeholder="socks5://127.0.0.1:1080" aria-describedby="sc-note" />
+                </label>
+                <div class="sc-details">
+                  <p class="muted" id="sc-note"></p>
+                  <p id="sc-status" role="status"></p>
+                  <button class="action" id="sc-apply" hidden></button>
+                </div>
               </div>
             </section>
             <section class="group">
@@ -1173,6 +1239,7 @@
     <script src="wave.js"></script>
     <script src="services.js"></script>
     <script src="lyrics.js"></script>
+    <script src="hotkeys.js"></script>
     <script src="desktop.js"></script>
   </body>
 </html>
