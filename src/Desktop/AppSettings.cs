@@ -5,7 +5,11 @@ namespace LiveChanger;
 internal sealed record Appearance(string Language, string Theme, string Accent, bool Motion, bool Expanded,
     int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false,
     bool ServicesCollapsed = false, bool SiteGlow = true, string StartupTab = "player", bool LyricsEnabled = false,
-    bool LyricsAutoLayout = true, string StartupService = "yandex", bool SoundCloudLyrics = false, bool VkLyrics = false);
+    bool LyricsAutoLayout = true, string StartupService = "yandex", bool SoundCloudLyrics = false, bool VkLyrics = false,
+    GlassSettings? Glass = null, string AnimationRate = "display", int CustomFps = 90);
+
+internal sealed record GlassSettings(bool Enabled, int Transparency, int Refraction, int Blur, int Shine,
+    int Aberration, bool Marble, double Ior = 1.5, bool LensesOnly = false);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {

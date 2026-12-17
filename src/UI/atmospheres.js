@@ -133,11 +133,12 @@ function createAtmospheres(saved, apply, snapshot, loadPreset) {
       const phase = time * Math.PI / 12000;
       colors.style.transform = `translate(${3 * Math.sin(phase)}%, ${3.5 * Math.cos(phase * 1.5)}%)`;
     }
-    if (gallery.inert) return;
+    if (gallery.inert) return !map.inert;
     illustrations.forEach((art, i) => {
       const progress = (1 + Math.sin(time * Math.PI / 9000 + i * 2.4)) / 2;
       art.style.transform = `scale(${1.015 + progress * .095}) translateY(${progress * 2}%)`;
     });
+    return true;
   };
   let lastPaint;
   function paint() {
@@ -197,7 +198,7 @@ function setupSoundLibrary(snapshot, loadPreset) {
     removedRow.style.overflow = 'hidden';
     const height = `${removedRow.getBoundingClientRect().height}px`;
     const paddingBlock = getComputedStyle(removedRow).paddingBlock;
-    const collapse = removedRow.animate([
+    const collapse = uiAnimate(removedRow, [
       { height, paddingBlock, opacity: 1 },
       { opacity: 0, offset: .4 },
       { height: '0px', paddingBlock: '0px', opacity: 0 },

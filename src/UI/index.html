@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="atmospheres.css" />
     <link rel="stylesheet" href="services.css" />
     <link rel="stylesheet" href="lyrics.css" />
+    <link rel="stylesheet" href="glass.css" />
   </head>
   <body>
     <svg
@@ -971,6 +972,7 @@
             <button type="button" class="action" id="update-link" hidden></button>
           </div>
           <div class="config-scroll" tabindex="0">
+            <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
             <section class="group">
               <h2 data-en="Appearance">Интерфейс</h2>
               <div class="fields">
@@ -1021,6 +1023,21 @@
                     <option value="on" data-en="On">Включено</option>
                   </select>
                 </label>
+                <div class="field">
+                  <label for="animation-rate" data-en="Animation frame limit">Лимит FPS анимаций</label>
+                  <div class="animation-rate">
+                    <select id="animation-rate" aria-controls="custom-rate">
+                      <option value="display" data-en="Display refresh rate">По частоте монитора</option>
+                      <option value="30">30 FPS</option>
+                      <option value="60">60 FPS</option>
+                      <option value="custom" data-en="Custom">Своё значение</option>
+                    </select>
+                    <label id="custom-rate" hidden>
+                      <input id="custom-fps" type="number" min="15" max="1000" value="90" required
+                        aria-label="Лимит анимаций от 15 до 1000 FPS" data-en-label="Animation limit from 15 to 1000 FPS" /> FPS
+                    </label>
+                  </div>
+                </div>
                 <label class="field">
                   <span data-en="HD artwork">HD-обложки</span>
                   <select id="online-artwork" aria-describedby="artwork-note">
@@ -1029,6 +1046,62 @@
                   </select>
                 </label>
                 <p id="artwork-note" hidden data-en="Auto search sends the artist and track title to Yandex Music and, if needed, Deezer.">Автопоиск отправляет исполнителя и название трека в Яндекс Музыку, а если обложка не найдена — в Deezer.</p>
+                <label class="field">
+                  <span data-en="Interface style">Стиль интерфейса</span>
+                  <select id="interface-style" aria-controls="glass-settings">
+                    <option value="marble">Marble</option>
+                    <option value="liquid">Liquid Glass</option>
+                  </select>
+                </label>
+                <div id="glass-settings" class="fields" role="group" aria-label="Liquid Glass" hidden>
+                  <label class="field">
+                    <span data-en="Refraction area">Область преломления</span>
+                    <select id="glass-scope">
+                      <option value="all" data-en="All surfaces">Все поверхности</option>
+                      <option value="lenses" data-en="Lenses only">Только линзы</option>
+                    </select>
+                  </label>
+                  <div class="field">
+                    <span id="material-label" data-en="Material">Материал</span>
+                    <div class="nav-track" id="glass-material" role="radiogroup" aria-labelledby="material-label">
+                      <span class="glass-layer" aria-hidden="true"></span>
+                      <label><input type="radio" name="ior" value="1" /><span data-en="Air">Воздух</span></label>
+                      <label><input type="radio" name="ior" value="1.33" /><span data-en="Water">Вода</span></label>
+                      <label><input type="radio" name="ior" value="1.5" checked /><span data-en="Glass">Стекло</span></label>
+                      <label><input type="radio" name="ior" value="2.42" /><span data-en="Diamond">Алмаз</span></label>
+                    </div>
+                  </div>
+                  <label class="field">
+                    <span data-en="Glass transparency">Прозрачность стекла</span>
+                    <span class="painted-slider"><input type="range" name="transparency" max="100" value="70" /></span>
+                    <output></output>
+                  </label>
+                  <label class="field">
+                    <span data-en="Refraction">Преломление</span>
+                    <span class="painted-slider"><input type="range" name="refraction" max="100" value="40" /></span>
+                    <output></output>
+                  </label>
+                  <label class="field">
+                    <span data-en="Blur">Размытие</span>
+                    <span class="painted-slider"><input type="range" name="blur" max="16" value="1" /></span>
+                    <output></output>
+                  </label>
+                  <label class="field">
+                    <span data-en="Highlight intensity">Интенсивность бликов</span>
+                    <span class="painted-slider"><input type="range" name="shine" max="100" value="10" /></span>
+                    <output></output>
+                  </label>
+                  <label class="field">
+                    <span data-en="Chromatic aberration">Хроматическая аберрация</span>
+                    <span class="painted-slider"><input type="range" name="aberration" max="100" value="20" /></span>
+                    <output></output>
+                  </label>
+                  <div class="field">
+                    <span id="marble-label" data-en="Marble under glass">Мрамор под стеклом</span>
+                    <button role="switch" name="marble" aria-checked="true" aria-labelledby="marble-label"></button>
+                  </div>
+                  <button class="action" id="glass-reset" data-en="Restore defaults">Восстановить по умолчанию</button>
+                </div>
               </div>
             </section>
             <section class="group" id="hotkeys">
@@ -1205,7 +1278,6 @@
               </a>
             </footer>
           </div>
-          <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
         </section>
         <div id="tooltip" role="tooltip"></div>
         <div id="app-error" hidden>
@@ -1240,6 +1312,7 @@
     <script src="services.js"></script>
     <script src="lyrics.js"></script>
     <script src="hotkeys.js"></script>
+    <script src="glass.js"></script>
     <script src="desktop.js"></script>
   </body>
 </html>

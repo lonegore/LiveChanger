@@ -659,10 +659,10 @@ html.desktop,
 .desktop .audio .queue-meters {
   font-size: calc(11px + var(--room) * 0.006);
 }
-.desktop :is(.progress, .audio) .slider-thumb {
+.desktop :is(.progress, .audio, .config) .slider-thumb {
   r: calc(5px + var(--room) * 0.0025);
 }
-.desktop :is(.progress, .audio) .slider-rail line {
+.desktop :is(.progress, .audio, .config) .slider-rail line {
   stroke-width: calc(4px + var(--room) * 0.002);
 }
 .desktop .config :is(.field, .action) {
@@ -714,7 +714,27 @@ html.desktop,
 #hotkey-list small:empty {
   display: none;
 }
-#sc-proxy {
+.animation-rate, #custom-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#animation-rate {
+  flex: 1;
+}
+#custom-fps {
+  width: 6em;
+  text-align: center;
+}
+#custom-fps::-webkit-inner-spin-button {
+  appearance: none;
+  width: 15px;
+  opacity: 1;
+  pointer-events: auto;
+  cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 16'%3E%3Cpath fill='%23fff' fill-opacity='.65' d='M4 6l3.5-4L11 6zm0 4h7l-3.5 4z'/%3E%3C/svg%3E") center/15px 16px no-repeat;
+}
+#sc-proxy, #custom-fps {
   min-width: 0;
   padding: 7px 10px;
   color: inherit;
@@ -724,7 +744,7 @@ html.desktop,
   border: 0;
   border-radius: 9px;
 }
-#sc-proxy:focus-visible {
+#sc-proxy:focus-visible, #custom-fps:focus-visible {
   outline: 1px solid var(--choice-focus);
 }
 .sc-details {

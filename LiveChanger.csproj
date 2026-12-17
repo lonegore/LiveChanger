@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LiveChanger</AssemblyName>
     <RootNamespace>LiveChanger</RootNamespace>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>LiveChanger</Product>
@@ -29,6 +29,7 @@
     <EmbeddedResource Include="src/Assets/ciadpi.exe" LogicalName="ciadpi.exe" />
     <!-- In-place updates replace only the executable. -->
     <EmbeddedResource Include="licenses/ByeDPI.txt" LogicalName="ByeDPI.txt" />
+    <EmbeddedResource Include="licenses/LiquidGlass.txt" LogicalName="LiquidGlass.txt" />
     <EmbeddedResource Include="src/Services/music-rate.js" LogicalName="music-rate.js" />
     <EmbeddedResource Include="src/Services/vk-site.js" LogicalName="vk-site.js" />
     <EmbeddedResource Include="src/Services/soundcloud-site.js" LogicalName="soundcloud-site.js" />

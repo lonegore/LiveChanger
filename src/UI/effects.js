@@ -20,12 +20,12 @@
     if (Math.abs(from - to) < 0.1 || reduceMotion.matches || !to) return;
     const height = Math.max(from, to);
     surface.style.height = `${height}px`;
-    const slide = (element, direction = 1) => element.animate(
+    const slide = (element, direction = 1) => uiAnimate(element,
       [from, to].map(h => ({ transform: `translateY(${direction * (h - height)}px)` })), timing);
     const move = slide(edge);
     motion = [
       move, slide(content, -1), slide($('#effect-status')), slide($('#resume-effects')),
-      surface.animate([from, to].map(h => ({ transform: `scaleY(${h / height})` })),
+      uiAnimate(surface, [from, to].map(h => ({ transform: `scaleY(${h / height})` })),
         { ...timing, pseudoElement: '::before' }),
     ];
     move.onfinish = () => { if (motion[0] === move) endResize(); };

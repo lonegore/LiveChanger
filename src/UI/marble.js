@@ -131,6 +131,20 @@ function startMarble(panel, wing) {
   const card = panel.closest('.effect-panel');
   const catalog = panel.closest('.service-surface');
   const wingLayer = wing?.querySelector('.glass-layer');
+  // The Wave carousel and Settings never overlap. Share a context, not the nav's pixels.
+  const material = panel.classList.contains('wheel-stone') ? $('#glass-material') : null;
+  const materialLayer = material?.querySelector('.glass-layer');
+  const config = material?.closest('.view');
+  let inView = false;
+  if (material) {
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      if (inView) wakeFrame();
+    }).observe(material);
+    $('.config-scroll').addEventListener('scroll', () => {
+      if (inView && marbleVisible) interactiveFrames(80);
+    });
+  }
   const canvas = document.createElement('canvas');
   if (wingLayer) {
     // Both groups fit the same buffer at the layout breakpoint. Allocate
@@ -139,6 +153,10 @@ function startMarble(panel, wing) {
     canvas.height = Math.ceil(55 * devicePixelRatio / 16) * 16;
   }
   function visibleLayer() {
+    if (inView && config.classList.contains('active')) {
+      if (canvas.parentElement !== materialLayer) materialLayer.append(canvas);
+      return materialLayer;
+    }
     if (panel.inert || (view && !view.classList.contains('active')) ||
         (card && !card.classList.contains('active'))) return;
     const target = catalog?.inert ? wingLayer : layer;
@@ -171,9 +189,13 @@ function startMarble(panel, wing) {
     uniform vec3 tint;
     uniform vec2 sweep;
 
+    // Mirror the sheet beyond its edge on wide or tall Settings windows.
+    vec2 sampleAt(vec2 uv) {
+      return ${material ? 'abs(mod(uv + 1.0, 2.0) - 1.0)' : 'uv'};
+    }
     void main() {
-      float top = texture2D(pattern, front).g;
-      float under = texture2D(pattern, back).g;
+      float top = texture2D(pattern, sampleAt(front)).g;
+      float under = texture2D(pattern, sampleAt(back)).g;
       float veins = mix(top, max(top, under), 0.32);
       vec3 ink = tint * 0.15 + 0.024;
       vec3 pearl = mix(tint, vec3(1.0), 0.44);
@@ -238,15 +260,21 @@ function startMarble(panel, wing) {
   });
   let sweepStart = -1000,
     towardRight = false;
+  function sweep(strip, tab) {
+    if (!marbleVisible || reduceMotion.matches) return;
+    sweepStart = performance.now();
+    const box = tab.getBoundingClientRect();
+    const bounds = strip.getBoundingClientRect();
+    towardRight = box.left + box.width / 2 > bounds.left + bounds.width / 2 + 1;
+    if (material) interactiveFrames(570);
+  }
+  material?.addEventListener('change', event => sweep(material, event.target.closest('label')));
   if (panel.classList.contains('tab-strip')) {
     // Capture runs before the button's click handler updates the selection.
     panel.addEventListener('click', (event) => {
       const tab = event.target.closest('button');
-      if (!tab || reduceMotion.matches || tab.matches('.nav-edge, [aria-selected=true], [aria-pressed=true]')) return;
-      sweepStart = performance.now();
-      const box = tab.getBoundingClientRect();
-      const strip = panel.getBoundingClientRect();
-      towardRight = box.left + box.width / 2 > strip.left + strip.width / 2 + 1;
+      if (!tab || tab.matches('.nav-edge, [aria-selected=true], [aria-pressed=true]')) return;
+      sweep(panel, tab);
     }, { capture: true });
   }
   function paint(time, tick) {
@@ -284,7 +312,7 @@ function startMarble(panel, wing) {
     paintedTarget = tintTarget;
     const angle = (tick * 2 * Math.PI) / period;
     gl.uniform2f(u.orbit, Math.cos(angle), Math.sin(angle));
-    const progress = Math.max(0, Math.min(1, (time - sweepStart) / 570));
+    const progress = material && surface !== materialLayer ? 1 : Math.max(0, Math.min(1, (time - sweepStart) / 570));
     gl.uniform2f(
       u.sweep,
       -0.08 + 1.28 * (towardRight ? progress : 1 - progress),
@@ -308,6 +336,7 @@ function startMarble(panel, wing) {
     ready = true;
     resize.observe(layer);
     if (wingLayer) resize.observe(wingLayer);
+    if (materialLayer) resize.observe(materialLayer);
     wakeFrame();
   }).catch((error) => console.warn('LiveChanger marble:', error));
   canvas.addEventListener('webglcontextlost', () => {

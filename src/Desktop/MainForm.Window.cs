@@ -165,6 +165,12 @@ internal sealed partial class MainForm
         const int calculateFrame = 0x83;
         const int hitTest = 0x84;
         const int left = 10, right = 11, top = 12, bottom = 15;
+        // WebView2 forwards WM_NCRBUTTONUP for its caption regions to the host.
+        if (m.Msg == 0xA5 && m.WParam == 2) // HTCAPTION
+        {
+            m.Result = 0;
+            return;
+        }
         if (m.Msg == 0xA1 && (int)m.WParam is >= 10 and <= 17 && pageReady && WindowState == FormWindowState.Normal)
         {
             BeginEdgeDrag((int)m.WParam - 9);

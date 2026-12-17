@@ -176,6 +176,17 @@ Track information and playback controls depend on what the player shares with Wi
 </details>
 
 <details>
+<summary>Marble and Liquid Glass</summary>
+
+Choose **Settings → Appearance → Interface style** to switch from **Marble** (the default) to **Liquid Glass**. The style is independent of the color theme. Press and hold a tab, drag the lens and release it over the tab you want. The same gesture works in **Effects** and on the **Material** row.
+
+Try **Air**, **Water**, **Glass** or **Diamond** and adjust transparency, refraction, blur, highlights and chromatic aberration. **Lenses only** keeps the marble pattern undistorted outside the moving lens. **All surfaces** also refracts the background through the glass panels. Changes take effect immediately.
+
+For either style, **Settings → Appearance → Animation frame limit** lets you use the display refresh rate (default), 30 FPS, 60 FPS or a custom limit of 15–1000 FPS. On a high-refresh display, try 60 FPS to reduce load. The limit applies to LiveChanger animations, not audio or embedded websites.
+
+</details>
+
+<details>
 <summary>HD artwork and online lookup</summary>
 
 Some players send Windows a 150×150 thumbnail. LiveChanger displays it immediately. If the artwork is missing or smaller than 1000×1000, LiveChanger first requests a 1000×1000 version using the cover link from the built-in Yandex Music player.

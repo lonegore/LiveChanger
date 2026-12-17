@@ -253,6 +253,11 @@ nav.tab-strip {
   height: calc(100% + 10px);
   transition: translate 0.6s ease-out;
 }
+/* Hidden panels inherit the same pointer position without animating it. */
+:is(.view:not(.active), .effect-panel:not(.active), .speed-panel:not(.active), [inert]) .glass-layer canvas,
+:is(.view:not(.active), .effect-panel:not(.active), .speed-panel:not(.active), [inert]) .glass-layer:empty::before {
+  transition: none;
+}
 .glass-layer:empty::before {
   background:
     linear-gradient(115deg, #0004, color-mix(in srgb, var(--tone) 30%, transparent), #0005),
@@ -303,7 +308,7 @@ nav.tab-strip {
   opacity: 0;
   transition: opacity 0.35s, translate 0.15s ease-out;
 }
-.tab-strip .glass-layer::after {
+:is(.tab-strip, #glass-material) .glass-layer::after {
   scale: 0.65;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -843,12 +848,12 @@ output {
   background: var(--bright);
   box-shadow: 0 0 6px var(--accent);
 }
-:is(.speed-meter, .progress, .effects, .music-dock) .slider-thumb {
+:is(.speed-meter, .progress, .effects, .music-dock, .config) .slider-thumb {
   transform-box: fill-box;
   transform-origin: center;
   transition: transform 0.18s var(--ease);
 }
-:is(.speed-meter, .progress, .effects, .music-dock) :is([data-over-thumb], [data-dragging]) .slider-thumb {
+:is(.speed-meter, .progress, .effects, .music-dock, .config) :is([data-over-thumb], [data-dragging]) .slider-thumb {
   transform: scale(1.2);
 }
 .slider-glow {
@@ -857,7 +862,7 @@ output {
   opacity: 0;
   transition: opacity 0.18s ease;
 }
-:is(.speed-meter, .progress, .effects, .music-dock) [data-dragging] .slider-glow {
+:is(.speed-meter, .progress, .effects, .music-dock, .config) [data-dragging] .slider-glow {
   opacity: 1;
   transition-duration: 0.1s;
 }
@@ -1351,11 +1356,11 @@ output {
   justify-content: flex-end;
   gap: 6px;
 }
-.update-actions .action {
+.update-actions .action, #glass-reset {
   padding-inline: 10px;
 }
 @container (max-width:710px) {
-  .update-actions .action {
+  .update-actions .action, #glass-reset {
     padding-inline: clamp(4px, 5cqw - 20px, 9px);
   }
 }
@@ -1379,6 +1384,20 @@ output {
   margin-right: -5px;
   touch-action: none;
   cursor: pointer;
+}
+.config-scroll {
+  margin-right: -5px;
+  padding-right: 0;
+}
+.config-scroll > :is(.group, .credits) {
+  margin-right: 21px;
+}
+.config-scroll > .scrollbar {
+  position: sticky;
+  top: 0;
+  float: right;
+  height: 100%;
+  margin-right: 0;
 }
 .scroll-thumb {
   width: 6px;
@@ -1565,10 +1584,10 @@ option {
 .field .action {
   justify-self: end;
 }
-.field .action, .services .action, .music-pages button {
+.field .action, #glass-reset, .services .action, .music-pages button {
   transition: background-color var(--choice-out), scale .24s var(--ease);
 }
-.field .action:enabled:hover, .services .action:enabled:hover, .music-pages button:enabled:hover {
+.field .action:enabled:hover, #glass-reset:enabled:hover, .services .action:enabled:hover, .music-pages button:enabled:hover {
   transition: background-color var(--choice-in), scale .24s var(--ease);
 }
 .credits {

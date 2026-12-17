@@ -24,6 +24,7 @@ let desktopLabels, desktopFrame, desktopCommand, saveAppearance, backgroundFrame
 let reflections, bassWave, paintEqualizer, paintAtmospheres;
 const appearance = window.savedAppearance ?? {};
 const marbles = [];
+let marbleVisible = true;
 
 function makeSlider(input, onValue, onCommit) {
   const rail = $('#slider-art').content.firstElementChild.cloneNode(true);
@@ -34,6 +35,8 @@ function makeSlider(input, onValue, onCommit) {
   const origin = min < 0 ? -min / range : 0;
   const fraction = () => (Number(input.value) - min) / range;
   const effectControl = !!input.closest('.effects');
+  const glassControl = !!input.closest('#glass-settings');
+  const fullRate = input === speed || glassControl;
   let target = fraction(),
     painted = target,
     velocity = 0,
@@ -74,8 +77,8 @@ function makeSlider(input, onValue, onCommit) {
       : (event.clientX - rect.left) / rect.width;
     target = Math.max(0, Math.min(1, position));
     input.value = min + range * target;
-    if (input === speed) wakeSpeed();
-    interactiveFrames(180);
+    if (fullRate) wakeRails();
+    if (!glassControl) interactiveFrames(180);
     onValue(min + range * target);
   }
 
@@ -102,18 +105,31 @@ function makeSlider(input, onValue, onCommit) {
     pointer = null;
     input.parentElement.removeAttribute('data-dragging');
     if (input !== seek) target = fraction();
-    if (input === speed) wakeSpeed();
-    interactiveFrames(180);
+    if (fullRate) wakeRails();
+    if (!glassControl) interactiveFrames(180);
   });
   function updateValue() {
     tween = null;
     target = fraction();
-    if (input === speed) wakeSpeed();
-    interactiveFrames(effectControl || input === speed ? 320 : 180);
+    if (fullRate) wakeRails();
+    if (!glassControl) interactiveFrames(effectControl || fullRate ? 320 : 180);
     onValue(Number(input.value));
     onCommit?.(Number(input.value));
   }
   input.addEventListener('input', updateValue);
+  if (fullRate) {
+    const hover = over => {
+      if (input === speed) hoverSpeedThumb(over);
+      else input.parentElement.toggleAttribute('data-over-thumb', over);
+    };
+    input.addEventListener('pointermove', event => {
+      if (event.pointerType === 'touch' || pointer !== null) return;
+      const rect = thumb.getBoundingClientRect();
+      hover(Math.abs(event.clientX - (rect.left + rect.width / 2)) <= 12);
+    });
+    input.addEventListener('pointerleave', () => hover(false));
+    input.addEventListener('lostpointercapture', () => hover(false));
+  }
   orient(false);
 
   return {
@@ -170,6 +186,7 @@ function makeSlider(input, onValue, onCommit) {
     follow(value, duration = 0) {
       velocity = 0;
       target = Math.max(0, Math.min(1, (value - min) / range));
+      if (fullRate && painted !== target) wakeRails();
       const wholeValue = Math.floor(value);
       if (Number(input.value) !== wholeValue) input.value = wholeValue;
       tween = null;
@@ -184,18 +201,18 @@ function makeSlider(input, onValue, onCommit) {
         return;
       }
       const gap = target - painted;
-      if (reduceMotion.matches || (input === speed && pointer !== null)) {
+      if (reduceMotion.matches || (fullRate && pointer !== null)) {
         painted = target;
         tween = null;
       } else if (tween) {
         const t = Math.max(0, (time - tween.start) / tween.duration);
         painted = t >= 1 ? target : tween.from + (target - tween.from) * t * t * (3 - 2 * t);
         if (t >= 1) tween = null;
-      } else if ((effectControl || input === speed) && pointer === null) {
+      } else if ((effectControl || fullRate) && pointer === null) {
         // Critically damped motion keeps velocity between wheel events.
         // Stop at the target, including when reversing or hitting an end.
-        const dt = Math.min(delta, 32);
-        const rate = 1 / (input === speed ? 39 : 28);
+        const dt = Math.min(delta, Math.max(32, motionPeriod + 4));
+        const rate = 1 / (fullRate ? 39 : 28);
         const decay = Math.exp(-dt * rate);
         const slope = velocity - gap * rate;
         const remaining = (gap - slope * dt) * decay;
@@ -275,7 +292,6 @@ for (const button of [slower, faster]) {
     speed.dispatchEvent(new Event('input'));
   };
 }
-const speedThumb = speedTrack.querySelector('.slider-thumb');
 let tipTimer;
 function showSpeedTip() {
   clearTimeout(tipTimer);
@@ -293,12 +309,6 @@ function hoverSpeedThumb(over) {
   speedTrack.toggleAttribute('data-over-thumb', true);
   showSpeedTip();
 }
-speed.addEventListener('pointermove', (event) => {
-  if (event.pointerType === 'touch' || speedSlider.dragging) return;
-  const thumb = speedThumb.getBoundingClientRect();
-  hoverSpeedThumb(Math.abs(event.clientX - (thumb.left + thumb.width / 2)) <= 12);
-});
-speed.addEventListener('pointerleave', () => hoverSpeedThumb(false));
 speed.addEventListener('pointerdown', () => {
   if (!speedSlider.dragging) return;
   speedTrack.removeAttribute('data-over-thumb');
@@ -367,14 +377,14 @@ editor.onkeydown = (event) => {
 };
 // Keep pointer-driven styles on the glass. Inheriting them from .app forced
 // the whole track list to recalculate styles on every mouse move.
-const sharedGlass = $$('.tab-strip > .glass-layer, .effect-banner > .glass-layer');
-for (const panel of $$('.tab-strip, .audio, .effect-banner')) {
+const sharedGlass = $$(':is(.tab-strip, .effect-banner, #glass-material) > .glass-layer');
+for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
   // Nested marble buttons share the banner's pointer coordinates and parallax.
   if (panel.parentElement.closest('.effect-banner')) continue;
   const glass = panel.querySelector('.glass-layer');
   const layers = panel.classList.contains('audio') ? [glass] : sharedGlass;
   function moveGlint(event) {
-    if (reduceMotion.matches || event.pointerType === 'touch') return;
+    if (!marbleVisible || reduceMotion.matches || event.pointerType === 'touch') return;
     const rect = panel.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
     const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
@@ -394,8 +404,16 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner')) {
     }
   }
   panel.addEventListener('pointerenter', moveGlint);
-  panel.addEventListener('pointermove', moveGlint);
+  let latest;
+  const paintGlint = () => moveGlint(latest);
+  panel.addEventListener('pointermove', event => {
+    if (!motionPeriod) return moveGlint(event);
+    latest = event;
+    requestMotion(paintGlint);
+  });
   panel.addEventListener('pointerleave', () => {
+    cancelMotion(paintGlint);
+    latest = null;
     panel.removeAttribute('data-glint');
     for (const layer of layers) {
       layer.style.removeProperty('--vein-x');
@@ -612,7 +630,7 @@ const bufferDelays = $$('.queue-meters .delay'), bufferFills = $$('.queue-meters
 // Keep native keyboard, wheel and touch scrolling; only draw and drag the thumb.
 const settingsList = $('.config-scroll');
 function connectScrollbar(list, fade = false) {
-  const bar = list.nextElementSibling;
+  const bar = list.querySelector(':scope > .scrollbar') ?? list.nextElementSibling;
   const thumb = bar.querySelector('.scroll-thumb');
   let scrollRange = 0, thumbRange = 0, grabOffset = 0;
   function positionThumb() {
@@ -652,6 +670,8 @@ function connectScrollbar(list, fade = false) {
   };
   bar.onpointermove = dragScrollbar;
   bar.onlostpointercapture = () => delete bar.dataset.dragging;
+  // An inset track already receives the list's native wheel scrolling.
+  if (bar.parentElement === list) return;
   bar.onwheel = (event) => {
     if (event.ctrlKey) return;
     event.preventDefault();
@@ -711,14 +731,15 @@ function scrollTabs(viewport) {
     if (event.deltaMode || Math.abs(delta) >= 50) page(Math.sign(delta));
     else move(offset + delta);
   };
-  strip.onkeydown = (event) => {
+  // Keep arrow keys for focus even when the glass lens handles the tab list.
+  strip.addEventListener('keydown', (event) => {
     const index = tabs.indexOf(event.target);
     if (index < 0) return;
     const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
     tabs[(next + tabs.length) % tabs.length].focus({ preventScroll: true });
-  };
+  }, true);
   for (const tab of tabs) {
     tab.addEventListener('focus', () => {
       if (limit && tab.matches(':focus-visible')) reveal(tab);
@@ -876,7 +897,7 @@ function changeLayout(change, flipCover = false) {
   transitionItems.forEach((item, index) => {
     const first = firstBounds[index], last = lastBounds[index];
     if (!first.width || !last.width) return;
-    coverAnimations.push(item.animate(layoutFrames(item, first, last, compact, flipCover), timing));
+    coverAnimations.push(uiAnimate(item, layoutFrames(item, first, last, compact, flipCover), timing));
   });
   if (lyrics) {
     // On narrow screens the lyrics move below the compact player. Follow
@@ -884,7 +905,7 @@ function changeLayout(change, flipCover = false) {
     const next = lyrics.getBoundingClientRect();
     const dx = previous.x - next.x + (previous.width - next.width) / 2;
     const dy = previous.y - next.y + (previous.height - next.height) / 2;
-    if (dx || dy) coverAnimations.push(lyrics.animate([
+    if (dx || dy) coverAnimations.push(uiAnimate(lyrics, [
       { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' },
     ], timing));
   }
@@ -892,37 +913,39 @@ function changeLayout(change, flipCover = false) {
   else artwork.removeAttribute('data-moving');
 }
 const sliders = [volumeSlider, seekSlider];
-// The speed thumb can travel hundreds of pixels on a preset click. Give just
-// this rail every display refresh, without redrawing the entire UI at that rate.
-let speedFrame = 0, speedTime = 0;
-function moveSpeed(time) {
-  speedFrame = 0;
+// Long rails use every display refresh without redrawing the entire UI at that rate.
+const fastSliders = [speedSlider];
+let railFrame = 0, railTime = 0;
+function moveRails(time) {
+  railFrame = 0;
   if (minimized || document.hidden) return;
-  speedSlider.animate(Math.max(0, time - speedTime), time);
-  speedTime = time;
-  if (speedSlider.moving) speedFrame = requestAnimationFrame(moveSpeed);
+  const delta = Math.max(0, time - railTime);
+  for (const slider of fastSliders) if (slider.moving) slider.animate(delta, time);
+  railTime = time;
+  if (fastSliders.some(slider => slider.moving)) railFrame = requestMotion(moveRails);
 }
-function wakeSpeed() {
-  if (speedFrame || minimized || document.hidden) return;
-  speedTime = performance.now();
-  speedFrame = requestAnimationFrame(moveSpeed);
+function wakeRails() {
+  if (railFrame || minimized || document.hidden) return;
+  railTime = performance.now();
+  railFrame = requestMotion(moveRails);
 }
 // One display clock for progress, sliders and marble. Sleep between deadlines
 // instead of dispatching two callbacks per monitor refresh on high-Hz screens.
 const framePeriod = 1000 / 30, interactivePeriod = 1000 / 60;
 // Keep the browser's keyframes, easing and reversal rules, but advance related
 // transitions together. Independent clocks repaint the window at monitor Hz.
-const transitions = new Map();
-function syncTransition(animation) {
+const transitions = new Map(), limitedAnimations = new Map();
+function syncTransition(animation, group = transitions) {
   if (minimized || document.hidden || reduceMotion.matches || animation.playState !== 'running') return;
   const start = performance.now() - animation.currentTime;
   const end = animation.effect.getComputedTiming().endTime;
   animation.pause();
-  transitions.set(animation, { start, end });
-  interactiveFrames(end + 20);
+  group.set(animation, { start, end });
+  if (group === transitions) interactiveFrames(end + 20);
+  else scheduleFrame();
 }
-function advanceTransitions(time) {
-  for (const [animation, { start, end }] of transitions) {
+function advanceTransitions(time, group = transitions) {
+  for (const [animation, { start, end }] of group) {
     // A reversed CSS transition cancels its predecessor. Seeking a cancelled
     // animation would bring its old colors or geometry back onto the element.
     if (animation.playState === 'paused') {
@@ -931,19 +954,86 @@ function advanceTransitions(time) {
         animation.currentTime = elapsed;
         continue;
       }
-      animation.finish();
+      if (end === Infinity) animation.play();
+      else animation.finish();
     }
-    transitions.delete(animation);
+    group.delete(animation);
   }
+}
+function uiAnimate(element, frames, options) {
+  const animation = element.animate(frames, options);
+  if (motionPeriod) syncTransition(animation, limitedAnimations);
+  return animation;
+}
+function limitCss(event) {
+  if (event.animationName === 'marble-drift') return;
+  for (const animation of event.target.getAnimations({ subtree: !!event.pseudoElement })) {
+    if (animation.effect.target === event.target && (animation.transitionProperty || animation.animationName)) {
+      syncTransition(animation, limitedAnimations);
+    }
+  }
+}
+// A frame budget shared by the fast animations. Input, audio and site WebViews
+// stay independent. The normal mode keeps the native compositor timeline.
+const motions = new Set();
+let motionPeriod = 0, motionDue = 0;
+function setAnimationLimit(fps) {
+  const period = fps ? 1000 / fps : 0;
+  if (period === motionPeriod) return;
+  motionPeriod = period;
+  motionDue = due = 0;
+  for (const type of ['transitionrun', 'animationstart']) {
+    if (fps) document.addEventListener(type, limitCss);
+    else document.removeEventListener(type, limitCss);
+  }
+  if (!fps) {
+    for (const a of limitedAnimations.keys()) if (a.playState === 'paused') a.play();
+    limitedAnimations.clear();
+  }
+  scheduleFrame();
+}
+function requestMotion(callback) {
+  if (!motionPeriod) return requestAnimationFrame(callback);
+  motions.add(callback);
+  scheduleFrame();
+  return callback;
+}
+function cancelMotion(id) {
+  if (typeof id === 'function') motions.delete(id);
+  else cancelAnimationFrame(id);
 }
 let frameId = 0,
   marbleTime = 0,
   wakeTimer = 0,
+  scheduled = 0,
+  earlyFrame = 0,
+  wakeLead = 9,
   due = 0,
   interactiveUntil = 0,
   minimized = false;
 function wakeFrame() {
-  if (!frameId && !wakeTimer && !minimized && !document.hidden) frameId = requestAnimationFrame(frame);
+  if (due === Infinity) due = 0;
+  scheduleFrame();
+}
+function nextFrame() {
+  return Math.max(motionDue, motions.size || limitedAnimations.size ? 0 : due);
+}
+function scheduleFrame() {
+  if (frameId || minimized || document.hidden) return;
+  const next = nextFrame();
+  if (next === Infinity || (wakeTimer && scheduled <= next)) return;
+  clearTimeout(wakeTimer);
+  scheduled = next;
+  const wait = next - performance.now() - wakeLead;
+  if (wait > 0) {
+    wakeTimer = setTimeout(() => {
+      wakeTimer = 0;
+      frameId = requestAnimationFrame(frame);
+    }, wait);
+  } else {
+    wakeTimer = 0;
+    frameId = requestAnimationFrame(frame);
+  }
 }
 function interactiveFrames(ms) {
   const now = performance.now();
@@ -956,55 +1046,76 @@ function interactiveFrames(ms) {
   wakeFrame();
 }
 function visibilityChanged() {
-  cancelAnimationFrame(speedFrame);
-  speedFrame = 0;
-  if (speedSlider.moving) wakeSpeed();
+  cancelMotion(railFrame);
+  railFrame = 0;
+  if (fastSliders.some(slider => slider.moving)) wakeRails();
   cancelAnimationFrame(frameId);
   clearTimeout(wakeTimer);
-  frameId = wakeTimer = due = lastFrame = 0;
-  if (minimized || document.hidden) advanceTransitions(Infinity);
+  frameId = wakeTimer = due = motionDue = lastFrame = earlyFrame = 0;
+  wakeLead = 9;
+  if (minimized || document.hidden) {
+    advanceTransitions(Infinity);
+    advanceTransitions(Infinity, limitedAnimations);
+  }
   document.documentElement.toggleAttribute('data-sleeping', minimized || document.hidden);
   wakeFrame();
 }
 document.addEventListener('visibilitychange', visibilityChanged);
 reduceMotion.addEventListener('change', visibilityChanged);
 function frame(time) {
-  frameId = 0;
-  if (minimized || document.hidden) return;
-  if (time < due - 1) {
-    wakeFrame();
+  if (minimized || document.hidden) {
+    frameId = 0;
     return;
   }
+  // Two consecutive callbacks give the display interval. On fast displays
+  // a fixed 9 ms lead wakes the renderer several times per idle frame.
+  if (earlyFrame) {
+    wakeLead = Math.max(1, Math.min(9, time - earlyFrame - 2));
+    earlyFrame = 0;
+  }
+  const next = nextFrame();
+  if (time < next - 1) {
+    frameId = 0;
+    if (next === Infinity) return;
+    earlyFrame = time;
+    frameId = requestAnimationFrame(frame);
+    return;
+  }
+  // Carry fractional deadlines across refreshes (e.g. 60 FPS on 144 Hz).
+  if (motionPeriod) motionDue = (time - motionDue < motionPeriod ? motionDue : time) + motionPeriod;
+  try {
+    if (motions.size) {
+      for (const task of [...motions]) if (motions.delete(task)) task(time);
+    }
+    if (limitedAnimations.size) advanceTransitions(time, limitedAnimations);
+    if (time >= due - 1) paintUI(time);
+  } finally {
+    frameId = 0;
+    scheduleFrame();
+  }
+}
+function paintUI(time) {
   const delta = lastFrame ? time - lastFrame : framePeriod;
   const onPlayer = player.classList.contains('active');
   const scrolling = onPlayer && titleScroll;
   const step = reduceMotion.matches ? 0 : Math.min(100, delta);
   marbleTime += step;
   // Measure visible panels before updating animated styles and slider geometry.
-  if (marbles.length) paintMarbles(time, marbleTime);
+  if (marbleVisible && marbles.length) paintMarbles(time, marbleTime);
   const rippling = reflections?.paint(delta) || bassWave?.paint(delta);
-  if (step) {
-    backgroundFrame?.(marbleTime);
-    paintAtmospheres?.(marbleTime);
-    if (scrolling) titleScroll.currentTime += step * scrollRate;
-  }
+  const drifting = step && backgroundFrame?.(marbleTime);
+  const scenes = step && paintAtmospheres?.(marbleTime);
+  if (step && scrolling) titleScroll.currentTime += step * scrollRate;
   const advancing = onPlayer ? desktopFrame?.(time) : musicFrame?.(time, delta);
   sliders.forEach((slider) => slider.animate(delta, time));
   paintEqualizer?.();
   advanceTransitions(time);
   lastFrame = time;
   const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
-  const animating = !reduceMotion.matches && (backgroundFrame || scrolling || marbles.some((s) => s.ready));
+  const animating = !reduceMotion.matches && (drifting || scenes || scrolling || (marbleVisible && marbles.some((s) => s.ready)));
   if (interacting || advancing || rippling || animating || sliders.some((s) => s.moving)) {
-    const period = interacting ? interactivePeriod : framePeriod;
+    const period = Math.max(motionPeriod, interacting ? interactivePeriod : framePeriod);
     due = (due && time - due < period ? due : time) + period;
-    wakeTimer = setTimeout(
-      () => {
-        wakeTimer = 0;
-        wakeFrame();
-      },
-      Math.max(0, due - performance.now() - 9),
-    );
-  } else due = 0;
+  } else due = Infinity;
 }
 wakeFrame();

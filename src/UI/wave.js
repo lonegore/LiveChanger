@@ -57,11 +57,11 @@ function connectWave(send, choose) {
     if (reduceMotion.matches || minimized || document.hidden || !signal.closest('.view.active') ||
         signal.closest('[inert], [hidden], [data-detail]')) return;
     draw(time);
-    if (time < activeUntil || ripple > .002 || tails.length) motion = requestAnimationFrame(interact);
+    if (time < activeUntil || ripple > .002 || tails.length) motion = requestMotion(interact);
   }
   function wakeSignal() {
     activeUntil = performance.now() + 850;
-    motion ??= requestAnimationFrame(interact);
+    motion ??= requestMotion(interact);
   }
   signal.onpointerenter = signal.onpointermove = event => {
     const rect = signal.getBoundingClientRect();
@@ -128,18 +128,18 @@ function connectWave(send, choose) {
     position += (goal - position) * (reduceMotion.matches ? 1 : 1 - Math.exp(-dt / 90));
     if (Math.abs(goal - position) < .001) position = goal;
     paint();
-    if (goal !== position) frame = requestAnimationFrame(animate);
+    if (goal !== position) frame = requestMotion(animate);
   }
   function move(value) {
     goal = value;
     if (!frame) {
       previous = performance.now();
-      frame = requestAnimationFrame(animate);
+      frame = requestMotion(animate);
     }
   }
   function close() {
     if (!loading && wheel.hidden) return;
-    cancelAnimationFrame(frame);
+    cancelMotion(frame);
     frame = drag = null;
     // Cancel a pending lookup, but let cached cards finish loading their artwork.
     if (loading || performance.now() >= reuseUntil) send('musicWheel', null);

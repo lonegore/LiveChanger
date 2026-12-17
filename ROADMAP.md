@@ -45,6 +45,13 @@ LiveChanger processes audio from other apps and plays Yandex Music, SoundCloud a
 - [x] Resume a restored track from the Player tab.
 - [x] Customize global hotkeys for playback, speed and processing.
 
+### 1.5.x · Liquid Glass
+
+- [x] Switch between Marble and Liquid Glass independently of the color theme.
+- [x] Drag a lens to switch tabs and effect modes.
+- [x] Preview four materials and adjust how glass refracts the background.
+- [x] Set an animation frame limit for both styles.
+
 ## Planned
 
 ### Next up · Music services

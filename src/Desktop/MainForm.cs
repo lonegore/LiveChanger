@@ -888,6 +888,7 @@ internal sealed partial class MainForm : Form
                 starting,
                 firstStart = !settings.HasStarted,
                 resuming = pendingStart != null,
+                waitingForPlayback = pendingStart?.Kind == MusicKey && MusicSelected && !musicDetected && display != null,
                 canStart = CanStart,
                 canReset = current != null && !directMusic && CanAcceptMediaCommand,
                 delay,

@@ -1,0 +1,159 @@
+#glass-settings > label:has(.painted-slider) {
+  grid-template-columns: calc(171px + var(--room, 0px) * .1) minmax(0, 1fr) 4em;
+}
+#glass-settings :is(output, button) {
+  justify-self: end;
+}
+#glass-settings output {
+  color: var(--bright);
+  font-variant-numeric: tabular-nums;
+}
+#glass-settings .painted-slider {
+  height: 28px;
+}
+#glass-material {
+  --count: 4;
+  justify-self: end;
+  width: min(100% - 6px, 34em);
+  min-width: 0;
+  margin: 3px;
+  overflow: clip;
+  overflow-clip-margin: 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px #fff2;
+}
+#glass-material > .glass-layer {
+  z-index: -3;
+  inset: -3px;
+}
+#glass-material > .liquid-pane {
+  z-index: -2;
+  inset: -3px;
+}
+#glass-material label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 2.3em;
+  border-radius: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color .2s;
+}
+#glass-material input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+#glass-material label:has(:checked), #glass-material label:hover {
+  color: var(--bright);
+}
+#glass-material label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.app[data-liquid], [data-liquid] :is(nav.tab-strip, #glass-material) {
+  --glint: rgb(255 255 255 / var(--gleam));
+  --edge: inset 0 1px 1px var(--glint), inset 0 -1px 1px #fff3, inset 0 0 0 1px #fff2;
+  --sheen: linear-gradient(145deg, rgb(255 255 255 / calc(.38 * var(--gleam))), transparent 37%, transparent 76%, #ffffff0d);
+}
+[data-clear] :is(.glass-layer, .music-site > canvas) {
+  display: none;
+}
+[data-liquid] :is(nav.tab-strip, .effect-island, .audio, .effect-window, .config) {
+  background: color-mix(in srgb, var(--surface) calc(100% - var(--clarity) * 55%), transparent);
+  box-shadow: var(--edge), 0 8px 22px -6px #0007;
+}
+[data-liquid] :is(.effect-window, .config) {
+  background-image: linear-gradient(140deg, #ffffff08, transparent 65%);
+}
+[data-liquid] .effect-banner {
+  background: var(--sheen), var(--subtle);
+}
+[data-liquid] .cover::after {
+  box-shadow: var(--edge), inset 0 -8px 16px -12px #0009;
+  background: linear-gradient(152deg, rgb(255 255 255 / calc(.33 * var(--gleam))), transparent 28%);
+}
+[data-liquid] .music-site::before {
+  background: var(--sheen);
+  box-shadow: var(--edge), inset 0 0 7px color-mix(in srgb, var(--tone) 65%, white);
+}
+/* The two wings share one glass surface below the split breakpoint. */
+.music-tools .liquid-pane {
+  opacity: 0;
+}
+.services[data-split] .music-tools .liquid-pane {
+  opacity: 1;
+}
+/* Optical layers are siblings of the controls so only the backdrop is filtered. */
+.liquid-pane, .liquid-drop {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+}
+.liquid-pane::after, .liquid-drop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sheen), color-mix(in srgb, var(--surface) calc(100% - var(--clarity) * 100%), transparent);
+}
+.nav-track:has(> .liquid-drop)::before, .nav-track.lg-tabs::before, #effects .tab-strip.lg-tabs::before {
+  content: none;
+}
+[data-liquid] #effects .tab-strip {
+  overflow: clip;
+}
+[data-liquid] :is(nav, #effects) .nav-window:not([data-overflow]),
+[data-liquid] :is(nav.tab-strip, #effects .tab-strip) {
+  overflow-clip-margin: 24px;
+}
+[data-liquid] :is(nav, #effects) .nav-window[data-overflow] {
+  overflow-clip-margin: 12px;
+  mask-size: calc(100% + var(--left) + var(--right)) calc(100% + 24px);
+  mask-position: calc(0px - var(--left)) center;
+  mask-clip: no-clip;
+}
+.lg-tabs {
+  --glass-accent: #fff;
+  --lens-tint: color-mix(in srgb, var(--accent) 38%, var(--surface));
+  --glass-pill: var(--sheen), color-mix(in srgb, var(--lens-tint) calc(100% - var(--clarity) * 100%), transparent);
+}
+.lg-tabs .lg-pill {
+  box-shadow: var(--edge), 0 2px 6px #0004;
+}
+.lg-tabs .lg-drop::after {
+  box-shadow: var(--edge), inset 0 0 6px #fff2, 0 2px 8px #0005;
+  background: var(--glass-pill);
+}
+.liquid-drop {
+  right: auto;
+  width: calc(100% / var(--count));
+  translate: calc(var(--selected, 0) * 100%) 0;
+  box-shadow: var(--edge), 0 2px 6px #0004;
+  transition: translate .38s var(--ease);
+}
+.liquid-drop::after {
+  background: var(--sheen), color-mix(in srgb, var(--accent) calc(39% - var(--clarity) * 31%), transparent);
+}
+[data-liquid] .meters .action {
+  background-image: var(--sheen);
+  box-shadow: var(--edge), 0 2px 5px #0003;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .music-tools .liquid-pane {
+    transition: opacity .16s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .liquid-drop { transition: none; }
+}
+.app[data-liquid] :is(#tooltip, #lyrics-options, #up-next-panel, .picker-list, .volume-popup,
+  #preset-editor, #app-error, #dock-note, #dock-actions, .wheel-status),
+.app[data-liquid] select::picker(select) {
+  background: var(--sheen), color-mix(in srgb, var(--surface) calc(100% - var(--clarity) * 23%), transparent);
+  backdrop-filter: blur(calc(3 * var(--frost))) saturate(1.35);
+  box-shadow: var(--edge), 0 9px 24px #0008;
+}

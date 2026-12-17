@@ -177,14 +177,14 @@ function connectServices(send, timecode) {
   });
   musicFrame = time => {
     if (!site.hidden || !view.classList.contains('active')) return false;
-    if (!yandex.inert && !catalog.hidden && !catalog.hasAttribute('data-detail'))
-      visual.frame(time, playback.playing ?? song.playing);
-    if (!clock || positionSlider.dragging) return false;
+    const waveVisible = !reduceMotion.matches && !yandex.inert && !catalog.hidden && !catalog.hasAttribute('data-detail');
+    if (waveVisible) visual.frame(time, playback.playing ?? song.playing);
+    if (!clock || positionSlider.dragging) return waveVisible;
     const delta = Math.min(1400, Math.max(0, time - clock.at));
     const position = Math.min(clock.duration, clock.position + delta * clock.rate / 1000);
     positionSlider.follow(position / clock.duration * 10000);
     stamps(position);
-    return clock.rate > 0 && position < clock.duration && delta < 1400;
+    return waveVisible || (clock.rate > 0 && position < clock.duration && delta < 1400);
   };
   function syncSliders() {
     gain.disabled = song.volume == null;
@@ -928,7 +928,7 @@ function connectServices(send, timecode) {
     light.className = 'row-glint';
     light.style.left = `${event.clientX - rect.left}px`;
     row.append(light);
-    light.animate([{opacity:0, scale:'.3'}, {opacity:1, offset:.22}, {opacity:0, scale:'1.4'}],
+    uiAnimate(light, [{opacity:0, scale:'.3'}, {opacity:1, offset:.22}, {opacity:0, scale:'1.4'}],
       {duration:560, easing:'ease-out'}).onfinish = () => light.remove();
   }
   language.addEventListener('change', labels);

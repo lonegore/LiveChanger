@@ -4,6 +4,7 @@ NAudio.Core and NAudio.Wasapi: NAudio.txt
 Interop.UIAutomationClient: Interop.UIAutomationClient.txt
 WebView2 SDK: WebView2.txt and WebView2-Notices.txt
 ByeDPI (SoundCloud only): ByeDPI.txt
+Liquid Glass 1.3.1 (https://github.com/millkivey/liquid-glass, tab input adapted for WebView2): LiquidGlass.txt
 Windows SDK .NET projections: https://aka.ms/WinSDKLicenseURL (Microsoft)
 Onest (Latin and Cyrillic): Onest-OFL.txt
 .NET, Windows Desktop Runtime and System.Numerics.Tensors: DotNet.txt

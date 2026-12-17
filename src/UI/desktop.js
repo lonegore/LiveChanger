@@ -137,7 +137,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         if (old) old.item.replaceWith(row.item);
         else {
           queueList.append(row.item);
-          if (animate) row.item.animate([{ height: '0px', opacity: 0 }, { height, opacity: 1 }], timing);
+          if (animate) uiAnimate(row.item, [{ height: '0px', opacity: 0 }, { height, opacity: 1 }], timing);
         }
       }
       queueLike(row);
@@ -150,17 +150,17 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (!queueRows.length && station.hidden) {
       text(queueMessage, rows ? bilingual('Очередь пуста', 'The queue is empty')
         : bilingual('Сервис не показывает следующие треки.', 'The service isn’t showing upcoming tracks.'));
-      if (animate) queueMessage.animate([{ height: '0px', paddingBlock: 0, opacity: 0 },
+      if (animate) uiAnimate(queueMessage, [{ height: '0px', paddingBlock: 0, opacity: 0 },
         { height: `${queueMessage.offsetHeight}px`, paddingBlock: '8px', opacity: 1 }], timing);
     }
     if (!edit) queueScroll.scrollTop = 0;
     if (from && from !== queuePanel.offsetHeight) {
-      queueResize = queuePanel.animate([{ height: `${from}px` }, { height: `${queuePanel.offsetHeight}px` }],
+      queueResize = uiAnimate(queuePanel, [{ height: `${from}px` }, { height: `${queuePanel.offsetHeight}px` }],
         { duration: 300, easing: 'cubic-bezier(.22,.74,.24,1)' });
     }
     if (animate) {
       removed.inert = true;
-      removed.animate([{ height, opacity: 1 }, { height: '0px', opacity: 0 }], timing).onfinish = () => {
+      uiAnimate(removed, [{ height, opacity: 1 }, { height: '0px', opacity: 0 }], timing).onfinish = () => {
         if (!removed.isConnected) return;
         removed.remove();
         queueScroll.hidden = !queueRows.length;
@@ -468,6 +468,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   }
 
   function startHint(audio, devices) {
+    if (audio.waitingForPlayback) return bilingual('Обработка включится при воспроизведении. Нажмите «Стоп», чтобы отменить.',
+      'Processing will start with playback. Press Stop to cancel.');
     if (audio.resuming) return bilingual('Ожидание источника. Нажмите «Стоп», чтобы отменить автозапуск обработки.',
       'Waiting for the audio source. Press Stop to cancel automatic processing.');
     if (audio.directMusic) return bilingual('Вернуть скорость 1× и отключить обработку.', 'Return to 1× and stop processing.');
@@ -619,6 +621,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         : bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct'))
       : audio.capturing
       ? audio.paused ? bilingual('Пауза', 'Paused') : bilingual('Захват включён', 'Capture active')
+      : audio.waitingForPlayback ? bilingual('Обработка включится при воспроизведении.', 'Processing will start with playback.')
       : audio.starting || audio.resuming ? help
       : audio.canStart ? bilingual('Нажмите «Старт» внизу, чтобы включить обработку звука.', 'Press Start below to turn on audio processing.')
       : help.split('\n')[0]);
@@ -631,6 +634,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const engineText = audio.starting ? bilingual('Запускается…', 'Starting…')
       : audio.directMusic ? bilingual('Напрямую', 'Direct')
       : audio.bassPreview ? bilingual('Прослушивание баса', 'Bass preview')
+      : audio.waitingForPlayback ? bilingual('Готова к воспроизведению', 'Ready for playback')
       : audio.resuming ? bilingual('Ожидание источника', 'Waiting for source')
       : audio.idle ? bilingual('Не запущена', 'Not running')
       : audio.paused ? bilingual('На паузе', 'Paused')
@@ -822,6 +826,19 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const playerTints = [glow, $('header'), $('.stage'), $('.audio')];
   const siteTints = [$('.site-light'), $('header'), $('.music-tools'), $('#service-picker'), $('.music-site'), $('.audio')];
   const motion = $('#background-motion');
+  const rate = $('#animation-rate'), customFps = $('#custom-fps');
+  rate.value = appearance.animationRate ?? 'display';
+  if (!rate.value) rate.value = 'display';
+  if (Number.isInteger(appearance.customFps)) customFps.value = appearance.customFps;
+  if (!customFps.validity.valid) customFps.value = customFps.defaultValue;
+  let fps = customFps.valueAsNumber;
+  function applyRate() {
+    const custom = rate.value === 'custom';
+    $('#custom-rate').hidden = !custom;
+    setAnimationLimit(custom ? fps : Number(rate.value) || 0);
+  }
+  applyRate();
+  const glass = connectGlass(app);
   const theme = $('#theme'),
     accent = $('#accent-color');
   const neutral = [146, 146, 152];
@@ -852,6 +869,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       theme: theme.value,
       accent: accent.value,
       motion: motion.value === 'on',
+      animationRate: rate.value,
+      customFps: fps,
+      glass,
       expanded: !player.classList.contains('compact'),
       lyricsEnabled: lyrics.preferred,
       soundCloudLyrics: lyrics.soundCloud,
@@ -867,6 +887,21 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   language.addEventListener('change', saveAppearance);
   startupTab.onchange = saveAppearance;
   startupService.onchange = saveAppearance;
+  rate.onchange = () => {
+    applyRate();
+    saveAppearance();
+  };
+  customFps.onchange = () => {
+    const value = Math.round(customFps.valueAsNumber);
+    if (Number.isFinite(value)) fps = Math.max(+customFps.min, Math.min(+customFps.max, value));
+    customFps.value = fps;
+    applyRate();
+    saveAppearance();
+  };
+  customFps.onkeydown = event => {
+    if (event.key === 'Escape') customFps.value = fps;
+    if (event.key === 'Enter' || event.key === 'Escape') customFps.blur();
+  };
   const scMode = $('#sc-mode'), scProxy = $('#sc-proxy'), scApply = $('#sc-apply');
   let scSaved = window.savedSoundCloud || { mode: 'auto', proxy: '' };
   let scStatus = 'closed', scInvalid = false;
@@ -927,6 +962,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       send('musicRim', (r << 16) | (g << 8) | b);
     }
     const color = `rgb(${tint.join(' ')})`;
+    // A theme or cover can reveal the animated background without changing its tint.
+    if (!wave && backgroundFrame) wakeFrame();
     if (appliedTint === color && waveActive === !!wave) return;
     appliedTint = color;
     // Keep recurring Vibe changes out of the player, lyrics and catalog.
@@ -962,8 +999,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const layers = glow.getAnimations({ subtree: true })
       .filter((a) => a.animationName === 'drift' || a.animationName === 'light-pool');
     backgroundFrame = layers.length ? (tick) => {
-      if (app.hasAttribute('data-site-glow') || (app.dataset.theme === 'cover' && !app.hasAttribute('data-art'))) return;
+      if (app.hasAttribute('data-site-glow') || (app.dataset.theme === 'cover' && !app.hasAttribute('data-art'))) return false;
       for (const layer of layers) layer.currentTime = tick;
+      return true;
     } : null;
     wakeFrame();
   }
@@ -1283,7 +1321,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   // gaps here, including the floating service strips during a layout change.
   const header = $('header');
   app.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !event.isPrimary || event.target.closest('button, input, select, a, .sizing-edge')) return;
+    // The lens clips the tabs while travelling, exposing the track underneath.
+    if (event.button !== 0 || !event.isPrimary || event.target.closest('button, input, select, a, .sizing-edge, .nav-window')) return;
     if (!header.contains(event.target) &&
         !(event.target.closest('.music-tools') && event.clientY < header.getBoundingClientRect().bottom)) return;
     event.preventDefault();
