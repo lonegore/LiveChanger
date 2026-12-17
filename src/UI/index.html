@@ -74,6 +74,16 @@
       <symbol id="layers" viewBox="0 0 24 24">
         <path d="m2 8 10-5 10 5-10 5Zm0 4.5 10 5 10-5M2 17l10 5 10-5" />
       </symbol>
+      <symbol id="glass-drop" viewBox="0 0 24 24">
+        <path d="M12 2C10 5 5 10 5 14a7 7 0 0 0 14 0c0-4-5-9-7-12ZM9 14a3 3 0 0 0 3 3"/>
+      </symbol>
+      <symbol id="keyboard" viewBox="0 0 24 24">
+        <rect x="2" y="5" width="20" height="14" rx="3"/>
+        <path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6"/>
+      </symbol>
+      <symbol id="download" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+      </symbol>
       <symbol id="undo" viewBox="0 0 24 24">
         <path d="M3 4v6h6M3.3 10a9 9 0 1 1 1 7" />
       </symbol>
@@ -270,10 +280,38 @@
             </div>
           </div>
           <div id="lyrics-options" popover>
+            <div class="lyric-pair"><strong data-en="Lyrics">Текст песни</strong><small id="lyric-origin"></small></div>
+            <div id="lyric-adjust" class="lyric-pair">
+              <span data-en="Delay">Задержка</span>
+              <button data-step="-1" aria-label="Раньше на 0,1 с" data-en-label="0.1 s earlier">−</button>
+              <button id="lyric-delay" data-step="0" aria-label="Сбросить задержку" data-en-label="Reset delay"></button>
+              <button data-step="1" aria-label="Позже на 0,1 с" data-en-label="0.1 s later">+</button>
+            </div>
             <button id="lyrics-auto-layout" role="switch" aria-checked="true" aria-describedby="lyrics-layout-help">
               <span data-en="Auto layout">Автосмещение</span>
             </button>
             <small id="lyrics-layout-help" data-en="Hide the panel when lyrics are unavailable.">Скрывать панель, если у песни нет текста.</small>
+            <button id="lyric-priority" name="preferWords" role="switch" aria-checked="false" hidden>
+              <span data-en="Prefer lyrics with word timing">Предпочитать текст с разметкой слов</span>
+            </button>
+            <div id="lyric-tools">
+              <button id="lyric-find" class="action" data-en="Find other lyrics">Найти другой текст</button>
+              <button id="lyric-open" class="action" data-en="Open .lrc">Открыть .lrc</button>
+              <input id="lyric-file" type="file" accept=".lrc" hidden />
+              <button id="lyric-forget" class="action" data-en="Reset selection for this track" hidden>Сбросить выбор для трека</button>
+            </div>
+            <div id="lyric-lookup" hidden>
+              <form class="lyric-pair" id="lyric-form">
+                <input id="lyric-query" aria-label="Исполнитель и название" data-en-label="Artist and title" maxlength="240" autocomplete="off" />
+                <button class="action" data-en="Search">Искать</button>
+              </form>
+              <div id="lyric-hits"></div>
+            </div>
+            <small id="lyric-feedback" role="status"></small>
+            <div id="lyric-consent" hidden>
+              <small data-en="Allow LRCLIB for this source? Searches send title, artist, duration and album when known, or your search query.">Разрешить LRCLIB для этого источника? Для поиска отправляются название, исполнитель, длительность и альбом, если он известен, или ваш запрос.</small>
+              <button class="action" id="lyric-allow" data-en="Allow LRCLIB">Разрешить LRCLIB</button>
+            </div>
           </div>
           <aside id="lyrics" inert>
             <p role="status"></p>
@@ -970,11 +1008,13 @@
           <div class="config-heading">
             <h1 data-en="Settings">Настройки</h1>
             <button type="button" class="action" id="update-link" hidden></button>
+            <select id="config-jump" aria-label="Раздел настроек" data-en-label="Settings section"></select>
           </div>
+          <div class="config-nav" role="navigation" aria-label="Разделы настроек" data-en-label="Settings sections"></div>
           <div class="config-scroll" tabindex="0">
             <div class="scrollbar" aria-hidden="true" hidden><div class="scroll-thumb"></div></div>
-            <section class="group">
-              <h2 data-en="Appearance">Интерфейс</h2>
+            <section class="group" id="general-settings" data-icon="settings">
+              <h2 data-en="General">Основные</h2>
               <div class="fields">
                 <label class="field">
                   <span data-en="Language">Язык</span>
@@ -1001,6 +1041,11 @@
                   </select>
                 </label>
                 <p id="startup-service-note" hidden data-en="Selected at startup. The site loads when you press Play or open Services.">Выбирается при запуске. Сайт загрузится при нажатии ▶ или переходе в «Сервисы».</p>
+              </div>
+            </section>
+            <section class="group" id="appearance-settings" data-icon="layers">
+              <h2 data-en="Appearance">Интерфейс</h2>
+              <div class="fields">
                 <label class="field">
                   <span data-en="Theme">Тема приложения</span>
                   <select id="theme">
@@ -1053,7 +1098,11 @@
                     <option value="liquid">Liquid Glass</option>
                   </select>
                 </label>
-                <div id="glass-settings" class="fields" role="group" aria-label="Liquid Glass" hidden>
+              </div>
+            </section>
+            <section class="group" id="glass-settings" data-icon="glass-drop" hidden>
+              <h2>Liquid Glass</h2>
+              <div class="fields">
                   <label class="field">
                     <span data-en="Refraction area">Область преломления</span>
                     <select id="glass-scope">
@@ -1100,25 +1149,40 @@
                     <span id="marble-label" data-en="Marble under glass">Мрамор под стеклом</span>
                     <button role="switch" name="marble" aria-checked="true" aria-labelledby="marble-label"></button>
                   </div>
+                  <h3 data-en="Lyric effects">Эффекты текста</h3>
                   <div class="field">
                     <span id="liquid-lyrics-label" data-en="Liquid lyrics">Жидкий текст песен</span>
                     <button role="switch" name="liquidLyrics" aria-checked="false" aria-labelledby="liquid-lyrics-label" aria-controls="lyric-glass-settings"></button>
                   </div>
                   <div class="fields" id="lyric-glass-settings" hidden>
+                    <label class="field">
+                      <span data-en="Lyric highlights">Блики на буквах</span>
+                      <span class="painted-slider"><input type="range" name="lyricHighlights" max="100" value="25" /></span>
+                      <output></output>
+                    </label>
                     <div class="field">
                       <span id="lyric-drops-label" data-en="Break letters into droplets">Распад букв на капли</span>
                       <button role="switch" name="lyricDrops" aria-checked="false" aria-labelledby="lyric-drops-label"></button>
                     </div>
+                    <label class="field">
+                      <span data-en="Delay before letters reform">Задержка до сборки букв</span>
+                      <span class="painted-slider"><input type="range" name="lyricReturnDelay" min="0" max="5" step="0.1" value="1" /></span>
+                      <output></output>
+                    </label>
+                    <label class="field">
+                      <span data-en="Letter reassembly speed">Скорость сборки букв</span>
+                      <span class="painted-slider"><input type="range" name="lyricReturnSpeed" min="40" max="160" step="5" value="80" /></span>
+                      <output></output>
+                    </label>
                     <div class="field">
                       <span id="lyric-shine-label" data-en="Highlights on hover">Блики при наведении</span>
                       <button role="switch" name="lyricShine" aria-checked="true" aria-labelledby="lyric-shine-label"></button>
                     </div>
                   </div>
                   <button class="action" id="glass-reset" data-en="Restore defaults">Восстановить по умолчанию</button>
-                </div>
               </div>
             </section>
-            <section class="group" id="hotkeys">
+            <section class="group" id="hotkeys" data-icon="keyboard">
               <h2 data-en="Hotkeys">Горячие клавиши</h2>
               <div class="field">
                 <span id="hotkey-label" data-en="Global hotkeys">Глобальные сочетания</span>
@@ -1137,7 +1201,7 @@
                 </div>
               </div>
             </section>
-            <section class="group" id="capture-settings">
+            <section class="group" id="capture-settings" data-icon="speaker">
               <h2 data-en="Audio">Звук</h2>
               <div id="capture-lock">
                 <svg class="icon" aria-hidden="true"><use href="#lock" /></svg>
@@ -1184,7 +1248,7 @@
                 </div>
               </div>
             </section>
-            <section class="group">
+            <section class="group" id="queue-settings" data-icon="queue">
               <h2 data-en="Player and queue">Плеер и очередь</h2>
               <div class="fields">
                 <label class="field">
@@ -1214,7 +1278,44 @@
                 </label>
               </div>
             </section>
-            <section class="group" id="soundcloud-settings">
+            <section class="group" id="lyrics-settings" data-icon="lyric-lines">
+              <h2 data-en="Lyrics">Тексты песен</h2>
+              <div class="fields">
+                <label class="field"><span data-en="Player">Плеер</span>
+                  <select id="lyric-player">
+                    <option value="auto" data-en="Auto-select">Автовыбор</option>
+                    <option value="yandex" data-en="Yandex Music">Яндекс Музыка</option>
+                    <option value="soundcloud">SoundCloud</option>
+                    <option value="vk" data-en="VK Music">VK Музыка</option>
+                    <option value="windows" data-en="Windows players">Внешние плееры Windows</option>
+                  </select>
+                </label>
+                <label class="field"><span data-en="Lyrics source">Источник текста</span>
+                  <select id="lyric-source">
+                    <option value="auto" data-en="Automatic">Автоматически</option>
+                    <option value="original" data-en="Original only">Только оригинал</option>
+                    <option value="lrclib" data-en="LRCLIB only">Только LRCLIB</option>
+                  </select>
+                </label>
+                <div class="field" data-hint aria-describedby="lyric-privacy">
+                  <span id="lyric-permission" data-en="Allow LRCLIB searches">Разрешить поиск в LRCLIB</span>
+                  <button name="online" role="switch" aria-checked="false" aria-labelledby="lyric-permission" aria-describedby="lyric-privacy"></button>
+                </div>
+                <p id="lyric-privacy" hidden data-en="LRCLIB receives the artist, title, duration and album when known. A custom search sends your query. Local .lrc files stay on this computer and take priority.">В LRCLIB передаются исполнитель, название, длительность и альбом, если он известен. При ручном поиске отправляется ваш запрос. Свой .lrc остаётся на компьютере и имеет приоритет.</p>
+                <div class="field">
+                  <span id="lyric-more" data-en="Enhanced search">Расширенный поиск</span>
+                  <button name="enhanced" role="switch" aria-checked="true" aria-labelledby="lyric-more"></button>
+                </div>
+                <div class="field">
+                  <span id="lyric-untimed" data-en="Allow unsynced lyrics">Показывать текст без синхронизации</span>
+                  <button name="plain" role="switch" aria-checked="false" aria-labelledby="lyric-untimed"></button>
+                </div>
+                <div class="field"><span id="lyric-bytes"></span>
+                  <button class="action" id="lyric-clear" data-en="Clear lyrics cache">Очистить кэш текстов</button>
+                </div>
+              </div>
+            </section>
+            <section class="group" id="soundcloud-settings" data-icon="soundcloud">
               <h2>SoundCloud</h2>
               <div class="fields">
                 <label class="field">
@@ -1238,7 +1339,7 @@
                 </div>
               </div>
             </section>
-            <section class="group">
+            <section class="group" id="diagnostics-settings" data-icon="wave">
               <h2 data-en="Diagnostics">Диагностика</h2>
               <div class="fields">
                 <div class="field">
@@ -1255,7 +1356,7 @@
                 </div>
               </div>
             </section>
-            <section class="group" id="updates">
+            <section class="group" id="updates" data-icon="download">
               <h2 data-en="Updates">Обновления</h2>
               <div class="field">
                 <div class="update-info">

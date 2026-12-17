@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace LiveChanger;
 
-internal readonly record struct CoverQuery(string Artist, string Title, string Album, int Seconds);
+internal readonly record struct CoverQuery(string Artist, string Title, string Album, int Seconds, long YandexId = 0);
 internal readonly record struct CatalogCover(string Source, string Image, int Edge);
 
 internal static class CoverCatalog
@@ -63,18 +63,23 @@ internal static class CoverCatalog
             if (image != null) return image;
         }
         string text = Uri.EscapeDataString($"{query.Artist} {query.Title}");
-        foreach (bool yandex in new[] { true, false })
+        (string? Url, bool Yandex, bool ById)[] sources =
+        [
+            (query.YandexId > 0 ? $"https://api.music.yandex.net/tracks/{query.YandexId}" : null, true, true),
+            ($"https://api.music.yandex.net/search?type=track&page=0&text={text}", true, false),
+            ($"https://api.deezer.com/search?limit=15&q={text}", false, false)
+        ];
+        foreach (var (url, yandex, byId) in sources)
         {
+            if (url == null) continue;
             token.ThrowIfCancellationRequested();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(6));
             try
             {
-                string url = yandex ? $"https://api.music.yandex.net/search?type=track&page=0&text={text}"
-                    : $"https://api.deezer.com/search?limit=15&q={text}";
                 byte[] json = await Client.GetByteArrayAsync(new Uri(url), timeout.Token);
                 using var results = JsonDocument.Parse(json);
-                var match = Match(results.RootElement, query, yandex);
+                var match = Match(results.RootElement, query, yandex, byId);
                 if (match == null || match == exact) continue;
                 var image = await DownloadAsync(match, yandex ? "Yandex" : "Deezer", timeout.Token);
                 if (image != null) return image;
@@ -138,9 +143,10 @@ internal static class CoverCatalog
             uri.AbsolutePath.StartsWith("/images/cover/", StringComparison.Ordinal) ? uri : null;
     }
 
-    internal static Uri? Match(JsonElement root, CoverQuery query, bool yandex)
+    internal static Uri? Match(JsonElement root, CoverQuery query, bool yandex, bool byId = false)
     {
-        var rows = yandex ? Field(Field(Field(root, "result"), "tracks"), "results") : Field(root, "data");
+        var rows = byId ? Field(root, "result") :
+            yandex ? Field(Field(Field(root, "result"), "tracks"), "results") : Field(root, "data");
         if (rows.ValueKind != JsonValueKind.Array) return null;
         string artist = Key(query.Artist), title = Key(query.Title), album = Key(query.Album);
         if (artist.Length == 0 || title.Length == 0) return null;
@@ -148,23 +154,30 @@ internal static class CoverCatalog
         int bestScore = -1;
         foreach (var row in rows.EnumerateArray())
         {
+            if (byId && (query.YandexId <= 0 || !long.TryParse(Field(row, "id").ToString(), out long id) ||
+                id != query.YandexId)) continue;
             string name = Key(Text(row, "title"));
             string version = Key(Text(row, yandex ? "version" : "title_version"));
             bool featured = version.StartsWith("feat", StringComparison.Ordinal);
             if (name != title && name + version != title &&
                 (yandex || !featured || Key(Text(row, "title_short")) != title)) continue;
-            if (version is not ("" or "explicit" or "original") && !featured
-                && !title.Contains(version, StringComparison.Ordinal)) continue;
 
             var artists = Field(row, "artists");
             string[] names = yandex && artists.ValueKind == JsonValueKind.Array
                 ? artists.EnumerateArray().Select(a => Key(Text(a, "name"))).ToArray()
                 : [Key(Text(Field(row, "artist"), "name"))];
-            if (names.Length == 0 || (artist != names[0] && artist != string.Concat(names))) continue;
+            bool allArtists = artist == string.Concat(names);
+            if (names.Length == 0 || (artist != names[0] && !allArtists)) continue;
 
             var duration = Field(row, yandex ? "durationMs" : "duration");
             double seconds = duration.ValueKind == JsonValueKind.Number ? duration.GetDouble() / (yandex ? 1000 : 1) : 0;
             if (query.Seconds > 0 && seconds > 0 && Math.Abs(seconds - query.Seconds) > 4) continue;
+            // Music can omit production credits from Windows and the compact player.
+            bool producerCredit = yandex && allArtists && version.StartsWith("prodby", StringComparison.Ordinal) &&
+                !version.Contains("remix", StringComparison.Ordinal) && !version.Contains("live", StringComparison.Ordinal) &&
+                query.Seconds > 0 && seconds > 0 && Math.Abs(seconds - query.Seconds) <= 2;
+            if (!byId && !producerCredit && version is not ("" or "explicit" or "original") && !featured &&
+                !title.Contains(version, StringComparison.Ordinal)) continue;
 
             var albums = Field(row, "albums");
             var release = yandex && albums.ValueKind == JsonValueKind.Array
@@ -172,7 +185,7 @@ internal static class CoverCatalog
             string releaseTitle = Key(Text(release, "title"));
             int score = album.Length > 0 && (album == releaseTitle || album == releaseTitle + "single") ? 4 : 0;
             if (seconds > 0 && Math.Abs(seconds - query.Seconds) < 2) score += 2;
-            if (artist == string.Concat(names)) score++;
+            if (allArtists) score++;
             if (score <= bestScore) continue;
             string address = yandex ? Text(row, "coverUri") : Text(release, "cover_xl");
             if (yandex && address.Length == 0) address = Text(release, "coverUri");

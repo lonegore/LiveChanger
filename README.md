@@ -36,13 +36,13 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 
 In **Services**, click the current service name to choose **Yandex Music**, **SoundCloud** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
 
-Choose a **Startup service** in **Settings → Appearance**. Set **Startup tab** to **Services** to load the site immediately. Otherwise, press ▶ in **Player** to resume a track the site has restored. If there’s no track yet, choose one in **Services**.
+Choose a **Startup service** in **Settings → General**. Set **Startup tab** to **Services** to load the site immediately. Otherwise, press ▶ in **Player** to resume a track the site has restored. If there’s no track yet, choose one in **Services**.
 
 **SoundCloud** lets you like tracks and start a station from the current track. The site profile lives in `Data/SoundCloud`. In **Settings → SoundCloud**, automatic mode tries a direct connection first, then [ByeDPI](https://github.com/hufrea/byedpi) if the initial connection fails. You can also choose a mode manually or specify an HTTP or SOCKS5 proxy. This setting applies only to SoundCloud.
 
 For **VK Music**, sign in with VK ID to add tracks to your music and start a mix from a track. Your VK profile is stored separately in `Data/VKMusic`.
 
-Both services support queue controls and optional synced lyrics. Lyrics are off by default. Enabling them for a service sends the artist, track title and duration to [LRCLIB](https://lrclib.net/) to find a match.
+Both services support queue controls and optional lyrics. You can allow [LRCLIB](https://lrclib.net/) searches separately for each service or open your own `.lrc` file.
 
 Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 
@@ -63,7 +63,15 @@ The integration depends on the Yandex web player. Full playback and personal rec
 
 ## Synced lyrics
 
-In **Player**, click **Lyrics** to the right of the heart. When synced lyrics are available, they appear beside the artwork and stay open in **Services**.
+In **Player**, click **Lyrics**. When word timings are available, Marble and Liquid Glass automatically highlight words as you hear them. With ordinary timestamps, the whole line lights up instead. Click a line to jump to it when seeking is available.
+
+In **Settings → Lyrics**, **Auto-select** shows settings for the current player. Choose another player in the list to configure it separately. External players need a linked Windows media session that reports track details and duration. When capturing the entire computer, select the player that supplies this information.
+
+- **Automatic** uses the original Yandex Music lyrics first. If unavailable, it can search LRCLIB with your permission. You can also choose **Original only** or **LRCLIB only**. Previously enabled VK Music and SoundCloud searches stay enabled.
+- In automatic mode for Yandex Music, right-click the lyrics button in the player and enable **Prefer lyrics with word timing** to check LRCLIB while reading the original. LiveChanger keeps the original if it already has word timings or no matching version is found. Your manual selection takes priority.
+- With permission, LiveChanger sends LRCLIB the title, artist, original duration and album when known. A custom search sends your query. **Enhanced search** checks additional versions. You can also allow unsynced text and scroll it manually.
+- Right-click **Lyrics** to see the source, find another version, open a UTF-8 `.lrc` file or adjust timing in 0.1-second steps. Click the delay value to reset it. Delay adjustment is unavailable when Yandex Music supplies only the active line number.
+- Drop an `.lrc` file onto the lyrics or the button. Your file takes priority and stays in `Data/Lyrics` alongside track choices and delays. Clearing the cache in Settings only removes LRCLIB downloads in `Data/LyricsCache` (up to 150 entries and 12 MiB). Cached lyrics can be used offline.
 
 Lyrics follow the playhead as you drag it. If Yandex Music provides only the current line number, the preview is approximate. When you release the playhead, the highlight follows the service again.
 
@@ -106,7 +114,7 @@ Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger
 | **Portable** | Includes .NET. Choose this if you're unsure. |
 | **Lite** | Requires the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). |
 
-Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Интерфейс → Язык → English** to switch languages.
+Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Основные → Язык → English** to switch languages.
 
 ## Quick start
 
@@ -184,7 +192,11 @@ Choose **Settings → Appearance → Interface style** to switch from **Marble**
 
 Try **Air**, **Water**, **Glass** or **Diamond** and adjust transparency, refraction, blur, highlights and chromatic aberration. **Lenses only** keeps the marble pattern undistorted outside the moving lens. **All surfaces** also refracts the background through the glass panels. Changes take effect immediately.
 
-Enable **Liquid lyrics** to turn the current line and nearby lines into glass. With **Break letters into droplets** enabled, droplets drift around the line just above the current one. As it moves higher, the letters break apart completely and the droplets fade away. Scroll to read the lines again, or move the pointer across letters to scatter droplets yourself. You can turn off **Highlights on hover** separately.
+In **Settings → Liquid Glass**, enable **Liquid lyrics** to turn the current line and nearby lines into glass. **Lyric highlights** adjusts the highlights independently of panels and lenses. At 0%, edge highlights disappear and refraction stays visible. You can turn off **Highlights on hover** separately.
+
+With **Break letters into droplets** enabled, droplets drift around the line just above the current one. As it moves higher, the letters break apart completely and the droplets fade away. Scroll to read the lines again.
+
+Move the pointer across letters to scatter droplets. **Delay before letters reform** sets how long they wait before returning (0–5 seconds, default 1 second). **Letter reassembly speed** controls how quickly they return and merge into letters (40–160%, default 80%).
 
 For either style, **Settings → Appearance → Animation frame limit** lets you use the display refresh rate (default), 30 FPS, 60 FPS or a custom limit of 15–1000 FPS. On a high-refresh display, try 60 FPS to reduce load. The limit applies to LiveChanger animations, not audio or embedded websites.
 

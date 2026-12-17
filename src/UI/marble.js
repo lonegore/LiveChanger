@@ -153,7 +153,7 @@ function startMarble(panel, wing) {
     canvas.height = Math.ceil(55 * devicePixelRatio / 16) * 16;
   }
   function visibleLayer() {
-    if (inView && config.classList.contains('active')) {
+    if (inView && config.classList.contains('active') && material.closest('[data-liquid]')) {
       if (canvas.parentElement !== materialLayer) materialLayer.append(canvas);
       return materialLayer;
     }

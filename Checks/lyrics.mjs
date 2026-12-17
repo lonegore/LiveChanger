@@ -16,6 +16,60 @@ assert.deepEqual(Array.from(lines, line => [Math.round(line.time * 1000), line.t
 ]);
 assert.equal(parse('[offset:-500]\n[00:00.00]Start')[0].time, .5);
 assert.equal(parse('Plain lyrics\n[00:60]Invalid time\n[00:12.45]').length, 0);
+const enhanced = parse('[offset:100]\n[00:01.00]<00:01.20>До <00:02.30>встречи\n[00:03.10]Пока');
+assert.equal(enhanced[0].text, 'До встречи');
+assert.deepEqual(Array.from(enhanced[0].words, w => [w.to, w.start, w.end]), [[2,1100,2200],[10,2200,3000]]);
+assert.equal(parse('[00:10]<00:10>Последнее <00:11>слово', 12)[0].words.at(-1).end, 12000);
+assert.equal(parse('[00:01]A\n'.repeat(2001)).length, 0);
+const light = {};
+const sweep = runInNewContext(`${script}\nlyricSweep`, {
+  reduceMotion: {matches:false}, getComputedStyle: () => ({fontSize:'20px', getPropertyValue: () => '.8'}),
+  document: {createRange: () => ({
+    setStart(node, i) { this.i = i; }, setEnd() {},
+    getClientRects() {
+      const top = this.i < 4 ? 0 : 24;
+      return [{left:this.i === 2 ? 40 : 10, width:20, top, bottom:top + 20}];
+    },
+  })},
+})({
+  dataset:{}, querySelector:() => null, getBoundingClientRect:() => ({left:0,top:0,height:48}),
+  style:{setProperty:(name, value) => { light[name] = parseFloat(value); }},
+}, parse('[00:00]<00:00>A <00:01>B <00:02>C<00:03>')[0]);
+sweep(500);
+assert.equal(light['--sung-height'], 22);
+sweep(999);
+const before = light['--sung'];
+sweep(1000);
+assert.ok(Math.abs(light['--sung'] - before) < .1, 'No jump across a space');
+sweep(2100);
+assert.equal(light['--sung-top'], 22);
+sweep(0);
+assert.equal(light['--sung-top'], 0);
+assert.ok(light['--sung'] < 10, 'The fade starts before the first letter');
+
+const glass = readFileSync(new URL('../src/UI/liquid-glass.js', import.meta.url), 'utf8');
+const Beads = runInNewContext(glass.slice(glass.indexOf('// src/beads.js'), glass.indexOf('// src/voice.js')) + '\nBeads');
+function reform(speed, fps) {
+  const beads = new Beads([{ x: 100, y: 100, r: 5, next: [] }], 45,
+    { x: 0, y: 0, w: 200, h: 200 }, { lyricReturnDelay: 2, lyricReturnSpeed: speed });
+  beads.burst(90, 100, 30, 95);
+  const [b] = beads.list;
+  for (let frame = 0; frame < 2 * fps; frame++) beads.step(1 / fps);
+  assert.ok(b.call < 1e-8 && b.out, 'Speed does not shorten the wait');
+  const scatter = b.x;
+  let frames = 0;
+  while (beads.step(1 / fps)) {
+    assert.ok(++frames < fps * 5, 'The animation should stop once the letter reforms');
+    if (!b.out) assert.ok(b.m > -.01, 'The glyph should settle without bouncing');
+  }
+  assert.ok(b.still && b.x === b.hx && b.y === b.hy && !b.m);
+  return { scatter, frames };
+}
+for (const fps of [15, 60, 144]) {
+  const [slow, normal, fast] = [40, 80, 160].map(speed => reform(speed, fps));
+  assert.ok(slow.scatter === normal.scatter && normal.scatter === fast.scatter);
+  assert.ok(slow.frames > normal.frames && normal.frames > fast.frames);
+}
 console.log('Lyrics: offsets, repeated timestamps, instrumental gaps and untimed text passed.');
 
 const preview = runInNewContext(`${script}\npreviewLyricRow`);

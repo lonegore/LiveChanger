@@ -505,6 +505,79 @@ document.addEventListener('keydown', (event) => {
   setVolumePopup(false);
 });
 
+const settingsList = $('.config-scroll');
+function connectSettingsNav() {
+  const nav = $('.config-nav'), picker = $('#config-jump');
+  const groups = $$('.config-scroll > .group');
+  let current, highlight, jumping = false;
+
+  function choose(group) {
+    if (current === group) return;
+    nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    current = group;
+    picker.value = group.id;
+    const button = nav.children[picker.selectedIndex];
+    button.setAttribute('aria-current', 'location');
+    if (button.offsetTop < nav.scrollTop) nav.scrollTop = button.offsetTop;
+    else if (button.offsetTop + button.offsetHeight > nav.scrollTop + nav.clientHeight)
+      nav.scrollTop = button.offsetTop + button.offsetHeight - nav.clientHeight;
+  }
+  function follow() {
+    if (jumping) return;
+    const top = settingsList.scrollTop;
+    if (current && !current.hidden && Math.abs(top - target(current)) < 2) return;
+    const bottom = top > 0 && top + settingsList.clientHeight >= settingsList.scrollHeight - 1;
+    choose(groups.findLast(group => !group.hidden && (bottom || group.offsetTop <= top + 16)) ?? groups[0]);
+  }
+  function target(group) {
+    // The final sections share a scroll position when they fit on screen together.
+    return Math.min(group.offsetTop - 4, settingsList.scrollHeight - settingsList.clientHeight);
+  }
+  function showDestination() {
+    const still = reduceMotion.matches;
+    highlight = uiAnimate(current, still ? { opacity: [1, 1] } : [
+      { opacity: 0 }, { opacity: 1, offset: .18 }, { opacity: 1, offset: .38 }, { opacity: 0 }
+    ], { pseudoElement: '::before', duration: still ? 900 : 1350, easing: 'ease-in-out' });
+  }
+  function jump(group) {
+    highlight?.cancel();
+    const top = target(group);
+    jumping = !reduceMotion.matches && Math.abs(settingsList.scrollTop - top) > 1;
+    choose(group);
+    settingsList.scrollTo({ top, behavior: jumping ? 'smooth' : 'instant' });
+    if (!jumping) showDestination();
+  }
+  const observer = new ResizeObserver(follow);
+  for (const group of groups) {
+    const heading = group.querySelector('h2');
+    const button = document.createElement('button');
+    button.setAttribute('aria-controls', group.id);
+    button.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#${group.dataset.icon}"/></svg><span></span>`;
+    const label = button.lastElementChild;
+    label.textContent = heading.textContent;
+    const option = new Option(heading.textContent, group.id);
+    if (heading.dataset.en) option.dataset.en = label.dataset.en = heading.dataset.en;
+    button.onclick = () => jump(group);
+    nav.append(button);
+    picker.add(option);
+    const visibility = () => { button.hidden = option.hidden = group.hidden; };
+    visibility();
+    new MutationObserver(visibility).observe(group, { attributeFilter: ['hidden'] });
+    observer.observe(group);
+  }
+  picker.onchange = () => jump(groups[picker.selectedIndex]);
+  observer.observe(settingsList);
+  settingsList.addEventListener('scroll', follow);
+  settingsList.addEventListener('scrollend', () => {
+    if (jumping && !current.hidden && Math.abs(settingsList.scrollTop - target(current)) < 2)
+      showDestination();
+    jumping = false;
+    follow();
+  });
+  return jump;
+}
+const jumpToSettings = connectSettingsNav();
+
 const translatedText = $$('[data-en]').map((node) => [node, node.textContent]);
 const translatedLabels = $$('[data-en-label]').map((node) => [node, node.getAttribute('aria-label')]);
 const bilingual = (ru, en) => (language.value === 'en' ? en : ru);
@@ -544,7 +617,7 @@ function hintText(node) {
       : bilingual('Показать текст песни', 'Show lyrics');
     return [node.dataset.lyricStatus, action, node.hasAttribute('data-lrclib') &&
       bilingual('Поиск в LRCLIB по названию, исполнителю и длительности', 'Search LRCLIB by title, artist and duration'),
-      bilingual('ПКМ — автосмещение', 'Right-click for auto layout')]
+      bilingual('ПКМ — поиск, задержка и автосмещение', 'Right-click for search, delay and auto layout')]
       .filter(Boolean).join('\n');
   }
   if (node.id === 'music-return') return bilingual('Сменить сервис', 'Switch service');
@@ -628,7 +701,6 @@ const bufferMeter = $('.queue-meters');
 const bufferDelays = $$('.queue-meters .delay'), bufferFills = $$('.queue-meters .queue');
 
 // Keep native keyboard, wheel and touch scrolling; only draw and drag the thumb.
-const settingsList = $('.config-scroll');
 function connectScrollbar(list, fade = false) {
   const bar = list.querySelector(':scope > .scrollbar') ?? list.nextElementSibling;
   const thumb = bar.querySelector('.scroll-thumb');

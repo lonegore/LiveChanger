@@ -500,6 +500,8 @@ internal sealed partial class MainForm
             if (MusicSelected)
             {
                 if (mediaSession == null) ReadWebTrack(snapshot);
+                if (settings.OnlineArtwork && IsYandex)
+                    track?.RememberYandexTrack(snapshot.Title, snapshot.Artist, snapshot.TrackId);
                 if (settings.OnlineArtwork && snapshot.Cover is { } key &&
                     snapshot.ArtworkTitle is { } title && snapshot.ArtworkArtist is { } artist)
                     track?.RememberPlayerCover(title, artist, key);

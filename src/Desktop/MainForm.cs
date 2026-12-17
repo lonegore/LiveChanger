@@ -4,7 +4,7 @@ using Windows.Media.Control;
 
 namespace LiveChanger;
 
-internal sealed partial class MainForm : Form
+internal sealed partial class MainForm : Form, IMessageFilter
 {
     internal const string AppName = "LiveChanger";
     private static readonly string AppVersion = typeof(MainForm).Assembly
@@ -112,6 +112,8 @@ internal sealed partial class MainForm : Form
         FormClosed += (_, _) =>
         {
             updateRequest?.Cancel();
+            lyricRead?.Cancel();
+            lyricSearch?.Cancel();
             searchRequest?.Cancel();
             queueCovers?.Cancel();
             ClearFavorites();
@@ -589,6 +591,9 @@ internal sealed partial class MainForm : Form
             case "syncLyrics" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long song):
                 await ReadSyncLyricsAsync(song);
                 break;
+            case "lyricCommand" when value.ValueKind == JsonValueKind.Object:
+                await LyricCommandAsync(value);
+                break;
             case "seekLyric" when value.ValueKind == JsonValueKind.Object:
                 await SeekLyricAsync(value);
                 break;
@@ -642,7 +647,13 @@ internal sealed partial class MainForm : Form
                 break;
             case "appearance" when value.ValueKind == JsonValueKind.Object:
                 var language = settings.Appearance?.Language;
+                var previousLyrics = CurrentLyrics;
                 SaveSettings(settings with { Appearance = value.Deserialize<Appearance>(WebJson) });
+                if (previousLyrics != CurrentLyrics)
+                {
+                    lyricRead?.Cancel();
+                    lyricSearch?.Cancel();
+                }
                 if (language != settings.Appearance?.Language && musicSite?.CoreWebView2 is { } site)
                 {
                     if (IsYandex) SetMusicLanguage(site);
@@ -944,8 +955,7 @@ internal sealed partial class MainForm : Form
                 loadingPlayer = FirstSitePlay && dockPlayRequested,
                 needsTrack = FirstSitePlay && WebPlayer?.NeedsTrack == true,
                 service = MusicSelected ? provider.Service : null,
-                lyricsKey = MusicSelected && (IsYandex || display?.Duration > 0)
-                    ? display?.Track.Key : null,
+                lyricsKey = LyricKey,
                 canClickLyrics = CanClickLyrics,
                 musicKey = music?.Key,
                 loginRequired = music?.LoginRequired == true,

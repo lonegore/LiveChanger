@@ -98,6 +98,7 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public bool NeedsCoverUpgrade => !playerMissingArtwork && artworkEdge < 1000;
     public bool CanUpgradeTo(int edge) => edge > artworkEdge;
     public string? PlayerCover { get; private set; }
+    public long YandexTrackId { get; private set; }
     private bool recovering;
 
     public void SetPlayerArtworkAvailable(string name, string performer, bool available, string? address = null)
@@ -110,8 +111,16 @@ internal sealed class TrackInfo(string title, string artist, string album)
             PlayerCover = cover.AbsoluteUri;
     }
 
-    // Store just the image key with this observation. By the time the FIFO
+    // Store the website identifiers with this observation. By the time the FIFO
     // reaches it the web player may already be showing another album.
+    public void RememberYandexTrack(string name, string performer, long id)
+    {
+        if (id > 0 && id != YandexTrackId && NeedsCoverUpgrade &&
+            Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase))
+            YandexTrackId = id;
+    }
+
     public void RememberPlayerCover(string name, string performer, string key)
     {
         if (key == PlayerCover || !NeedsCoverUpgrade ||

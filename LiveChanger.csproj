@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LiveChanger</AssemblyName>
     <RootNamespace>LiveChanger</RootNamespace>
-    <Version>1.5.1</Version>
+    <Version>1.6.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>LiveChanger</Product>
@@ -22,6 +22,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3967.48" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
@@ -30,6 +31,7 @@
     <!-- In-place updates replace only the executable. -->
     <EmbeddedResource Include="licenses/ByeDPI.txt" LogicalName="ByeDPI.txt" />
     <EmbeddedResource Include="licenses/LiquidGlass.txt" LogicalName="LiquidGlass.txt" />
+    <EmbeddedResource Include="licenses/YamlDotNet.txt" LogicalName="YamlDotNet.txt" />
     <EmbeddedResource Include="src/Services/music-rate.js" LogicalName="music-rate.js" />
     <EmbeddedResource Include="src/Services/vk-site.js" LogicalName="vk-site.js" />
     <EmbeddedResource Include="src/Services/soundcloud-site.js" LogicalName="soundcloud-site.js" />

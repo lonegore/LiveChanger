@@ -13,7 +13,7 @@ internal sealed partial class MainForm
     private const int TopGrip = 3;
     private const int ThickFrame = 0x00040000;
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
-    private readonly WebView2 web = new() { DefaultBackgroundColor = Color.FromArgb(16, 16, 17), AllowExternalDrop = false };
+    private readonly WebView2 web = new() { DefaultBackgroundColor = Color.FromArgb(16, 16, 17), AllowExternalDrop = true };
     private bool pageReady, nativeDrag, maximized, minimized, restorePending, sizing;
     private int dragEdge, dragFrame;
     private Point dragOrigin;
@@ -92,6 +92,7 @@ internal sealed partial class MainForm
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        Application.AddMessageFilter(this);
         if (pageReady) RegisterHotkeys();
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
@@ -102,6 +103,7 @@ internal sealed partial class MainForm
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
+        Application.RemoveMessageFilter(this);
         UnregisterHotkeys();
         base.OnHandleDestroyed(e);
     }
@@ -155,6 +157,12 @@ internal sealed partial class MainForm
         }
     }
 
+    // WebView2 captures the mouse on caption right-down and opens its own
+    // system menu on client right-up, bypassing the form's WM_NCRBUTTONUP.
+    bool IMessageFilter.PreFilterMessage(ref Message m) =>
+        m.Msg is 0xA4 or 0xA5 or 0xA6 && m.WParam == 2 && // WM_NCRBUTTON*, HTCAPTION
+        web.IsHandleCreated && IsChild(web.Handle, m.HWnd);
+
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0312) // WM_HOTKEY
@@ -165,7 +173,7 @@ internal sealed partial class MainForm
         const int calculateFrame = 0x83;
         const int hitTest = 0x84;
         const int left = 10, right = 11, top = 12, bottom = 15;
-        // WebView2 forwards WM_NCRBUTTONUP for its caption regions to the host.
+        // Some runtimes forward the message directly to the host.
         if (m.Msg == 0xA5 && m.WParam == 2) // HTCAPTION
         {
             m.Result = 0;
@@ -549,6 +557,7 @@ internal sealed partial class MainForm
     }
 
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool RedrawWindow(nint hwnd, nint rect, nint region, uint flags);
     [DllImport("user32.dll")] private static extern nint SendMessage(nint hwnd, int message, nint wParam, nint lParam);

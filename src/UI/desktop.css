@@ -669,7 +669,7 @@ html.desktop,
   font-size: calc(12px + var(--room) * 0.006);
 }
 .desktop .config .group h2 {
-  font-size: calc(10px + var(--room) * 0.005);
+  font-size: calc(15px + var(--room) * 0.006);
 }
 .desktop .config .field {
   min-height: calc(46px + var(--room) * 0.02);
@@ -687,7 +687,7 @@ html.desktop,
   font-weight: 500;
   line-height: 1.5;
 }
-#hotkey-list h3 {
+#hotkey-list h3, #glass-settings h3 {
   margin: 14px 0 8px 1px;
   font-size: calc(12px + var(--room) * 0.006);
   color: var(--muted);

@@ -18,7 +18,7 @@ internal sealed partial class MainForm
 
     private async Task SeekLyricAsync(JsonElement value)
     {
-        if (!MusicSelected || heardDisplay is not { } heard || liveDisplay?.Track != heard.Track ||
+        if (heardDisplay is not { } heard || liveDisplay?.Track != heard.Track ||
             !value.TryGetProperty("id", out var id) || !id.TryGetInt64(out long key) || key != heard.Track.Key) return;
         if (value.TryGetProperty("time", out var time))
         {
@@ -28,7 +28,7 @@ internal sealed partial class MainForm
         }
         // Cached lyrics have no timestamps outside Music. Let the site's own
         // line control seek, with the same FIFO policy as its progress bar.
-        if (!value.TryGetProperty("row", out var row) || !row.TryGetInt32(out int index) || index is < 0 or >= 2000 ||
+        if (!MusicSelected || !value.TryGetProperty("row", out var row) || !row.TryGetInt32(out int index) || index is < 0 or >= 2000 ||
             musicSite?.CoreWebView2 is not { } core || !CanClickLyrics) return;
         int click = ++lyricClick;
         long serial = lyricsSerial;
@@ -76,48 +76,205 @@ internal sealed partial class MainForm
             long.TryParse(song, out long number) && number > 0 && (trackId == 0 || trackId == number);
     }
 
-    // Music loads the timed text itself. Read only the current song's lyrics
-    // response and its matching text file while the player asks for them.
+    private readonly LyricsStore lyricsStore = new(AppSettings.DataDirectory);
+    private CancellationTokenSource? lyricRead, lyricSearch;
+    private string LyricService => MusicSelected ? provider.Service : "windows";
+    private LyricOptions CurrentLyrics => settings.Appearance?.LyricsFor(LyricService) ?? new();
+    private long? LyricKey => heardDisplay is { } heard &&
+        (MusicSelected ? IsYandex || heard.Duration > 0 : selectedSession != null && mediaSession != null && heard.Duration > 0)
+        ? heard.Track.Key : null;
+
+    private static LyricSong Song(MediaDisplay display) =>
+        new(display.Track.Title, display.Track.Artist, display.Track.Album, display.Duration);
+
     private async Task ReadSyncLyricsAsync(long id)
     {
-        lyricsRequest?.Cancel();
+        lyricRead?.Cancel();
+        lyricSearch?.Cancel();
         if (id <= 0)
         {
             // Only the explicit off switch closes a panel we opened. A gap
             // between two Windows metadata events merely stops the reader.
-            if (id == 0 && IsYandex && musicSite?.CoreWebView2 is { } site)
+            if (id == 0 && MusicSelected && IsYandex && musicSite?.CoreWebView2 is { } site)
             {
                 try { await site.ExecuteScriptAsync("window.liveChangerLyrics?.(0)"); }
                 catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
             }
             return;
         }
-        if (!musicReady || musicSite?.CoreWebView2 is not { } core ||
-            heardDisplay is not { } heard || heard.Track.Key != id || !MusicSelected || MusicTrack.IsStandalone(currentTrack))
+        if (heardDisplay is not { } heard || LyricKey != id) return;
+        using var request = new CancellationTokenSource();
+        lyricRead = request;
+        lyricsVisible = true;
+        var token = request.Token;
+        var service = LyricService;
+        var options = CurrentLyrics;
+        var song = Song(heard);
+        bool Current() => !IsDisposed && !token.IsCancellationRequested && LyricKey == id && LyricService == service;
+        try
         {
-            Send(new { type = "syncLyrics", id, status = "missing" });
+            string key = LyricsStore.Key(service, song);
+            var choice = await Task.Run(() => lyricsStore.Choice(key), token);
+            if (!Current()) return;
+            Send(new { type = "lyricChoice", id, choice.Offset, chosen = choice.Id != 0 || choice.Local != null });
+            if (choice.Local != null)
+            {
+                Send(new { type = "syncLyrics", id, text = choice.Local, source = "local" });
+                return;
+            }
+            string status = "unavailable";
+            bool selected = choice.Id > 0 && options.AllowLookup;
+            bool cached = false;
+            string cacheKey = selected ? LyricsStore.Key(service, song, choice.Id) : key;
+            async Task<LyricText?> LookupAsync(bool wordsOnly)
+            {
+                var saved = await Task.Run(() => lyricsStore.Cached(cacheKey, choice.Id, options.Plain), token);
+                if (saved != null && (!wordsOnly || saved.HasWords))
+                {
+                    cached = true;
+                    return saved;
+                }
+                await Task.Delay(350, token);
+                if (!Current()) return null;
+                try
+                {
+                    return selected ? await LrcLib.ReadByIdAsync(choice.Id, options.Plain, token)
+                        : await LrcLib.FindAsync(song, options, token, wordsOnly);
+                }
+                catch (Exception ex) when (wordsOnly && ex is HttpRequestException or JsonException or OperationCanceledException)
+                {
+                    // A failed optional lookup must never displace the original.
+                    return null;
+                }
+            }
+            Task<LyricText?>? words = null;
+            Task<LyricText?> FindWords() => words ??= LookupAsync(true);
+            if (!selected && service == "yandex" && options.Source != "lrclib" &&
+                !MusicTrack.IsStandalone(currentTrack))
+            {
+                status = musicReady && musicSite?.CoreWebView2 is { } site
+                    ? await ReadYandexLyricsAsync(heard, site, request, options.UpgradeOriginal ? FindWords : null) : "missing";
+                if (!Current() || status == "ready" && (!options.UpgradeOriginal || LrcLib.HasWordTags(lastLyrics.Text))) return;
+            }
+            if (options.AllowLookup)
+            {
+                bool upgrade = status == "ready" || words != null;
+                var found = await (upgrade ? FindWords() : LookupAsync(false));
+                if (!Current() || upgrade && found == null) return;
+                if (found != null)
+                {
+                    Send(new { type = "syncLyrics", id, found.Text, found.Plain, found.Lines, source = "lrclib", cached, upgrade });
+                    if (!cached) await Task.Run(() => lyricsStore.Cache(cacheKey, found), token);
+                    return;
+                }
+                status = "unavailable";
+            }
+            Send(new { type = "syncLyrics", id, status });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            if (Current()) Send(new { type = "syncLyrics", id, status = "offline" });
+        }
+        finally { if (lyricRead == request) lyricRead = null; }
+    }
+
+    private long resultTrack;
+    private LyricCandidate[] lyricResults = [];
+
+    private async Task LyricCommandAsync(JsonElement value)
+    {
+        string? op = value.GetProperty("op").GetString();
+        if (op is "cache" or "clear")
+        {
+            long bytes;
+            try { bytes = await Task.Run(() => lyricsStore.Trim(op == "clear")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { bytes = -1; }
+            Send(new { type = "lyricCache", bytes });
             return;
         }
-
+        if (heardDisplay is not { } heard || !value.GetProperty("id").TryGetInt64(out long id) || LyricKey != id) return;
+        var song = Song(heard);
+        string service = LyricService, key = LyricsStore.Key(service, song);
+        if (op == "offset")
+        {
+            if (!value.GetProperty("offset").TryGetInt32(out int offset) || offset is < -300 or > 300) return;
+            try { lyricsStore.Save(key, lyricsStore.Choice(key) with { Offset = offset }); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Send(new { type = "lyricResults", id, error = "save" });
+            }
+            return;
+        }
+        lyricSearch?.Cancel();
         using var request = new CancellationTokenSource();
+        lyricSearch = request;
+        var token = request.Token;
+        bool Current() => !IsDisposed && !token.IsCancellationRequested && LyricKey == id && service == LyricService;
+        try
+        {
+            var options = CurrentLyrics;
+            LyricChoice choice;
+            switch (op)
+            {
+                case "search" when options.AllowLookup:
+                    string? query = value.GetProperty("query").GetString()?.Trim();
+                    if (query?.Length > 240) return;
+                    var entries = await LrcLib.SearchAsync(song, query, token);
+                    if (!Current()) return;
+                    resultTrack = id;
+                    lyricResults = entries.Where(e => e.Synced || options.Plain && e.HasPlain)
+                        .OrderByDescending(e => LrcLib.Matches(song, e)).ThenBy(e => Math.Abs(e.Duration - song.Duration))
+                        .Select(e => e.Summary).ToArray();
+                    Send(new { type = "lyricResults", id, results = lyricResults });
+                    return;
+                case "select" when options.AllowLookup && resultTrack == id:
+                    long selected = value.GetProperty("selected").GetInt64();
+                    var expected = lyricResults.FirstOrDefault(e => e.Id == selected);
+                    if (expected == null) return;
+                    var entry = await LrcLib.ByIdAsync(selected, token);
+                    if (!Current()) return;
+                    if (entry == null || entry.TrackName != expected.TrackName || entry.ArtistName != expected.ArtistName ||
+                        await Task.Run(() => entry.Read(options.Plain), token) is not { } text)
+                    {
+                        Send(new { type = "lyricResults", id, error = "missing" });
+                        return;
+                    }
+                    choice = new(selected);
+                    await Task.Run(() => lyricsStore.Cache(LyricsStore.Key(service, song, selected), text), token);
+                    break;
+                case "local":
+                    string? local = value.GetProperty("text").GetString();
+                    if (!LrcLib.IsLrc(local)) return;
+                    choice = new(Local: local);
+                    break;
+                case "reset":
+                    choice = new();
+                    break;
+                default: return;
+            }
+            if (!Current()) return;
+            lyricRead?.Cancel();
+            await Task.Run(() => lyricsStore.Save(key, choice), token);
+            if (Current()) Send(new { type = "lyricResults", id, reload = true });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException or
+            IOException or UnauthorizedAccessException)
+        {
+            if (Current()) Send(new { type = "lyricResults", id, error = ex is IOException or UnauthorizedAccessException
+                ? "save" : "offline" });
+        }
+        finally { if (lyricSearch == request) lyricSearch = null; }
+    }
+
+    // Music loads the timed text itself. Read only the current song's lyrics
+    // response and its matching text file while the player asks for them.
+    private async Task<string> ReadYandexLyricsAsync(MediaDisplay heard, CoreWebView2 core, CancellationTokenSource request,
+        Func<Task<LyricText?>>? findWords)
+    {
+        long id = heard.Track.Key;
         lyricsRequest = request;
-        lyricsVisible = true;
         long serial = ++lyricsSerial;
         string? cached = lastLyrics.Id == id ? lastLyrics.Text : null;
-        if (!IsYandex)
-        {
-            try
-            {
-                string? lyrics = cached ?? await LrcLib.ReadAsync(heard.Track.Title, heard.Track.Artist,
-                    heard.Duration, request.Token);
-                if (request.IsCancellationRequested || musicSite?.CoreWebView2 != core ||
-                    !MusicSelected || heardDisplay?.Track != heard.Track) return;
-                lastLyrics = (id, lyrics);
-                Send(new { type = "syncLyrics", id, text = lyrics, status = lyrics == null ? "unavailable" : "ready" });
-            }
-            finally { if (lyricsRequest == request) lyricsRequest = null; }
-            return;
-        }
         if (cached != null) Send(new { type = "syncLyrics", id, text = cached });
         string title = JsonSerializer.Serialize(heard.Track.Title);
         var token = request.Token;
@@ -161,7 +318,7 @@ internal sealed partial class MainForm
                         Uri.TryCreate(link.GetString(), UriKind.Absolute, out var target) && target.Scheme == "https")
                         descriptor.TrySetResult(target);
                 }
-                else if (body.StartsWith('[') && body.Contains(':', StringComparison.Ordinal)) ready.TrySetResult(body);
+                else if (body.StartsWith('[') && LrcLib.IsLrc(body)) ready.TrySetResult(body);
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or
                 IOException or OperationCanceledException or NotSupportedException or NotImplementedException) { }
@@ -182,6 +339,7 @@ internal sealed partial class MainForm
             }
             long deadline = Environment.TickCount64 + 7500;
             bool following = false;
+            Task<LyricText?>? wordLookup = null;
             long lostAt = 0;
             while (musicReady && musicSite?.CoreWebView2 == core &&
                    musicNavigation == navigation && !token.IsCancellationRequested &&
@@ -194,6 +352,8 @@ internal sealed partial class MainForm
                     break;
                 }
                 if (heardDisplay?.Track != heard.Track || !MusicSelected) break;
+                // Keep following the site's active row until a timed replacement is ready.
+                if (wordLookup is { IsCompletedSuccessfully: true, Result: not null }) break;
                 // Cached lyrics can be mirrored for a whole song. Only watch
                 // network responses during the initial loading window.
                 if (listening && Environment.TickCount64 >= deadline)
@@ -213,7 +373,7 @@ internal sealed partial class MainForm
                 double duration = heardDisplay.Value.Duration;
                 string song = FormattableString.Invariant($"{{title:{title},duration:{duration}}}");
                 string json = await core.ExecuteScriptAsync($"window.liveChangerLyrics?.({serial},{song})");
-                if (token.IsCancellationRequested || heardDisplay?.Track != heard.Track) return;
+                if (token.IsCancellationRequested || heardDisplay?.Track != heard.Track) break;
                 if (cached != null && json != "null") break;
                 bool present = false;
                 if (json.Length is > 4 and <= 400000 &&
@@ -229,6 +389,7 @@ internal sealed partial class MainForm
                     {
                         following = present = true;
                         Send(new { type = "syncLyrics", id, view.Rows, view.Active });
+                        wordLookup ??= findWords?.Invoke();
                     }
                 }
                 // A remount may briefly remove the scroller. A missing one
@@ -262,7 +423,10 @@ internal sealed partial class MainForm
                 if (!IsDisposed) LayoutMusicSite();
             }
         }
-        if (!IsDisposed && !token.IsCancellationRequested && cached == null)
-            Send(new { type = "syncLyrics", id, text, status });
+        if (cached != null) return "ready";
+        if (!LrcLib.IsLrc(text)) return status;
+        if (!IsDisposed && !token.IsCancellationRequested && heardDisplay?.Track == heard.Track)
+            Send(new { type = "syncLyrics", id, text });
+        return "ready";
     }
 }

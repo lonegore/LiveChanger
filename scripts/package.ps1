@@ -21,7 +21,7 @@ try {
             -p:DebugType=None | Out-Host
         if ($LASTEXITCODE) { throw "Publish failed: $edition" }
 
-        foreach ($file in 'LiveChanger.exe', 'LICENSE', 'licenses/README.txt', 'licenses/ByeDPI.txt', 'licenses/LiquidGlass.txt') {
+        foreach ($file in 'LiveChanger.exe', 'LICENSE', 'licenses/README.txt', 'licenses/ByeDPI.txt', 'licenses/LiquidGlass.txt', 'licenses/YamlDotNet.txt') {
             if (!(Test-Path (Join-Path $publish $file))) { throw "Missing $file" }
         }
         if (Get-ChildItem $publish -Recurse -File -Include '*.settings.json', '*.pdb') {

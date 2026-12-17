@@ -25,6 +25,8 @@ internal sealed partial class MainForm
     private SeekBurst? pendingSeek;
     private TrackInfo? lookupTrack;
     private string? lookupPlayerCover;
+    private long lookupYandexId;
+    private bool lookupMissingDuration;
     private CancellationTokenSource? coverRequest;
     private CatalogCover? catalogCover;
 
@@ -41,25 +43,29 @@ internal sealed partial class MainForm
             target = null;
         if (catalogCover is { } cover && target?.CanUpgradeTo(cover.Edge) != true) catalogCover = null;
         var playerCover = target?.PlayerCover;
-        if (lookupTrack == target && lookupPlayerCover == playerCover) return;
+        long yandexId = playerCover == null ? target?.YandexTrackId ?? 0 : 0;
+        bool sameSource = lookupTrack == target && lookupPlayerCover == playerCover && lookupYandexId == yandexId;
+        if (sameSource && (!lookupMissingDuration || display is not { Duration: > 0 })) return;
         coverRequest?.Cancel();
         coverRequest = null;
         if (lookupTrack != target) catalogCover = null;
         lookupTrack = target;
         lookupPlayerCover = playerCover;
+        lookupYandexId = yandexId;
+        lookupMissingDuration = false;
         if (target == null) return;
 
         coverRequest = new CancellationTokenSource();
-        _ = FindCoverAsync(target, playerCover, coverRequest);
+        _ = FindCoverAsync(target, playerCover, coverRequest, retry: sameSource);
     }
 
-    private async Task FindCoverAsync(TrackInfo target, string? playerCover, CancellationTokenSource request)
+    private async Task FindCoverAsync(TrackInfo target, string? playerCover, CancellationTokenSource request, bool retry)
     {
         try
         {
             // Debounce rapid skips and let Windows supply the duration and thumbnail first.
             await Task.Delay(150, request.Token);
-            if (playerCover == null)
+            if (!retry && playerCover == null && target.YandexTrackId == 0)
             {
                 if (target == track && target.PlayerCover == null && target.NeedsCoverUpgrade &&
                     MusicSelected && IsYandex && musicReady && !minimized && musicBounds.IsEmpty &&
@@ -74,7 +80,10 @@ internal sealed partial class MainForm
             }
             if (heardDisplay is not { } heard || heard.Track != target || !target.NeedsCoverUpgrade) return;
             var query = new CoverQuery(target.Artist.Trim(), target.Title.Trim(), target.Album,
-                (int)Math.Round(heard.Duration));
+                (int)Math.Round(heard.Duration), target.YandexTrackId);
+            // A late clock can resolve an otherwise ambiguous version without a site link.
+            lookupMissingDuration = heard.Duration == 0 && playerCover == null && query.YandexId == 0 &&
+                MusicSelected && IsYandex;
             string? proxy = soundCloudProxy;
             var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token, playerCover, proxy), request.Token);
             if (request == coverRequest && heardDisplay?.Track == target && !IsDisposed &&

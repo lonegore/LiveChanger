@@ -877,6 +877,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       lyricsEnabled: lyrics.preferred,
       soundCloudLyrics: lyrics.soundCloud,
       vkLyrics: lyrics.vk,
+      windowsLyrics: lyrics.windows,
+      lyricSources: lyrics.sources,
       lyricsAutoLayout: lyrics.autoLayout,
       speedPresets: presets.map((button) => Number(button.value)),
       detailedReverb: $('#reverb-detailed').getAttribute('aria-pressed') === 'true',
@@ -1183,6 +1185,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       showConnection();
     } else if (data.type === 'syncLyrics') {
       lyrics.receive(data);
+    } else if (['lyricCache', 'lyricChoice', 'lyricResults'].includes(data.type)) {
+      lyrics.handle(data);
     } else if (data.type === 'upNext') {
       showQueue(data);
     } else if (data.type === 'queuePlayed' && data.id === queueId) {
@@ -1286,7 +1290,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   }
   $('[data-view=config]').addEventListener('click', () => send('checkUpdate', 'auto'));
   $('#update-link').onclick = () => {
-    settingsList.scrollTo({ top: settingsList.scrollHeight, behavior: reduceMotion.matches ? 'instant' : 'smooth' });
+    jumpToSettings($('#updates'));
     $('#check-update').focus({ preventScroll: true });
   };
   const selectors = {

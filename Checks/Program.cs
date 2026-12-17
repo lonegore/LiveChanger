@@ -73,6 +73,7 @@ switch (args.FirstOrDefault())
         CheckServices();
         CheckHotkeys();
         CheckLiquidLyrics();
+        CheckLyricSources();
         CheckUpdates();
         break;
     default:
@@ -515,12 +516,84 @@ static void CheckEffectsQueue()
 static void CheckLiquidLyrics()
 {
     var old = JsonSerializer.Deserialize<GlassSettings>("""{"enabled":true,"marble":true}""", JsonSerializerOptions.Web);
-    Require(old is { Enabled: true, Marble: true, LiquidLyrics: false, LyricDrops: false, LyricShine: true },
+    Require(old is { Enabled: true, Marble: true, LiquidLyrics: false, LyricDrops: false, LyricShine: true,
+        LyricHighlights: 25, LyricReturnDelay: 1, LyricReturnSpeed: 80 },
         "Old glass settings should preserve plain lyrics.");
-    var enabled = old! with { LiquidLyrics = true, LyricDrops = true, LyricShine = false };
+    var enabled = old! with { LiquidLyrics = true, LyricDrops = true, LyricShine = false,
+        LyricHighlights = 0, Shine = 85, LyricReturnDelay = 2.3, LyricReturnSpeed = 55 };
     var json = JsonSerializer.Serialize(enabled, JsonSerializerOptions.Web);
     Require(JsonSerializer.Deserialize<GlassSettings>(json, JsonSerializerOptions.Web) == enabled, "Liquid lyric preferences");
     Console.WriteLine("Liquid lyrics: previous settings and saved switches checked.");
+}
+
+static void CheckLyricSources()
+{
+    var old = JsonSerializer.Deserialize<Appearance>("""{"vkLyrics":true}""", JsonSerializerOptions.Web)!;
+    Require(old.LyricsFor("vk").AllowLookup && !old.LyricsFor("windows").AllowLookup &&
+        !old.LyricsFor("yandex").AllowLookup && !old.LyricsFor("soundcloud").AllowLookup &&
+        !new LyricOptions("original", true).AllowLookup, "Permission must stay with its source");
+    var priority = new LyricOptions(Online: true, PreferWords: true);
+    Require(priority.UpgradeOriginal && !(priority with { Online = false }).UpgradeOriginal &&
+        !(priority with { Source = "original" }).UpgradeOriginal &&
+        !JsonSerializer.Deserialize<LyricOptions>("""{"online":true}""", JsonSerializerOptions.Web)!.UpgradeOriginal,
+        "Existing fallback permission does not allow searching when the original is available");
+    Require(LrcLib.HasWordTags("[00:01]<00:01.00>Word") && !LrcLib.HasWordTags("[00:01]Line"),
+        "Keep original lyrics that already include word times");
+    var song = new LyricSong("Ночь (Live)", "A feat. B", "Tour", 205);
+    var entry = new LrcLib.Entry(10, "НОЧЬ — Live", "A, B", "Tour", 203, HasSyncedLyrics: true);
+    Require(LrcLib.Matches(song, entry) && !LrcLib.Matches(song, entry with { TrackName = "Ночь" }) &&
+        !LrcLib.Matches(song, entry with { Duration = 207.1 }) && !LrcLib.Matches(song, entry with { ArtistName = "A" }) &&
+        !LrcLib.Matches(song, entry with { Instrumental = true }), "Match recording, credits and original duration");
+    var other = entry with { Id = 11, AlbumName = "Another" };
+    Require(LrcLib.Best(song, [other, entry], false) == entry &&
+        LrcLib.Best(song with { Album = "" }, [entry, other], false) == null, "Reject ambiguous albums");
+    var words = entry with
+    {
+        HasWordSync = true, SyncedLyrics = "[00:01]Test",
+        Lyricsfile = """
+            lines:
+              - text: "Раз два"
+                start_ms: 1000
+                words:
+                  - { text: Раз, start_ms: 1100 }
+                  - { text: два, start_ms: 1400 }
+              - text: "Three"
+                start_ms: 2000
+                words: [{ text: WRONG, start_ms: 2000 }]
+            """
+    };
+    var text = words.Read(false)!;
+    Require(text.HasWords && !(text with { Lines = null, Text = "[00:01]Line" }).HasWords,
+        "Only word timing can supersede original lyrics");
+    Require(text.Lines is [{ Time: 1, Words: [{ To: 3, Start: 1100, End: 1400 }, { To: 7, Start: 1400, End: 2000 }] },
+        { Time: 2, Words.Length: 0 }], "Use verified words and keep ordinary lines");
+    var overlap = words with { Lyricsfile = words.Lyricsfile!.Replace("start_ms: 1400", "start_ms: 1400, end_ms: 2400", StringComparison.Ordinal) };
+    Require(overlap.Read(false)?.Lines?[0].Words is [_, { End: 2400 }], "Preserve word times across overlapping vocals");
+    Require((words with { Lyricsfile = "lines: &a [*a]" }).Read(false)?.Text == words.SyncedLyrics,
+        "Unsafe YAML should fall back to LRC");
+    var plain = entry with { PlainLyrics = "Plain" };
+    Require(plain.Read(false) == null && plain.Read(true)?.Plain == "Plain", "Untimed text is optional");
+    var temp = Directory.CreateTempSubdirectory("LiveChanger-Lyrics-");
+    try
+    {
+        var store = new LyricsStore(temp.FullName);
+        string key = LyricsStore.Key("windows", song);
+        Require(key != LyricsStore.Key("vk", song) && key != LyricsStore.Key("windows", song with { Duration = 208 }),
+            "Separate preferences by player and recording");
+        var choice = new LyricChoice(Local: "[00:00]Local", Offset: -2);
+        store.Save(key, choice);
+        store.Cache(key, text);
+        Require(store.Cached(key, entry.Id, false)?.Lines?.Length == 2 && store.Cached(key, other.Id, false) == null,
+            "Restore only the selected entry");
+        for (int i = 1; i <= 151; i++) store.Cache(LyricsStore.Key("windows", song, i), text);
+        Require(Directory.GetFiles(Path.Combine(temp.FullName, "LyricsCache")).Length == 150 &&
+            store.Trim(false) > 0 && store.Trim(true) == 0 && store.Trim(false) == 0 && store.Choice(key) == choice,
+            "Bound cache, clear it without deleting local choices");
+        store.Save(key, new());
+        Require(store.Choice(key) == new LyricChoice(), "Reset track choice");
+    }
+    finally { temp.Delete(true); }
+    Console.WriteLine("Lyrics: sources, matches, word timings, local overrides and cache checked.");
 }
 
 static void CheckHotkeys()
@@ -711,6 +784,31 @@ static void CheckCoverSearch()
         "https://avatars.yandex.net/get-music-content/album/1000x1000", "Prefer the matching album over compilations.");
     Require(CoverCatalog.Match(results.RootElement, song with { Artist = "Группа 2" }, true) == null,
         "A similar artist name isn't enough.");
+    using var production = JsonDocument.Parse("""
+        {"result":{"tracks":{"results":[
+          {"title":"otaku","artists":[{"name":"3umph"},{"name":"bluetoothgod"}],"durationMs":136040,
+           "version":"prod. by ryxga, notee1 (remix)","coverUri":"avatars.yandex.net/get-music-content/remix/%%"},
+          {"title":"otaku","artists":[{"name":"3umph"},{"name":"bluetoothgod"}],"durationMs":136040,
+           "version":"prod. by ryxga, notee1","coverUri":"avatars.yandex.net/get-music-content/otaku/%%"}
+        ]}}}
+        """);
+    var produced = new CoverQuery("3umph, bluetoothgod", "otaku", "", 136);
+    Require(CoverCatalog.Match(production.RootElement, produced, true)?.AbsolutePath == "/get-music-content/otaku/1000x1000" &&
+        CoverCatalog.Match(production.RootElement, produced with { Artist = "3umph" }, true) == null &&
+        CoverCatalog.Match(production.RootElement, produced with { Seconds = 139 }, true) == null,
+        "Omitted producer credits require all artists and a matching duration.");
+    using var recording = JsonDocument.Parse("""
+        {"result":[{"id":"123","title":"Полет","artists":[{"name":"Группа"}],"durationMs":190000,
+          "coverUri":"avatars.yandex.net/get-music-content/exact/%%"}]}
+        """);
+    next.RememberYandexTrack("First", "Artist", 124);
+    Require(next.YandexTrackId == 0, "A stale player link must not follow the next track.");
+    next.RememberYandexTrack("Second", "Artist", 123);
+    var linked = song with { YandexId = next.YandexTrackId };
+    Require(CoverCatalog.Match(recording.RootElement, linked, true, true)?.AbsolutePath == "/get-music-content/exact/1000x1000" &&
+        CoverCatalog.Match(recording.RootElement, linked with { YandexId = 124 }, true, true) == null &&
+        CoverCatalog.Match(recording.RootElement, linked with { Title = "Другой" }, true, true) == null,
+        "Verify the player link and song credits before using a direct cover.");
     using var fallback = JsonDocument.Parse("""
         {"data":[
           {"title":"Example","artist":{"name":"Band"},"album":{"cover_xl":"https://example.org/images/cover/wrong.jpg"}},

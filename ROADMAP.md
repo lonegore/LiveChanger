@@ -53,6 +53,13 @@ LiveChanger processes audio from other apps and plays Yandex Music, SoundCloud a
 - [x] Set an animation frame limit for both styles.
 - [x] Turn synchronized lyrics into glass with optional droplets and hover highlights.
 
+### 1.6.x · Lyrics and settings
+
+- [x] Word-by-word highlighting and lyrics for external players via Windows media sessions.
+- [x] LRCLIB search, alternate lyrics, `.lrc` import and per-track timing adjustments.
+- [x] Adjustable letter highlights, delay and speed for letters reforming from droplets.
+- [x] Section navigation in Settings.
+
 ## Planned
 
 ### Next up · Music services

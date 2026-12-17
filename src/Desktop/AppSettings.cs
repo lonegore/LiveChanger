@@ -6,11 +6,24 @@ internal sealed record Appearance(string Language, string Theme, string Accent, 
     int[]? SpeedPresets = null, bool DetailedReverb = false, bool DetailedBass = false,
     bool ServicesCollapsed = false, bool SiteGlow = true, string StartupTab = "player", bool LyricsEnabled = false,
     bool LyricsAutoLayout = true, string StartupService = "yandex", bool SoundCloudLyrics = false, bool VkLyrics = false,
-    GlassSettings? Glass = null, string AnimationRate = "display", int CustomFps = 90);
+    GlassSettings? Glass = null, string AnimationRate = "display", int CustomFps = 90,
+    bool WindowsLyrics = false, Dictionary<string, LyricOptions>? LyricSources = null)
+{
+    internal LyricOptions LyricsFor(string service) => LyricSources?.GetValueOrDefault(service) ??
+        new(Online: service == "vk" && VkLyrics || service == "soundcloud" && SoundCloudLyrics);
+}
+
+internal sealed record LyricOptions(string Source = "auto", bool Online = false, bool Enhanced = true,
+    bool Plain = false, bool? PreferWords = null)
+{
+    internal bool AllowLookup => Online && Source is "auto" or "lrclib";
+    internal bool UpgradeOriginal => Online && Source == "auto" && PreferWords == true;
+}
 
 internal sealed record GlassSettings(bool Enabled, int Transparency, int Refraction, int Blur, int Shine,
     int Aberration, bool Marble, double Ior = 1.5, bool LensesOnly = false,
-    bool LiquidLyrics = false, bool LyricDrops = false, bool LyricShine = true);
+    bool LiquidLyrics = false, bool LyricDrops = false, bool LyricShine = true, int LyricHighlights = 25,
+    double LyricReturnDelay = 1, int LyricReturnSpeed = 80);
 
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {

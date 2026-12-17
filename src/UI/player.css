@@ -1310,13 +1310,77 @@ output {
   box-shadow: inset 0 0 0 1px #ffffff0c;
 }
 .config-heading {
+  grid-column: 1 / -1;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .config h1 {
   font-size: 25px;
+}
+.config-nav, #config-jump {
+  font-size: calc(12px + var(--room, 0px) * .006);
+  font-weight: 650;
+}
+.config-nav {
+  display: none;
+}
+#config-jump {
+  width: 15em;
+  margin-left: auto;
+}
+@container (min-width: 880px) {
+  .config {
+    grid-template-columns: clamp(190px, 17cqw, 264px) minmax(0, 1fr);
+    column-gap: 22px;
+  }
+  #config-jump { display: none; }
+  .config .config-scroll { grid-column: 2; }
+  .config-nav {
+    position: relative;
+    grid-area: 2/1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 14px;
+    border-right: 1px solid #ffffff12;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  .config-nav button {
+    --nav-fade: var(--choice-out);
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: .85em;
+    padding: .9em 1em;
+    border-radius: 11px;
+    color: var(--muted);
+    outline-offset: -2px;
+    text-align: left;
+    --nav-transition: background-color var(--nav-fade), color var(--nav-fade),
+      box-shadow var(--nav-fade), scale .24s var(--ease);
+    transition: var(--nav-transition);
+  }
+  .config-nav .icon {
+    width: 1.35em;
+    height: 1.35em;
+    color: var(--accent);
+  }
+  .config-nav button:is(:hover, [aria-current]) {
+    --nav-fade: var(--choice-in);
+  }
+  .config-nav button:hover {
+    background: var(--choice-highlight);
+    color: var(--bright);
+  }
+  .config-nav button[aria-current] {
+    background: color-mix(in srgb, var(--tone) 21%, #ffffff06);
+    box-shadow: inset 0 0 0 1px #ffffff12;
+    color: white;
+  }
 }
 #update-link {
   color: var(--accent);
@@ -1386,6 +1450,9 @@ output {
   cursor: pointer;
 }
 .config-scroll {
+  position: relative;
+  margin-left: -6px;
+  padding-left: 6px;
   margin-right: -5px;
   padding-right: 0;
 }
@@ -1418,16 +1485,39 @@ output {
     0 0 8px color-mix(in srgb, var(--accent) 38%, transparent);
   transition-duration: 0.2s;
 }
+.config-scroll > .group {
+  position: relative;
+  isolation: isolate;
+}
+.config-scroll > .group::before {
+  content: '';
+  position: absolute;
+  inset: -4px -6px -6px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 12px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 14%, transparent),
+    color-mix(in srgb, var(--tone) 8%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  opacity: 0;
+}
 .group + .group {
-  margin-top: 18px;
+  margin-top: 24px;
 }
 .group h2 {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.11em;
-  margin: 4px 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 750;
+  margin: 4px 0 10px;
+}
+.config .group h2::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 20%, transparent), transparent);
 }
 .config, #scene-library, .services, .music-dock {
   --choice-in: 0.42s cubic-bezier(0.33, 0.05, 0.3, 1);

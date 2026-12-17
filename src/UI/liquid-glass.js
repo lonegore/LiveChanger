@@ -4839,7 +4839,8 @@ function drawText(el, x, left, top, k) {
     x.direction = "ltr";
     const text = cs.textTransform === "uppercase" ? n.data.toUpperCase() : cs.textTransform === "lowercase" ? n.data.toLowerCase() : n.data;
     const m = x.measureText("Hg"), up = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent * 1.2, down2 = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent * 1.2;
-    const parts = JOINED.test(text) ? /\S+/g : /\S/gu;
+    // Measure and paint combining marks with their base, keeping the original DOM offsets.
+    const parts = JOINED.test(text) ? /\S+/g : /\S\p{M}*/gu;
     for (let p; p = parts.exec(text); ) {
       range.setStart(n, p.index);
       range.setEnd(n, p.index + p[0].length);
@@ -5094,9 +5095,11 @@ function random(a) {
 }
 var Beads = class {
   /** `size` is the height of the letters, every speed is measured in it. `room`: { x, y, w, h }, where they may roll. */
-  constructor(seeds, size, room2) {
+  constructor(seeds, size, room2, lyrics) {
     this.size = size;
     this.room = room2;
+    this.returnDelay = lyrics?.lyricReturnDelay;
+    this.returnSpeed = (lyrics?.lyricReturnSpeed ?? 100) / 100;
     this.dice = random(99);
     this.loose = [];
     this.home = [];
@@ -5108,7 +5111,7 @@ var Beads = class {
     b.still = false;
     b.age = 0;
     b.call = 0;
-    b.wait = wait2 ?? 0.65 + 0.8 * this.dice();
+    b.wait = wait2 ?? this.returnDelay ?? 0.65 + 0.8 * this.dice();
   }
   /** Something sweeps from (x0, y0) to (x1, y1), at (vx, vy) px/s, and takes along what it meets. */
   sweep(x0, y0, x1, y1, vx, vy, reach) {
@@ -5163,7 +5166,7 @@ var Beads = class {
     return busy;
   }
   tick(dt) {
-    const { size, room: room2 } = this, loose = this.list.filter((b) => b.out && b.call < 1);
+    const { size, room: room2, returnSpeed: rate } = this, loose = this.list.filter((b) => b.out && b.call < 1);
     let busy = false;
     for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) this.meet(loose[i], loose[j], dt);
     for (const b of this.list) {
@@ -5177,12 +5180,13 @@ var Beads = class {
       const dx = b.hx - b.x, dy = b.hy - b.y, far = Math.hypot(dx, dy);
       if (b.out) {
         b.age += dt;
-        const c = clamp4((b.age - b.wait) / 0.6, 0, 1);
+        // The scatter and the wait run in real time. Only the return changes speed.
+        const c = clamp4((b.age - b.wait) * rate / 0.6, 0, 1);
         b.call = c * c * (3 - 2 * c);
         const roll = Math.exp(-1.7 * (1 - b.call) * dt);
         b.vx *= roll;
         b.vy *= roll;
-        const v = Math.min(size * 4.2, far * 7.5), t = b.turn * Math.min(1, far / size), x = (dx * Math.cos(t) - dy * Math.sin(t)) / (far || 1), y = (dx * Math.sin(t) + dy * Math.cos(t)) / (far || 1), k = 1 - Math.exp(-11 * b.call * dt);
+        const v = Math.min(size * 4.2, far * 7.5) * rate, t = b.turn * Math.min(1, far / size), x = (dx * Math.cos(t) - dy * Math.sin(t)) / (far || 1), y = (dx * Math.sin(t) + dy * Math.cos(t)) / (far || 1), k = 1 - Math.exp(-11 * b.call * rate * dt);
         b.vx += (x * v - b.vx) * k;
         b.vy += (y * v - b.vy) * k;
         if (b.call === 1 && far < b.r * 0.9) {
@@ -5192,13 +5196,14 @@ var Beads = class {
         if (b.x < room2.x + b.r && b.vx < 0 || b.x > room2.x + room2.w - b.r && b.vx > 0) b.vx *= -0.5;
         if (b.y < room2.y + b.r && b.vy < 0 || b.y > room2.y + room2.h - b.r && b.vy > 0) b.vy *= -0.5;
       } else {
-        b.vx += (dx * 190 - b.vx * 25) * dt;
-        b.vy += (dy * 190 - b.vy * 25) * dt;
+        b.vx += (dx * 190 * rate - b.vx * 25) * rate * dt;
+        b.vy += (dy * 190 * rate - b.vy * 25) * rate * dt;
       }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      const to = b.out ? 1 : gone ? 0.72 * gone / b.next.length : 0, w = b.out ? 17 : 13;
-      b.mv += ((to - b.m) * w * w - b.mv * w * (b.out ? 1 : 0.85)) * dt;
+      // Dampen the final shape change so it settles into the glyph without bouncing.
+      const to = b.out ? 1 : gone ? 0.72 * gone / b.next.length : 0, w = b.out ? 17 : 13 * rate;
+      b.mv += ((to - b.m) * w * w - b.mv * w * (b.out ? 1 : 1.8)) * dt;
       b.m += b.mv * dt;
       const s = Math.hypot(b.vx, b.vy), e = Math.min(0.3, s / (size * 13)) * clamp4(b.m, 0, 1) / (s * s || 1);
       b.av += ((e * (b.vx * b.vx - b.vy * b.vy) - b.a) * 520 - b.av * 13) * dt;
@@ -5341,7 +5346,7 @@ void main(){
   float soft=.4*max(0.,pow(max(0.,(k*lit*.8192+1.5736)/(v*mm)),26.)-pow(z,26.))+.22*max(0.,pow(max(0.,(-k*lit*.8192+1.5736)/(v*mm)),34.)-pow(z,34.));
   // the lamp itself, mirrored small and sharp
   float pane=smoothstep(0.,.06,.15-abs(e-.66))*smoothstep(0.,.1,.24-abs(s))*step(k,1.);
-  float white=min(1.,(line+(d<bezel?soft:0.))*lamp.z*(1.+.8*near)+pane*mix(.25,.95,m)),black=.5*rest.x*exp(-sq(max(d,0.)/.8))+.32*rest.x*exp(-max(d,0.)/(bezel*.3));
+  float white=min(1.,(line+(d<bezel?soft:0.))*lamp.z*(1.+.8*near)+pane*mix(.25,.95,m)*min(1.,lamp.z)),black=.5*rest.x*exp(-sq(max(d,0.)/.8))+.32*rest.x*exp(-max(d,0.)/(bezel*.3));
   float w=white+black*(1.-white);
   c=vec4(c.rgb*(1.-w)+white,c.a*(1.-w)+w)*cover;
   o=vec4(c.rgb+gold*(1.-cover),c.a+dark*(1.-cover))*look.w;
@@ -5620,7 +5625,7 @@ var Liquid = class extends Letters {
       wet.floats("S", cut2.W, cut2.H, cut2.sum, true);
       wet.floats("L", 256, 1, table);
     };
-    const beads = new Beads(cut2.seeds, b.size, { x: 0, y: 0, w: b.w, h: b.h }), fresh = !this.beads;
+    const beads = new Beads(cut2.seeds, b.size, { x: 0, y: 0, w: b.w, h: b.h }, this.own.lyrics), fresh = !this.beads;
     if (fresh && !this.own.lyrics) {
       give();
       yield true;

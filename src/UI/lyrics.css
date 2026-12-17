@@ -7,7 +7,11 @@
   inset: auto;
   margin: 0;
   padding: 14px 16px;
-  width: 238px;
+  width: min(332px, 90vw);
+  max-height: calc(100vh - 28px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
   color: var(--bright);
   background: var(--popup-surface);
   border: var(--popup-border);
@@ -31,18 +35,93 @@
     }
   }
 }
-#lyrics-auto-layout {
+#lyrics-options [role=switch] {
   width: 100%;
   justify-content: start;
+  text-align: left;
   font-size: 14px;
 }
-#lyrics-layout-help {
+#lyric-priority { margin-top: 12px; text-wrap: balance; }
+#lyrics-options small {
   display: block;
   margin-top: 8px;
   font-size: 13px;
   line-height: 1.35;
   color: var(--muted);
 }
+#lyrics-options small:empty { display: none; }
+.lyric-pair, #lyric-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.lyric-pair > :first-child { margin-right: auto; }
+#lyrics-options #lyric-origin { margin-top: 0; color: var(--accent); }
+#lyric-tools { flex-wrap: wrap; margin: 14px 0 0; }
+#lyric-tools button { flex: auto; }
+#lyrics-options .action, #lyric-adjust button, #lyric-query, #lyric-hits button {
+  padding: 8px;
+  border-radius: 9px;
+  background: #ffffff0f;
+  font-size: 13px;
+}
+#lyrics-options button:not([role]):enabled:hover { background: #ffffff20; }
+#lyrics-options button:disabled { opacity: .48; }
+#lyric-adjust button { min-width: 32px; font-variant-numeric: tabular-nums; }
+#lyric-adjust #lyric-delay { min-width: 66px; color: var(--accent); }
+#lyric-query { flex: 1; min-width: 0; border: 0; color: var(--bright); user-select: text; }
+#lyric-hits { display: grid; gap: 5px; max-height: min(31vh, 240px); overflow: auto; }
+#lyric-hits button { text-align: left; overflow-wrap: anywhere; }
+#lyrics-options #lyric-hits small { margin-top: 3px; }
+#lyric-lookup, #lyric-allow { margin-top: 10px; }
+#lyrics-settings [role=switch], #lyric-clear { justify-self: end; }
+#lyrics-settings .field:has(button) { grid-template-columns: 1fr auto; }
+#lyrics-settings button:disabled { opacity: .5; }
+#lyrics[data-drop] { background: color-mix(in srgb, var(--tone) 18%, transparent); }
+#lyrics[data-plain] .lyric-lines { color: white; font-size: .8em; gap: .75em; }
+#lyrics[data-plain] .lyric-lines p { color: white; opacity: .86; filter: none; }
+@property --lyric-base {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --line-level {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: .46;
+}
+.lyric-lines { --sung-fade: .62; }
+.lyric-lines[data-liquid] { --sung-fade: .5; }
+.lyric-lines p[data-sung] {
+  /* Fully lit wrapped rows, then a soft falloff across the words being sung. */
+  --fade-width: calc(var(--sung-fade) * 1em);
+  --lyric-mask: linear-gradient(black, black), linear-gradient(90deg,
+    black calc(var(--sung) - var(--fade-width)), #000e calc(var(--sung) - var(--fade-width) * .55),
+    #0008 var(--sung), #0002 calc(var(--sung) + var(--fade-width) * .55), transparent calc(var(--sung) + var(--fade-width)));
+}
+/* Keep unsung words at the neighboring line's brightness during the crossfade. */
+#lyrics .lyric-lines p[data-sung]:not(:has(.lg-letters)) {
+  color: white;
+  opacity: var(--line-level);
+  transition: filter .24s ease, --line-level .24s ease;
+  --lyric-base: calc(.46 / var(--line-level));
+}
+.lyric-lines p[data-sung][aria-current] { --line-level: 1; }
+.lyric-lines p[data-sung]:not(:has(.lg-letters)),
+.lyric-lines [data-sung] .lg-letters {
+  --base-ink: rgb(0 0 0 / var(--lyric-base));
+  mask-image: var(--lyric-mask), linear-gradient(var(--base-ink), var(--base-ink));
+  mask-size: 100% var(--sung-top), 100% var(--sung-height), 100% 100%;
+  mask-position: 0 0, 0 var(--sung-top), 0 0;
+  mask-repeat: no-repeat, no-repeat, repeat;
+  mask-clip: no-clip;
+}
+.lyric-lines .lg-letters {
+  transition: --lyric-base .2s ease-out, filter .2s ease-out;
+}
+.lyric-lines [aria-current] .lg-letters { filter: brightness(1.06); }
+.lyric-lines [data-sung][aria-current] .lg-letters { --lyric-base: .36; }
 #player {
   /* The two cover layouts share a column, including the space for controls.
      Changing the cover must not reflow an entire song. */
@@ -138,7 +217,8 @@
   text-wrap: balance;
 }
 .lyric-lines[data-liquid] {
-  font-size: 106%;
+  font-size: 114%;
+  font-weight: 780;
   letter-spacing: .005em;
 }
 .lyric-lines[data-liquid] [data-near]:has(.lg-letters) {
@@ -160,7 +240,7 @@
   color: white;
   opacity: .46;
   filter: blur(.045em);
-  transition: opacity .32s ease, filter .32s ease;
+  transition: opacity .32s ease, filter .32s ease, color .32s ease;
 }
 #lyrics[data-browsing] .lyric-lines {
   transition-duration: .15s;

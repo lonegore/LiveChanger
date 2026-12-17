@@ -2,6 +2,8 @@ function connectGlass(app) {
   const style = $('#interface-style'), settings = $('#glass-settings');
   const switches = $$('#glass-settings [role=switch]');
   const lyricSettings = $('#lyric-glass-settings');
+  const returnDelay = $('[name=lyricReturnDelay]');
+  const returnSpeed = $('[name=lyricReturnSpeed]');
   const material = $('#glass-material');
   const scope = $('#glass-scope');
   const nav = $('nav.tab-strip'), reset = $('#glass-reset');
@@ -32,7 +34,8 @@ function connectGlass(app) {
   function read(input) {
     const value = input.valueAsNumber;
     options[input.name] = value;
-    const label = input.name === 'blur' ? `${value} px` : `${value}%`;
+    const label = input === returnDelay ? bilingual(`${value.toFixed(1).replace('.', ',')} с`, `${value.toFixed(1)} s`)
+      : input.name === 'blur' ? `${value} px` : `${value}%`;
     input.parentElement.nextElementSibling.textContent = label;
     input.setAttribute('aria-valuetext', label);
   }
@@ -44,6 +47,7 @@ function connectGlass(app) {
 
   function updateLyrics() {
     lyricSettings.hidden = !options.liquidLyrics;
+    returnDelay.disabled = returnSpeed.disabled = !options.lyricDrops;
     if (library && options.enabled && options.liquidLyrics) {
       stopLyrics ??= liquidLyrics(app, library, options);
     } else {
@@ -141,6 +145,11 @@ function connectGlass(app) {
 
   function finish() {
     if (!adjusting) return;
+    if (adjusting === 'lyrics') {
+      adjusting = null;
+      saveAppearance();
+      return;
+    }
     const opticsChanged = adjusting !== 'transparency';
     adjusting = null;
     cancelMotion(sampleFrame);
@@ -156,7 +165,6 @@ function connectGlass(app) {
 
   function apply(updateOptics = true) {
     const { enabled, transparency, blur, shine } = options;
-    settings.hidden = !enabled;
     updateLyrics();
     marbleVisible = !enabled || options.marble;
     app.toggleAttribute('data-liquid', enabled);
@@ -187,11 +195,43 @@ function connectGlass(app) {
     }
   }
 
+  settings.hidden = !options.enabled;
   style.value = options.enabled ? 'liquid' : 'marble';
+  const entry = $('.config-nav [aria-controls="glass-settings"]');
+  let reveal;
+  function slideSettings() {
+    cancelMotion(reveal);
+    // Both columns use the same clock. A slow first paint must not skip half the slide.
+    const slides = [settings, entry].flatMap(element => element.getAnimations())
+      .filter(a => /^(height|margin-|padding-|opacity|display)/.test(a.transitionProperty));
+    if (!slides.length) return apply();
+    for (const a of slides) a.pause();
+    let last = performance.now(), elapsed = 0;
+    function advance(time) {
+      elapsed += Math.max(0, Math.min(time - last, Math.max(34, motionPeriod + 4)));
+      last = time;
+      const finish = reduceMotion.matches || !config.classList.contains('active');
+      let moving = false;
+      for (const a of slides) {
+        if (a.playState !== 'paused') continue;
+        if (finish || elapsed >= a.effect.getComputedTiming().endTime) a.finish();
+        else {
+          a.currentTime = elapsed;
+          moving = true;
+        }
+      }
+      if (moving) reveal = requestMotion(advance);
+      else apply();
+    }
+    reveal = requestMotion(advance);
+  }
   style.onchange = () => {
     options.enabled = style.value === 'liquid';
-    apply();
+    settings.hidden = !options.enabled;
+    updateLyrics();
     saveAppearance();
+    // Let both columns settle before building or removing the refraction maps.
+    queueMicrotask(slideSettings);
   };
   setScope(saved?.lensesOnly === true);
   scope.onchange = () => {
@@ -206,18 +246,20 @@ function connectGlass(app) {
     saveAppearance();
   };
   const controls = $$('#glass-settings input[type=range]').map(input => {
+    const lyricsOnly = lyricSettings.contains(input);
     input.value = saved?.[input.name] ?? input.defaultValue;
     read(input);
     const slider = makeSlider(input, () => {
       if (options[input.name] === input.valueAsNumber) return;
       read(input);
-      adjusting = input.name;
-      if (!sampleFrame) sampleFrame = requestMotion(sample);
+      adjusting = lyricsOnly ? 'lyrics' : input.name;
+      if (!lyricsOnly && !sampleFrame) sampleFrame = requestMotion(sample);
     }, finish);
     input.addEventListener('lostpointercapture', finish);
     fastSliders.push(slider);
     return { input, slider };
   });
+  language.addEventListener('change', () => read(returnDelay));
   const defaults = switches.map(button => button.getAttribute('aria-checked') === 'true');
   switches.forEach((button, i) => {
     setSwitch(button, saved?.[button.name] ?? defaults[i]);
@@ -288,8 +330,9 @@ function liquidLyrics(app, library, options) {
     host.append(row.firstChild, back);
     row.append(host);
     lines.set(row, library.glass(host, {
-      type: 'text', source: back, surface, lyrics: options, tint: 'rgba(255,255,255,.55)',
-      ior: options.ior, rainbow: options.aberration * .05, shine: .95 + options.shine / 100,
+      // Leave headroom for the glass highlights even against a white cover.
+      type: 'text', source: back, surface, lyrics: options, tint: 'rgba(227,227,232,.74)', round: 1,
+      ior: options.ior, rainbow: options.aberration * .05, shine: options.lyricHighlights / 50,
     }));
   }
 
@@ -381,7 +424,8 @@ function liquidLyrics(app, library, options) {
   function sync() {
     // The first row is already centred during the intro, before it has a timestamp.
     const next = !document.documentElement.hasAttribute('data-sleeping') &&
-      player.matches('.active[data-lyrics]') && (stack.querySelector('p[aria-current]') || stack.firstElementChild);
+      !pane.hasAttribute('data-plain') && player.matches('.active[data-lyrics]') &&
+      (stack.querySelector('p[aria-current]') || stack.firstElementChild);
     clearTimeout(timer);
     if (!next) {
       current = null;
@@ -391,9 +435,11 @@ function liquidLyrics(app, library, options) {
     background();
     const browsing = pane.hasAttribute('data-browsing');
     if (!current?.isConnected && !browsing) {
+      const replacing = !!current;
       current = next;
       mount(next);
       visible(true);
+      if (replacing) return;
       // Reveal the first group together. Keep readable text if WebGL is slow or unavailable.
       clearTimeout(revealTimer);
       stack.style.opacity = '0';
@@ -422,7 +468,7 @@ function liquidLyrics(app, library, options) {
     if (records.some(r => r.target === stack || r.target === glow || r.type === 'attributes')) sync();
   });
   observer.observe(stack, { subtree: true, attributeFilter: ['aria-current'], childList: true });
-  observer.observe(pane, { attributeFilter: ['data-browsing'] });
+  observer.observe(pane, { attributeFilter: ['data-browsing', 'data-plain'] });
   observer.observe(seek.parentElement, { attributeFilter: ['data-dragging'] });
   const scroll = new MutationObserver(() => {
     if (pane.hasAttribute('data-browsing')) sync();

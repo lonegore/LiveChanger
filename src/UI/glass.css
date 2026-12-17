@@ -1,4 +1,46 @@
-#glass-settings > label:has(.painted-slider) {
+@supports (interpolate-size: allow-keywords) {
+  .config.active :where(#glass-settings, #lyric-glass-settings, button[aria-controls="glass-settings"]) {
+    --reveal: .42s cubic-bezier(.33, .05, .25, 1);
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    --reveal-transition: height var(--reveal), opacity var(--reveal), margin var(--reveal),
+      padding-block var(--reveal), display .42s allow-discrete;
+    transition: var(--reveal-transition);
+  }
+  .config.active .config-nav button[aria-controls="glass-settings"] {
+    min-height: 0;
+    height: 3.15em;
+    transition: var(--nav-transition), var(--reveal-transition);
+  }
+  #glass-settings > h2 { margin-top: 0; }
+  #glass-settings {
+    overflow-clip-margin: 6px;
+  }
+  #lyric-glass-settings {
+    min-height: 0;
+    align-content: start;
+  }
+  .config.active :is(#glass-settings, #lyric-glass-settings, button[aria-controls="glass-settings"])[hidden] {
+    height: 0;
+    opacity: 0;
+    margin-top: 0;
+    padding-block: 0;
+    pointer-events: none;
+  }
+  .config.active button[aria-controls="glass-settings"][hidden] { margin-bottom: -4px; }
+  .config.active #lyric-glass-settings[hidden] { margin-bottom: -6px; }
+  @starting-style {
+    .config.active :is(#glass-settings, #lyric-glass-settings, button[aria-controls="glass-settings"]):not([hidden]) {
+      height: 0;
+      opacity: 0;
+      margin-top: 0;
+      padding-block: 0;
+    }
+    .config.active button[aria-controls="glass-settings"]:not([hidden]) { margin-bottom: -4px; }
+    .config.active #lyric-glass-settings:not([hidden]) { margin-bottom: -6px; }
+  }
+}
+#glass-settings label:has(.painted-slider) {
   grid-template-columns: calc(171px + var(--room, 0px) * .1) minmax(0, 1fr) 4em;
 }
 #glass-settings :is(output, button) {
