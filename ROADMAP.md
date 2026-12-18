@@ -60,7 +60,7 @@ LiveChanger processes audio from other apps and plays music from Yandex Music, S
 - [x] Adjustable letter highlights, delay and speed for letters reforming from droplets.
 - [x] Section navigation in Settings.
 
-### 1.7.x · Spotify Web and updates
+### 1.7.x · Spotify and updates
 
 - [x] Play Spotify in **Services** and control speed, effects, the queue, Liked Songs and song radio from LiveChanger.
 - [x] Follow Spotify lyrics or choose a version from LRCLIB with word timings.
