@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using LiveChanger;
@@ -68,6 +69,7 @@ switch (args.FirstOrDefault())
         CheckWebAudioInput();
         CheckBoost();
         CheckMediaHistory();
+        await CheckDiscordAsync();
         await CheckLateArtworkAsync();
         CheckCoverSearch();
         CheckServices();
@@ -80,6 +82,146 @@ switch (args.FirstOrDefault())
         break;
     default:
         throw new ArgumentException("Expected devices, media, volume <output>, wasapi <input> <output> [monitors...], long <input> <output>, or no arguments.");
+}
+
+static async Task CheckDiscordAsync()
+{
+    const string path = "/track/0123456789ABCDEFGHIJKL";
+    const string project = "https://github.com/lonegore/LiveChanger";
+    var song = new TrackInfo("Песня", "Artist", "");
+    const string cover = "https://i.scdn.co/image/ab67616d0000b2730123456789abcdef01234567";
+    song.RememberSpotifyCover(song.Title, song.Artist, cover);
+    var display = new MediaDisplay(song, 45, 180, 1);
+    song.RememberSiteTrack(MusicProvider.Spotify, song.Title, "Other artist", path, 0);
+    Require(DiscordActivity.Create(display, 1, MusicProvider.Spotify, false, 1000) == null, "Discord unrelated session");
+    song.RememberSiteTrack(MusicProvider.Spotify, song.Title, song.Artist, null, 0);
+    Require(DiscordActivity.Create(display, 1, MusicProvider.Spotify, false, 1000) is { Url: null } &&
+        DiscordActivity.Create(display, 1, MusicProvider.Yandex, false, 1000) == null, "Discord site matching");
+    var noLink = DiscordActivity.Create(display, 1, MusicProvider.Spotify, true, 1000)!;
+    var buttons = JsonSerializer.SerializeToElement(noLink.Payload()).GetProperty("buttons");
+    Require(buttons.GetArrayLength() == 1 && buttons[0].GetProperty("url").GetString() == project &&
+        buttons[0].GetProperty("label").GetString() == "LiveChanger on GitHub", "Discord without a public track URL");
+    song.RememberSiteTrack(MusicProvider.Spotify, song.Title, song.Artist, path, 0);
+    var activity = DiscordActivity.Create(display, 0.75, MusicProvider.Spotify, false, 1000)!;
+    Require(!new AppSettings().DiscordPresence && activity.Start == 940 && activity.End == 1180 &&
+        activity.Image == cover && activity.Url == "https://open.spotify.com" + path &&
+        activity.SameAs(DiscordActivity.Create(display with { Position = 48 }, 0.75, MusicProvider.Spotify, false, 1004)) &&
+        !activity.SameAs(DiscordActivity.Create(display with { Position = 0 }, 0.75, MusicProvider.Spotify, false, 1004)) &&
+        DiscordActivity.Create(display with { Position = 180 }, 1, MusicProvider.Spotify, false, 1004) == null &&
+        DiscordActivity.Create(null, 1, MusicProvider.Spotify, false, 1004) == null, "Discord heard clock");
+    var paused = DiscordActivity.Create(display, 0, MusicProvider.Spotify, true, 1004, false, true, true)!;
+    var hidden = DiscordActivity.Create(display, 1, MusicProvider.Spotify, false, 1005, false, false)!;
+    Require(DiscordActivity.Create(display with { Position = 0, Duration = 0 }, 0, MusicProvider.Spotify, false, 1005)
+        is { Paused: false, Start: 0, End: 0 }, "Discord missing timeline");
+    Require(new AppSettings() is { DiscordShowService: true, DiscordServiceHeader: false, DiscordShowIcon: true, DiscordShowSpeed: false } &&
+        paused is { Start: 0, End: 0, Icon: not null, ShowService: false } && !paused.SameAs(activity) &&
+        hidden is { Icon: null, ShowService: false, Url: null }, "Discord pause and service settings");
+    var plain = DiscordActivity.Create(display, 0, MusicProvider.Spotify, true, 1004,
+        showService: false, serviceHeader: true, showIcon: false)!;
+    var card = JsonSerializer.SerializeToElement(plain.Payload());
+    Require(!plain.SameAs(paused) && !plain.SameAs(plain with { ServiceHeader = false }) &&
+        card.GetProperty("name").GetString() == "Spotify" && card.GetProperty("assets").GetProperty("large_image").GetString() == cover &&
+        card.GetProperty("assets").GetProperty("small_image").ValueKind == JsonValueKind.Null &&
+        card.GetProperty("buttons")[0].GetProperty("url").GetString() == paused.Url, "Discord header without service icon");
+    Require(DiscordActivity.Link("spotify", path + "?token=private", 0) == null &&
+        DiscordActivity.Link("soundcloud", "/artist/track/s-secret", 0) == null &&
+        DiscordActivity.Link("soundcloud", "/artist/track", 0) == "https://soundcloud.com/artist/track" &&
+        DiscordActivity.Link("vk", "-123_45", 0) == "https://vk.com/audio-123_45" &&
+        DiscordActivity.Link("yandex", null, 123) == "https://music.yandex.ru/track/123", "Discord public links");
+
+    static string? State(DiscordActivity item) => JsonSerializer.SerializeToElement(item.Payload()).GetProperty("state").GetString();
+    var slow = DiscordActivity.Create(display, 0.92, MusicProvider.Spotify, false, 1000, false, false, true)!;
+    Require(State(slow) == "Artist · ×0,92" && slow.Url == null && State(slow with { English = true }) == "Artist · ×0.92" &&
+        State(paused) == song.Artist && State(activity) == song.Artist && !slow.SameAs(slow with { SpeedPercent = 0 }) &&
+        State(slow with { Artist = new string('A', 150) }) is { Length: 128 } longLabel &&
+        longLabel.EndsWith(" · ×0,92", StringComparison.Ordinal), "Discord speed visibility and formatting");
+    const string art = "9838169/6414be5e.a.28459855-1";
+    var vibe = new TrackInfo("LKML", "Striptiz Boys", "");
+    vibe.RememberPlayerCover(vibe.Title, vibe.Artist, art);
+    var heard = new MediaDisplay(vibe, 78, 160.5, 0.92);
+    var row = new MusicTrack(119832593, vibe.Title, vibe.Artist, "", 160500, 28459855, CoverCatalog.PlayerCoverUri(art, true));
+    Require(DiscordActivity.YandexLink(heard, [row with { Artist = "Other" }, row]) ==
+        "https://music.yandex.ru/album/28459855/track/119832593" &&
+        DiscordActivity.YandexLink(heard, [row, row with { Id = 123 }]) == null &&
+        DiscordActivity.YandexLink(heard, [row with { DurationMs = 175000 }, row with { Title = "LKML (Live)" },
+            row with { Thumbnail = CoverCatalog.PlayerCoverUri("other/cover", true) }]) == null &&
+        DiscordActivity.Link("yandex", null, 600_000_000_000_000) == null, "Discord My Vibe track matching");
+
+    // Never connect to a real Discord client during tests.
+    string prefix = "lc-test-" + Guid.NewGuid().ToString("N");
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var token = timeout.Token;
+    using var pipe = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 1,
+        PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+    async Task<JsonElement> Receive(int op)
+    {
+        byte[] header = new byte[8];
+        await pipe.ReadExactlyAsync(header, token);
+        Require(BitConverter.ToInt32(header) == op, "Discord opcode");
+        var bytes = new byte[BitConverter.ToInt32(header, 4)];
+        await pipe.ReadExactlyAsync(bytes, token);
+        return JsonSerializer.Deserialize<JsonElement>(bytes);
+    }
+    async Task Reply(int op, object data)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(data);
+        await pipe.WriteAsync(BitConverter.GetBytes(op), token);
+        await pipe.WriteAsync(BitConverter.GetBytes(bytes.Length), token);
+        await pipe.WriteAsync(bytes, token);
+    }
+    var client = new DiscordPresence(prefix);
+    client.Follow(activity, 1000);
+    await pipe.WaitForConnectionAsync(token);
+    Require((await Receive(0)).GetProperty("client_id").GetString() == "1583523423668277370", "Discord handshake");
+    await Reply(1, new { evt = "READY" });
+    var command = await Receive(1);
+    var data = command.GetProperty("args").GetProperty("activity");
+    buttons = data.GetProperty("buttons");
+    Require(buttons.GetArrayLength() == 2 && buttons[0].GetProperty("label").GetString() == "Открыть трек" &&
+        buttons[1].GetProperty("label").GetString() == "LiveChanger на GitHub" &&
+        buttons[1].GetProperty("url").GetString() == project, "Discord track and project buttons");
+    Require(command.GetProperty("cmd").GetString() == "SET_ACTIVITY" && data.GetProperty("type").GetInt32() == 2 &&
+        data.GetProperty("details").GetString() == song.Title && data.GetProperty("state").GetString() == song.Artist &&
+        data.GetProperty("assets").GetProperty("large_image").GetString() == cover &&
+        data.GetProperty("assets").GetProperty("large_text").GetString() == "Spotify" && !data.TryGetProperty("name", out _) &&
+        data.GetProperty("buttons")[0].GetProperty("url").GetString() == activity.Url, "Discord listening payload");
+    await Reply(1, new { evt = "ERROR", nonce = command.GetProperty("nonce").GetString() });
+    command = await Receive(1);
+    data = command.GetProperty("args").GetProperty("activity");
+    Require(data.GetProperty("details").GetString() == song.Title && !data.TryGetProperty("assets", out _) &&
+        !data.TryGetProperty("buttons", out _) && data.GetProperty("timestamps").GetProperty("end").GetInt64() == 1180,
+        "Discord text fallback");
+    await Reply(1, new { nonce = command.GetProperty("nonce").GetString() });
+    await Reply(3, new { ping = 42 });
+    Require((await Receive(4)).GetProperty("ping").GetInt32() == 42 && client.Status == "active", "Discord ping");
+    client.Follow(null, 5000);
+    Require(client.Status == "active", "Discord metadata gap");
+    client.Follow(paused, 5500);
+    command = await Receive(1);
+    data = command.GetProperty("args").GetProperty("activity");
+    Require(data.GetProperty("name").GetString() == "Spotify" && !data.TryGetProperty("timestamps", out _) &&
+        data.GetProperty("buttons")[0].GetProperty("label").GetString() == "Open track" &&
+        data.GetProperty("buttons")[0].GetProperty("url").GetString() == paused.Url &&
+        data.GetProperty("buttons")[1].GetProperty("url").GetString() == project &&
+        data.GetProperty("details").GetString() == "⏸ Песня" && !data.GetProperty("assets").TryGetProperty("large_text", out _) &&
+        data.GetProperty("assets").GetProperty("small_image").GetString() == paused.Icon, "Discord paused header");
+    await Reply(1, new { nonce = command.GetProperty("nonce").GetString() });
+    await Reply(3, new { ping = 43 });
+    Require((await Receive(4)).GetProperty("ping").GetInt32() == 43 && client.Status == "linked", "Discord both buttons");
+    client.Follow(hidden, 8000);
+    command = await Receive(1);
+    data = command.GetProperty("args").GetProperty("activity");
+    Require(!data.TryGetProperty("name", out _) && data.GetProperty("buttons").GetArrayLength() == 1 &&
+        data.GetProperty("buttons")[0].GetProperty("url").GetString() == project &&
+        !data.GetProperty("assets").TryGetProperty("large_text", out _) && !data.GetProperty("assets").TryGetProperty("small_image", out _) &&
+        data.GetProperty("timestamps").GetProperty("start").GetInt64() == hidden.Start, "Discord resume with service hidden");
+    await Reply(1, new { nonce = command.GetProperty("nonce").GetString() });
+    await Reply(3, new { ping = 44 });
+    Require((await Receive(4)).GetProperty("ping").GetInt32() == 44 && client.Status == "project", "Discord project button");
+    client.Follow(null, 13000);
+    Require((await Receive(1)).GetProperty("args").GetProperty("activity").ValueKind == JsonValueKind.Null &&
+        client.Status == "idle", "Discord clear");
+    Console.WriteLine("Discord: heard clock, service options, track and GitHub buttons, local RPC, fallback, gaps, pause, resume and clear checked.");
 }
 
 static void CheckReverb()

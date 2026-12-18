@@ -699,11 +699,45 @@ html.desktop,
   color: var(--accent);
 }
 #storage-breakdown tfoot :is(th, td) { padding-top: 8px; }
-#cache-note {
+#discord-settings .field { grid-template-columns: minmax(0, 1fr) auto; }
+#discord-help {
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  margin: -.15em -.35em;
+  border-radius: 50%;
+  color: var(--muted);
+}
+#discord-help .icon { width: 1.1em; height: 1.1em; }
+#discord-help:is(:hover, :focus-visible) { color: var(--ink); background: #ffffff14; }
+#tooltip[data-discord] { max-width: min(386px, 90%); text-wrap: pretty; }
+#cache-note, #discord-status {
   margin: 3px 12px 0;
   line-height: 1.45;
   font-size: calc(12px + var(--room) * .005);
 }
+#discord-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 1.6em;
+}
+#discord-status > span {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+}
+#discord-status > span::before {
+  content: '';
+  width: .55em;
+  height: .55em;
+  margin-right: .18em;
+  border-radius: 50%;
+  background: #aaaaae;
+}
+#discord-status > [data-ok]::before { background: #65d8a1; }
+#discord-status > [data-warning]::before { background: #f2b66e; }
+#discord-status b { font-weight: 650; color: var(--bright); }
 #clear-cache:disabled { opacity: .5; }
 #hotkey-toggle {
   justify-self: end;

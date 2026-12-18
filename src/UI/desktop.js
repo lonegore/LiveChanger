@@ -526,6 +526,36 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       : bilingual('Кэш сайтов: ', 'Site cache: ') + size(cache));
   }
   cacheExit.onclick = () => send('clearCacheOnExit', !state.clearCacheOnExit);
+  const discord = $('#discord-presence'), discordActivity = $('#discord-activity');
+  const discordTrack = $('#discord-track'), discordGithub = $('#discord-github');
+  $('#discord-help').onclick = scheduleHint;
+  const discordOptions = $('#discord-options'), discordService = $('#discord-service'), discordHeader = $('#discord-header');
+  const discordIconOption = $('#discord-icon-option'), discordIcon = $('#discord-icon'), discordSpeed = $('#discord-speed');
+  discord.onclick = () => send('discordPresence', !state.discordPresence);
+  discordService.onclick = () => send('discordShowService', !state.discordShowService);
+  discordHeader.onclick = () => send('discordServiceHeader', !state.discordServiceHeader);
+  discordIcon.onclick = () => send('discordShowIcon', !state.discordShowIcon);
+  discordSpeed.onclick = () => send('discordShowSpeed', !state.discordShowSpeed);
+  const discordMessages = {
+    off: ['выключен', 'off'],
+    idle: ['ожидание трека', 'waiting for a track'],
+    connecting: ['подключение…', 'connecting…'],
+    offline: ['нет связи', 'offline'],
+    error: ['ошибка', 'error'],
+  };
+  function showDiscordStatus() {
+    const status = state.discordPresence ? state.discordStatus : 'off';
+    const track = status === 'linked', github = track || status === 'project';
+    const active = github || status === 'active';
+    text(discordActivity, active ? bilingual('передан', 'sent') : bilingual(...(discordMessages[status] ?? discordMessages.idle)));
+    discordActivity.parentElement.toggleAttribute('data-ok', active);
+    discordActivity.parentElement.toggleAttribute('data-warning', status === 'offline' || status === 'error');
+    const yes = bilingual('есть', 'yes'), no = bilingual('нет', 'no');
+    text(discordTrack, track ? yes : no);
+    text(discordGithub, github ? yes : no);
+    discordTrack.parentElement.toggleAttribute('data-ok', track);
+    discordGithub.parentElement.toggleAttribute('data-ok', github);
+  }
   clearCache.onclick = () => {
     clearingCache = true;
     showStorage();
@@ -665,6 +695,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#track-behavior').disabled = $('#limit-behavior').disabled = audio.directSelected;
     $('#online-artwork').value = state.onlineArtwork ? 'auto' : 'windows';
     cacheExit.ariaChecked = String(!!state.clearCacheOnExit);
+    discord.ariaChecked = String(!!state.discordPresence);
+    discordOptions.hidden = !state.discordPresence;
+    discordService.ariaChecked = String(!!state.discordShowService);
+    discordHeader.ariaChecked = String(!!state.discordServiceHeader);
+    discordIconOption.hidden = !state.discordServiceHeader;
+    discordIcon.ariaChecked = String(!!state.discordShowIcon);
+    discordSpeed.ariaChecked = String(!!state.discordShowSpeed);
+    showDiscordStatus();
     if (storageLanguage !== language.value) showStorage();
     const help = startHint(audio, devices);
     const label = audio.starting ? '…' : audio.capturing || audio.directMusic || audio.resuming

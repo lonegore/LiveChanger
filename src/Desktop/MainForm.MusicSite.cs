@@ -257,7 +257,7 @@ internal sealed partial class MainForm
             coverWakeUntil = 0;
             LayoutMusicSite();
         }
-        if (IsYandex && !minimized && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
+        if (IsYandex && !minimized && !occluded && !musicBounds.IsEmpty && !readingGlow && now >= nextGlowCheck &&
             settings.Appearance?.SiteGlow != false && musicReady && musicSite?.CoreWebView2 is { } page)
         {
             nextGlowCheck = now + 650;
@@ -700,7 +700,7 @@ internal sealed partial class MainForm
         {
             string json = await core.ExecuteScriptAsync("window.liveChangerGlow?.()");
             if (musicSite?.CoreWebView2 != core || musicNavigation != navigation || !musicReady ||
-                minimized || musicBounds.IsEmpty || settings.Appearance?.SiteGlow == false || json.Length > 16) return;
+                minimized || occluded || musicBounds.IsEmpty || settings.Appearance?.SiteGlow == false || json.Length > 16) return;
             int[]? rgb = JsonSerializer.Deserialize<int[]>(json);
             if (rgb == null && siteGlow == null) return;
             if (rgb != null)
@@ -766,7 +766,7 @@ internal sealed partial class MainForm
     private void LayoutMusicSite()
     {
         if (musicSite is not { } site) return;
-        var bounds = minimized || readingQueue ? Rectangle.Empty : Rectangle.Intersect(ClientRectangle, musicBounds);
+        var bounds = minimized || occluded || readingQueue ? Rectangle.Empty : Rectangle.Intersect(ClientRectangle, musicBounds);
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
             if (!stagedMusicSize.IsEmpty)

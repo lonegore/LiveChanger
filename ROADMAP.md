@@ -66,6 +66,11 @@ LiveChanger processes audio from other apps and plays music from Yandex Music, S
 - [x] Follow Spotify lyrics or choose a version from LRCLIB with word timings.
 - [x] Update LiveChanger and Microsoft WebView2 from Settings while processing is active.
 
+### 1.8.x · Discord Rich Presence
+
+- [x] Show the current track from a built-in service on your Discord profile with artwork, progress and a track link when available.
+- [x] Choose whether to show the service name, icon and playback speed.
+
 ## Planned
 
 ### Next up · Music services
@@ -99,4 +104,3 @@ LiveChanger processes audio from other apps and plays music from Yandex Music, S
 - [ ] Unify audio capture (**Live**) and direct playback of files and music services (**Player**) with shared speed and effects controls.
 - [ ] Add animated artwork.
 - [ ] Add an audio visualizer to the main player.
-- [ ] Show the current track on your Discord profile with Rich Presence.

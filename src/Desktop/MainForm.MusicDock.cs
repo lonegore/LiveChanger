@@ -260,7 +260,8 @@ internal sealed partial class MainForm
         // A tab switch during startup must not make a saved, paused song
         // look like an empty session when the restore deadline expires.
         bool monitorBuffer = (provider == MusicProvider.SoundCloud || IsSpotify) && musicDetected;
-        if (restoreMusicUntil == 0 && !monitorBuffer && ((!watchingMusic && !MusicSelected) || minimized)) return;
+        if (restoreMusicUntil == 0 && !monitorBuffer && ((!watchingMusic && !MusicSelected) ||
+            (minimized && !(settings.DiscordPresence && MusicSelected)))) return;
         if (!musicReady || readingDock || musicRequest != null || wavePending ||
             musicSite?.CoreWebView2 is not { } core || Environment.TickCount64 < nextDockCheck) return;
         if (IsSpotify && !provider.IsPlayer(core.Source)) return;
@@ -449,9 +450,10 @@ internal sealed partial class MainForm
                 bool wasActive = KeepMusicActive;
                 dockState = state.Volume is >= 0 and <= 100 && state.Mute is 1 or 2
                     ? state : state with { Volume = null };
-                if (wasActive != KeepMusicActive && (minimized || musicBounds.IsEmpty) && musicSite is { } site)
+                if (wasActive != KeepMusicActive && (minimized || occluded || musicBounds.IsEmpty) && musicSite is { } site)
                     SetMemoryTarget(site, !KeepMusicActive);
                 if (MusicSelected && mediaSession == null) ReadWebTrack(state);
+                if (MusicSelected) track?.RememberSiteTrack(provider, state.Title, state.Artist, state.Identity, state.TrackId);
                 if (provider == MusicProvider.SoundCloud)
                 {
                     UpdateSoundCloudBuffer(state);
@@ -518,6 +520,11 @@ internal sealed partial class MainForm
             if (MusicSelected)
             {
                 if (mediaSession == null) ReadWebTrack(snapshot);
+                track?.RememberSiteTrack(provider, snapshot.Title, snapshot.Artist, snapshot.Identity, snapshot.TrackId);
+                // Yandex sometimes adds a version or producer only to the visible credits.
+                // Match the site's Media Session separately; its track ID may already have changed.
+                if (track is { Site: null } && snapshot.ArtworkTitle is { } mediaTitle && snapshot.ArtworkArtist is { } mediaArtist)
+                    track.RememberSiteTrack(provider, mediaTitle, mediaArtist, null, 0);
                 if (settings.OnlineArtwork && IsYandex)
                     track?.RememberYandexTrack(snapshot.Title, snapshot.Artist, snapshot.TrackId);
                 if (settings.OnlineArtwork && snapshot.Cover is { } key &&

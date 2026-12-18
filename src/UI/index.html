@@ -81,6 +81,9 @@
         <rect x="2" y="5" width="20" height="14" rx="3"/>
         <path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6"/>
       </symbol>
+      <symbol id="presence-icon" viewBox="0 0 24 24">
+        <path d="M8 18H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-5l-5 4zM8 10v2m4-5v7m4-5v3"/>
+      </symbol>
       <symbol id="storage-icon" viewBox="0 0 24 24">
         <ellipse cx="12" cy="5" rx="8" ry="3"/>
         <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/>
@@ -1167,7 +1170,7 @@
                     <span id="liquid-lyrics-label" data-en="Liquid lyrics">Жидкий текст песен</span>
                     <button role="switch" name="liquidLyrics" aria-checked="false" aria-labelledby="liquid-lyrics-label" aria-controls="lyric-glass-settings"></button>
                   </div>
-                  <div class="fields" id="lyric-glass-settings" hidden>
+                  <div class="fields dependent-fields" id="lyric-glass-settings" hidden>
                     <label class="field">
                       <span data-en="Lyric highlights">Блики на буквах</span>
                       <span class="painted-slider"><input type="range" name="lyricHighlights" max="100" value="25" /></span>
@@ -1350,6 +1353,41 @@
                   <p class="muted" id="sc-note"></p>
                   <p id="sc-status" role="status"></p>
                   <button class="action" id="sc-apply" hidden></button>
+                </div>
+              </div>
+            </section>
+            <section class="group" id="discord-settings" data-icon="presence-icon">
+              <h2>Discord<button id="discord-help" aria-label="Как работает статус в Discord" data-en-label="How Discord activity works" aria-describedby="discord-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none"/></svg></button></h2>
+              <span id="discord-note" hidden data-en="Play music in a built-in service with Discord open on your computer. Discord receives the track, artist, progress and available artwork.&#10;&#10;Show the service name to share a track link. If Yandex Music provides no link, LiveChanger searches its catalog by artist and title.&#10;&#10;The indicators show what Discord accepted. Only other people can see the buttons, subject to your privacy settings.">Включи музыку во встроенном сервисе и открой Discord на компьютере. В Discord передаются трек, исполнитель, прогресс и доступная обложка.&#10;&#10;Для ссылки на трек покажи название сервиса. Если Яндекс Музыка не даёт ссылку, LiveChanger ищет трек в её каталоге по исполнителю и названию.&#10;&#10;Индикаторы показывают, что принял Discord. Кнопки видны только другим людям с учётом настроек приватности.</span>
+              <div class="fields">
+                <div class="field">
+                  <span id="discord-label" data-en="Show the current track on my Discord profile">Показывать трек в профиле Discord</span>
+                  <button id="discord-presence" role="switch" aria-checked="false" aria-labelledby="discord-label" aria-controls="discord-options"></button>
+                </div>
+                <div class="fields dependent-fields" id="discord-options" hidden>
+                  <div class="field">
+                    <span id="discord-service-label" data-en="Show the service below the artist">Показывать сервис под исполнителем</span>
+                    <button id="discord-service" role="switch" aria-checked="true" aria-labelledby="discord-service-label"></button>
+                  </div>
+                  <div class="field">
+                    <span id="discord-header-label" data-en="Use the service name instead of LiveChanger in the header">Название сервиса вместо LiveChanger в заголовке</span>
+                    <button id="discord-header" role="switch" aria-checked="false" aria-labelledby="discord-header-label" aria-controls="discord-icon-option"></button>
+                  </div>
+                  <div class="fields dependent-fields" id="discord-icon-option" hidden>
+                    <div class="field">
+                      <span id="discord-icon-label" data-en="Show the service icon on the cover">Показывать значок сервиса на обложке</span>
+                      <button id="discord-icon" role="switch" aria-checked="true" aria-labelledby="discord-icon-label"></button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span id="discord-speed-label" data-en="Show playback speed next to the artist">Показывать скорость рядом с исполнителем</span>
+                    <button id="discord-speed" role="switch" aria-checked="false" aria-labelledby="discord-speed-label"></button>
+                  </div>
+                </div>
+                <div class="muted" id="discord-status" role="status" aria-atomic="true">
+                  <span><span data-en="Activity:">Статус:</span> <b id="discord-activity"></b></span>
+                  <span><span data-en="Track link:">Ссылка на трек:</span> <b id="discord-track"></b></span>
+                  <span>GitHub: <b id="discord-github"></b></span>
                 </div>
               </div>
             </section>

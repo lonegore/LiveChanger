@@ -645,15 +645,17 @@ function hintText(node) {
 }
 function scheduleHint(event) {
   const node = event.target.closest('button, [data-hint], select[aria-describedby], .effects input[type=range], .track h1, .track p');
-  if (node === hintTarget || event.pointerType === 'touch') return;
+  const clicked = event.type === 'click';
+  if (!clicked && (node === hintTarget || event.pointerType === 'touch')) return;
   hideHint();
   if (!node || node.closest('header') || (event.type === 'focusin' && !node.matches(':focus-visible'))) return;
   hintTarget = node;
   hintTimer = setTimeout(() => {
-    if (!node.isConnected || !node.matches(':hover, :focus-visible') || !node.offsetWidth) return;
+    if (!node.isConnected || (!clicked && !node.matches(':hover, :focus-visible')) || !node.offsetWidth) return;
     if (speedTrack.hasAttribute('data-show-tip') || node.matches('select:open')) return;
     const message = hintText(node);
     if (!message) return;
+    tooltip.toggleAttribute('data-discord', node.id === 'discord-help');
     tooltip.textContent = message;
     const bounds = tooltip.parentElement.getBoundingClientRect();
     const box = node.getBoundingClientRect();
@@ -685,7 +687,7 @@ function scheduleHint(event) {
     tooltip.style.left = `${Math.max(8, Math.min(x, bounds.width - width - 8))}px`;
     tooltip.style.top = `${Math.min(y, bounds.height - height - 10)}px`;
     tooltip.dataset.visible = '';
-  }, node === cover ? 950 : 500);
+  }, clicked ? 0 : node === cover ? 950 : 500);
 }
 document.addEventListener('pointerover', scheduleHint);
 document.addEventListener('focusin', scheduleHint);

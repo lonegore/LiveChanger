@@ -72,6 +72,11 @@ internal sealed record AppSettings
     public bool PreserveFullBuffer { get; init; }
     public bool OnlineArtwork { get; init; } = true;
     public bool ClearCacheOnExit { get; init; }
+    public bool DiscordPresence { get; init; }
+    public bool DiscordShowService { get; init; } = true;
+    public bool DiscordServiceHeader { get; init; }
+    public bool DiscordShowIcon { get; init; } = true;
+    public bool DiscordShowSpeed { get; init; }
     public int WindowWidth { get; init; }
     public int WindowHeight { get; init; }
     public bool Maximized { get; init; }

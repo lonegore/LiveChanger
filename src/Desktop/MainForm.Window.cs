@@ -150,13 +150,14 @@ internal sealed partial class MainForm
     {
         if (occluded == covered || !pageReady || IsDisposed || Disposing) return;
         occluded = covered;
+        LayoutMusicSite();
         SendWindowState();
         if (!covered) SendState();
     }
 
     private void SendWindowState()
     {
-        // Only the local renderer sleeps when covered. Keep the service, audio and media clock running.
+        // Stop drawing without suspending the page, its audio or the media clock.
         Send(new { type = "window", nativeDrag, maximized, minimized = minimized || occluded });
         SetMemoryTarget(web, minimized || occluded);
         if (musicSite != null) SetMemoryTarget(musicSite, !KeepMusicActive && (minimized || !musicSite.Visible));

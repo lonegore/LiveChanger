@@ -11,6 +11,9 @@ internal sealed partial class MainForm : Form, IMessageFilter
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
+    private readonly DiscordPresence discord = new();
+    private CancellationTokenSource? discordSearch;
+    private (long Key, string? Url) discordLink;
     private Endpoint[] endpoints = [];
     private AudioProcess[] processes = [];
     private MediaChoice[] sessions = [];
@@ -94,9 +97,11 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 Stop(new($"Аудиопоток остановлен: {failure.Message}", $"Audio stream stopped: {failure.Message}"));
             else if (audio?.SourceExited == true)
                 Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
-            if ((directMusic || bassPreview) && !IsSpotify && !minimized && !readingMusicClock) _ = SyncMusicAsync();
+            if ((directMusic || bassPreview) && !IsSpotify && (!minimized || settings.DiscordPresence) && !readingMusicClock)
+                _ = SyncMusicAsync();
             PollMusicTrack();
             PollMedia();
+            if (settings.DiscordPresence) SyncDiscord();
             if (pendingStart != null) TryResumeProcessing();
             SyncDryOutput();
             if ((!minimized || pendingStart != null) && !checkingSource && Environment.TickCount64 >= nextSourceCheck &&
@@ -113,6 +118,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
         };
         FormClosed += (_, _) =>
         {
+            discord.Clear();
+            discordSearch?.Cancel();
             updateRequest?.Cancel();
             runtimeRequest?.Cancel();
             lyricRead?.Cancel();
@@ -129,6 +136,65 @@ internal sealed partial class MainForm : Form, IMessageFilter
             UnbindMedia();
             Stop();
         };
+    }
+
+    private void SyncDiscord()
+    {
+        // Never publish arbitrary browser tabs or other Windows media sessions.
+        if (!settings.DiscordPresence || !byProcess || !MusicSelected || !musicDetected)
+        {
+            discordSearch?.Cancel();
+            discordLink = default;
+            discord.Clear();
+            return;
+        }
+        var rate = DisplayRate(audio?.Queue.Status);
+        bool buffering = rate == 0 && IsPlaying && audio?.IsPaused != true && heardDisplay is { Duration: > 0 };
+        var activity = !musicReady || buffering ? null :
+            DiscordActivity.Create(heardDisplay, rate, provider, settings.Appearance?.Language == "en",
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds(), settings.DiscordShowService, settings.DiscordServiceHeader,
+                settings.DiscordShowSpeed, settings.DiscordShowIcon);
+        if (activity is { Url: null } && IsYandex && (settings.DiscordShowService || settings.DiscordServiceHeader) &&
+            heardDisplay is { Duration: > 0 } heard && !MusicTrack.IsStandalone(currentTrack) &&
+            heard.Track.Title.Length <= 240 && heard.Track.Artist.Length is > 0 and <= 240)
+        {
+            if (discordLink.Key == activity.Key)
+            {
+                if (discordLink.Url != null) activity = activity with { Url = discordLink.Url };
+            }
+            else if (discord.Status is "project" or "linked" or "active")
+            {
+                discordSearch?.Cancel();
+                discordLink = (activity.Key, null);
+                discordSearch = new CancellationTokenSource();
+                _ = FindDiscordLinkAsync(heard, discordSearch);
+            }
+        }
+        else
+        {
+            discordSearch?.Cancel();
+            discordLink = default;
+        }
+        discord.Follow(activity, Environment.TickCount64);
+    }
+
+    private async Task FindDiscordLinkAsync(MediaDisplay heard, CancellationTokenSource request)
+    {
+        try
+        {
+            // Give the site time to publish a direct link after a skip.
+            await Task.Delay(400, request.Token);
+            var song = heard.Track;
+            var page = await YandexMusic.SearchAsync($"{song.Artist} {song.Title}", 0, request.Token);
+            if (!request.IsCancellationRequested && heardDisplay?.Track == song && song.TrackUrl == null)
+                discordLink = (song.Key, DiscordActivity.YandexLink(heard, page.Tracks));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or OperationCanceledException) { }
+        finally
+        {
+            if (discordSearch == request) discordSearch = null;
+            request.Dispose();
+        }
     }
 
     private void SaveSettings(AppSettings updated)
@@ -667,6 +733,26 @@ internal sealed partial class MainForm : Form, IMessageFilter
             case "clearCacheOnExit" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 SaveSettings(settings with { ClearCacheOnExit = value.GetBoolean() });
                 break;
+            case "discordPresence" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SaveSettings(settings with { DiscordPresence = value.GetBoolean() });
+                SyncDiscord();
+                break;
+            case "discordShowService" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SaveSettings(settings with { DiscordShowService = value.GetBoolean() });
+                SyncDiscord();
+                break;
+            case "discordServiceHeader" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SaveSettings(settings with { DiscordServiceHeader = value.GetBoolean() });
+                SyncDiscord();
+                break;
+            case "discordShowIcon" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SaveSettings(settings with { DiscordShowIcon = value.GetBoolean() });
+                SyncDiscord();
+                break;
+            case "discordShowSpeed" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SaveSettings(settings with { DiscordShowSpeed = value.GetBoolean() });
+                SyncDiscord();
+                break;
             case "checkUpdate":
                 if (text == "auto") _ = UpdateRuntimeAsync(install: false, automatic: true);
                 await CheckUpdateAsync(automatic: text == "auto");
@@ -944,6 +1030,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
             },
             onlineArtwork = settings.OnlineArtwork,
             clearCacheOnExit = settings.ClearCacheOnExit,
+            discordPresence = settings.DiscordPresence,
+            discordShowService = settings.DiscordShowService,
+            discordServiceHeader = settings.DiscordServiceHeader,
+            discordShowIcon = settings.DiscordShowIcon,
+            discordShowSpeed = settings.DiscordShowSpeed,
+            discordStatus = discord.Status,
             audio = new
             {
                 byProcess,

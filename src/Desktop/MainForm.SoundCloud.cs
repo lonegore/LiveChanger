@@ -18,7 +18,7 @@ internal sealed partial class MainForm
     // press play, reload, seek or reset the audio queue to unstick a download.
     private void UpdateSoundCloudBuffer(DockState state)
     {
-        if (!state.NeedsBuffer || !state.Playing || (!minimized && !musicBounds.IsEmpty))
+        if (!state.NeedsBuffer || !state.Playing || (!minimized && !occluded && !musicBounds.IsEmpty))
         {
             nextSoundCloudWake = 0;
             if (soundCloudWakeUntil == 0) return;

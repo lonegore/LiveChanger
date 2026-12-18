@@ -98,6 +98,8 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public bool NeedsCoverUpgrade => !playerMissingArtwork && artworkEdge < 1000;
     public bool CanUpgradeTo(int edge) => edge > artworkEdge;
     public string? PlayerCover { get; private set; }
+    public MusicProvider? Site { get; private set; }
+    public string? TrackUrl { get; private set; }
     public long YandexTrackId { get; private set; }
     private string? playerIdentity;
     private bool recovering;
@@ -114,6 +116,14 @@ internal sealed class TrackInfo(string title, string artist, string album)
 
     // Store the website identifiers with this observation. By the time the FIFO
     // reaches it the web player may already be showing another album.
+    public void RememberSiteTrack(MusicProvider provider, string name, string performer, string? identity, long id)
+    {
+        if (TrackUrl != null || !Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+        Site = provider;
+        TrackUrl = DiscordActivity.Link(provider.Service, identity, id);
+    }
+
     public void RememberYandexTrack(string name, string performer, long id)
     {
         if (id > 0 && id != YandexTrackId && NeedsCoverUpgrade &&

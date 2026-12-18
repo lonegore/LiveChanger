@@ -69,6 +69,16 @@ The integration depends on the Yandex web player. Full playback and personal rec
 
 </details>
 
+## Discord Rich Presence
+
+Open the Discord desktop app and turn on **Settings → Discord → Show the current track on my Discord profile** in LiveChanger. This is off by default. Check Discord's activity privacy settings to choose who can see it.
+
+LiveChanger shares the track title, artist, progress and available artwork from built-in services. You can show the service below the artist or use it in the header instead of LiveChanger. With the service in the header, turn off **Show the service icon on the cover** to keep just the track artwork. Hiding the service name in both places also hides its icon and the track link.
+
+Other people viewing your activity see **LiveChanger on GitHub** and, when the service is visible and a public link is available, **Open track**. If Yandex Music provides no direct link, LiveChanger searches Yandex’s public catalog by artist and title and checks the duration and available artwork. Ambiguous matches are skipped. Settings shows which buttons were sent, since Discord hides them from the profile owner.
+
+The timer follows the audio you hear, including buffer delay and speed changes. At ×0.75, a three-minute song takes four minutes on Discord. Turn on **Show playback speed next to the artist** to display the current speed, such as “×0.92”. This is off by default. Pausing keeps the card visible with a pause symbol and hides the timer and speed. External apps and whole-computer capture are excluded.
+
 ## Synced lyrics
 
 In **Player**, click **Lyrics**. When word timings are available, Marble and Liquid Glass automatically highlight words as you hear them. With ordinary timestamps, the whole line lights up instead. Click a line to jump to it when seeking is available.
