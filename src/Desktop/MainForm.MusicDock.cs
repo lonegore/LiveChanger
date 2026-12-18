@@ -12,7 +12,8 @@ internal sealed partial class MainForm
         double[]? Clock = null, long TrackId = 0, long AlbumId = 0, MusicCredit[]? Artists = null,
         string? ArtworkTitle = null, string? ArtworkArtist = null, bool? HasArtwork = null, bool NeedsModes = false,
         bool NeedsBuffer = false, bool LoginRequired = false, string? Identity = null, bool Mix = false,
-        bool NeedsTrack = false, bool SpeedRejected = false, bool NeedsLike = false, bool SiteLyricsOpen = false);
+        bool NeedsTrack = false, bool SpeedRejected = false, bool NeedsLike = false, bool SiteLyricsOpen = false,
+        string[]? MediaCredits = null);
 
     private DockState? dockState;
     private long nextDockCheck;
@@ -430,7 +431,17 @@ internal sealed partial class MainForm
         {
             async Task<DockState?> SnapshotAsync()
             {
-                string json = await core.ExecuteScriptAsync("window.liveChangerDock?.()");
+                // Read the site's Media Session in the same snapshot, independently of artwork.
+                string json = await core.ExecuteScriptAsync("""
+                    (() => {
+                      const song = window.liveChangerDock?.();
+                      const meta = navigator.mediaSession?.metadata;
+                      if (song && meta?.title && meta.title.length <= 240 && meta.artist.length <= 240 &&
+                          (meta.title !== song.title || meta.artist !== song.artist))
+                        return { ...song, mediaCredits: [meta.title, meta.artist] };
+                      return song;
+                    })()
+                    """);
                 if (musicSite?.CoreWebView2 != core || navigation != musicNavigation || !musicReady || musicRequest != null || wavePending ||
                     json.Length > 12000) return null;
                 return JsonSerializer.Deserialize<DockState>(json, WebJson) is
@@ -448,12 +459,15 @@ internal sealed partial class MainForm
             {
                 if (state.Key != provider.Service) return false;
                 bool wasActive = KeepMusicActive;
-                dockState = state.Volume is >= 0 and <= 100 && state.Mute is 1 or 2
-                    ? state : state with { Volume = null };
+                dockState = state with
+                {
+                    MediaCredits = null,
+                    Volume = state.Volume is >= 0 and <= 100 && state.Mute is 1 or 2 ? state.Volume : null
+                };
                 if (wasActive != KeepMusicActive && (minimized || occluded || musicBounds.IsEmpty) && musicSite is { } site)
                     SetMemoryTarget(site, !KeepMusicActive);
                 if (MusicSelected && mediaSession == null) ReadWebTrack(state);
-                if (MusicSelected) track?.RememberSiteTrack(provider, state.Title, state.Artist, state.Identity, state.TrackId);
+                if (MusicSelected) track?.RememberSiteTrack(provider, state.Title, state.Artist, state.Identity, state.TrackId, state.MediaCredits);
                 if (provider == MusicProvider.SoundCloud)
                 {
                     UpdateSoundCloudBuffer(state);
@@ -502,6 +516,7 @@ internal sealed partial class MainForm
                 AlbumId = state.AlbumId > 0 ? state.AlbumId : queuedTrack?.AlbumId ?? 0,
                 ArtworkTitle = null,
                 ArtworkArtist = null,
+                MediaCredits = null,
                 Artists = artists,
                 Volume = state.Volume is >= 0 and <= 100 ? state.Volume : null,
                 Queue = queued,
@@ -520,11 +535,7 @@ internal sealed partial class MainForm
             if (MusicSelected)
             {
                 if (mediaSession == null) ReadWebTrack(snapshot);
-                track?.RememberSiteTrack(provider, snapshot.Title, snapshot.Artist, snapshot.Identity, snapshot.TrackId);
-                // Yandex sometimes adds a version or producer only to the visible credits.
-                // Match the site's Media Session separately; its track ID may already have changed.
-                if (track is { Site: null } && snapshot.ArtworkTitle is { } mediaTitle && snapshot.ArtworkArtist is { } mediaArtist)
-                    track.RememberSiteTrack(provider, mediaTitle, mediaArtist, null, 0);
+                track?.RememberSiteTrack(provider, snapshot.Title, snapshot.Artist, snapshot.Identity, snapshot.TrackId, snapshot.MediaCredits);
                 if (settings.OnlineArtwork && IsYandex)
                     track?.RememberYandexTrack(snapshot.Title, snapshot.Artist, snapshot.TrackId);
                 if (settings.OnlineArtwork && snapshot.Cover is { } key &&

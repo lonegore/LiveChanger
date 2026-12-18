@@ -88,6 +88,21 @@ static async Task CheckDiscordAsync()
 {
     const string path = "/track/0123456789ABCDEFGHIJKL";
     const string project = "https://github.com/lonegore/LiveChanger";
+    foreach (var provider in new[] { MusicProvider.Yandex, MusicProvider.Spotify, MusicProvider.SoundCloud, MusicProvider.Vk })
+    {
+        var current = new TrackInfo("Song", "Artist", "");
+        var playingNow = new MediaDisplay(current, 45, 145, 0.9);
+        string identity = provider == MusicProvider.Vk ? "-1_42" : provider == MusicProvider.SoundCloud ? "/artist/song" : path;
+        current.RememberSiteTrack(provider, "Song (Live)", "Artist", identity, 42, ["Song", "Other"]);
+        Require(current.Site == null, "Discord must not combine credits from two songs");
+        current.RememberSiteTrack(provider, "Song (Live)", "Artist", identity, 42, ["Song (Live)", "Artist"]);
+        Require(current.Site == null, "Discord must not strip version labels");
+        current.RememberSiteTrack(provider, "Song (Extra credits)", "Artist", identity, 42, ["Song", "Artist"]);
+        Require(DiscordActivity.Create(playingNow, 0.9, provider, false, 1000) is { Title: "Song", Url: null, Image: null },
+            "Discord Media Session match without cover or unrelated link");
+        current.RememberSiteTrack(provider, "Song", "Artist", identity, 42);
+        Require(current.TrackUrl != null, "Discord link when player credits catch up");
+    }
     var song = new TrackInfo("Песня", "Artist", "");
     const string cover = "https://i.scdn.co/image/ab67616d0000b2730123456789abcdef01234567";
     song.RememberSpotifyCover(song.Title, song.Artist, cover);

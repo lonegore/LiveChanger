@@ -116,12 +116,23 @@ internal sealed class TrackInfo(string title, string artist, string album)
 
     // Store the website identifiers with this observation. By the time the FIFO
     // reaches it the web player may already be showing another album.
-    public void RememberSiteTrack(MusicProvider provider, string name, string performer, string? identity, long id)
+    public void RememberSiteTrack(MusicProvider provider, string name, string performer, string? identity, long id,
+        string[]? mediaCredits = null)
     {
-        if (TrackUrl != null || !Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
-            !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
-        Site = provider;
-        TrackUrl = DiscordActivity.Link(provider.Service, identity, id);
+        if (TrackUrl != null) return;
+        bool MatchesCredits(string title, string artist) =>
+            Title.Trim().Equals(title.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            Artist.Trim().Equals(artist.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        if (MatchesCredits(name, performer))
+        {
+            Site = provider;
+            TrackUrl = DiscordActivity.Link(provider.Service, identity, id);
+        }
+        // The visible title can include extra credits or already point at the next song.
+        // A matching Media Session confirms the source, never the visible link.
+        else if (Site == null && mediaCredits is [string mediaTitle, string mediaArtist] && MatchesCredits(mediaTitle, mediaArtist))
+            Site = provider;
     }
 
     public void RememberYandexTrack(string name, string performer, long id)
