@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LiveChanger;
 
 internal readonly record struct CoverQuery(string Artist, string Title, string Album, int Seconds, long YandexId = 0);
-internal readonly record struct CatalogCover(string Source, string Image, int Edge);
+internal readonly record struct CatalogCover(string Source, string Image, int Edge, Uri Address);
 
 internal static class CoverCatalog
 {
@@ -118,7 +118,7 @@ internal static class CoverCatalog
             string? type = picture.RawFormat.Equals(ImageFormat.Jpeg) ? "jpeg" :
                 picture.RawFormat.Equals(ImageFormat.Png) ? "png" : null;
             if (type == null) return null;
-            return new CatalogCover(source, $"data:image/{type};base64," + Convert.ToBase64String(bytes), picture.Width);
+            return new CatalogCover(source, $"data:image/{type};base64," + Convert.ToBase64String(bytes), picture.Width, uri);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or ArgumentException or
             InvalidOperationException or System.Runtime.InteropServices.ExternalException or

@@ -150,10 +150,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
         var rate = DisplayRate(audio?.Queue.Status);
         bool buffering = rate == 0 && IsPlaying && audio?.IsPaused != true && heardDisplay is { Duration: > 0 };
+        // SendState skips artwork lookup while minimized. Keep it tied to the heard track.
+        if (minimized && IsYandex && musicReady && heardDisplay?.Track.Site == provider)
+            SyncCoverLookup(heardDisplay);
         var activity = !musicReady || buffering ? null :
             DiscordActivity.Create(heardDisplay, rate, provider, settings.Appearance?.Language == "en",
                 DateTimeOffset.UtcNow.ToUnixTimeSeconds(), settings.DiscordShowService, settings.DiscordServiceHeader,
-                settings.DiscordShowSpeed, settings.DiscordShowIcon);
+                settings.DiscordShowSpeed, settings.DiscordShowIcon,
+                settings.OnlineArtwork && lookupTrack == heardDisplay?.Track ? catalogCover : null);
         if (activity is { Url: null } && IsYandex && (settings.DiscordShowService || settings.DiscordServiceHeader) &&
             heardDisplay is { Duration: > 0 } heard && !MusicTrack.IsStandalone(currentTrack) &&
             heard.Track.Title.Length <= 240 && heard.Track.Artist.Length is > 0 and <= 240)

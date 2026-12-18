@@ -46,7 +46,7 @@ internal sealed partial record DiscordActivity(long Key, string Title, string Ar
 
     internal static DiscordActivity? Create(MediaDisplay? display, double rate, MusicProvider provider,
         bool english, long now, bool showService = true, bool serviceHeader = false, bool showSpeed = false,
-        bool showIcon = true)
+        bool showIcon = true, CatalogCover? catalogCover = null)
     {
         if (display is not { } song || song.Track.Site != provider || rate is not (0 or >= 0.1 and <= 4) ||
             !double.IsFinite(song.Position) || song.Position < 0 || song.Duration is not (>= 0 and <= 86400) ||
@@ -66,6 +66,9 @@ internal sealed partial record DiscordActivity(long Key, string Title, string Ar
             _ => (english ? "Yandex Music" : "Яндекс Музыка", CoverCatalog.PlayerCoverUri(cover),
                 "https://music.yandex.ru/apple-touch-icon.png")
         };
+        // Yandex can omit the artwork entirely. Reuse the validated download the player displays.
+        if (provider == MusicProvider.Yandex && catalogCover is { Source: "Yandex" or "Deezer" } found)
+            image = found.Address;
         string? artwork = image is { Query.Length: 0, Fragment.Length: 0, AbsoluteUri.Length: <= 256 }
             ? image.AbsoluteUri : null;
         // Discord advances at wall-clock speed. Scale both bounds to preserve the heard fraction.

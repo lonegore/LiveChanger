@@ -147,6 +147,21 @@ static async Task CheckDiscordAsync()
             row with { Thumbnail = CoverCatalog.PlayerCoverUri("other/cover", true) }]) == null &&
         DiscordActivity.Link("yandex", null, 600_000_000_000_000) == null, "Discord My Vibe track matching");
 
+    var missing = new TrackInfo("Song", "Artist", "");
+    missing.RememberSiteTrack(MusicProvider.Yandex, missing.Title, missing.Artist, null, 123);
+    var playing = new MediaDisplay(missing, 31, 150, 0.88);
+    var fallback = new CatalogCover("Deezer", "data:image/jpeg;base64,AA==", 1000,
+        new Uri("https://cdn-images.dzcdn.net/images/cover/album/1000x1000.jpg"));
+    DiscordActivity WithCover(CatalogCover? image) =>
+        DiscordActivity.Create(playing, 0.88, MusicProvider.Yandex, true, 1000, catalogCover: image)!;
+    var updated = WithCover(fallback);
+    Require(!updated.SameAs(WithCover(null)) && updated.Url == "https://music.yandex.ru/track/123" &&
+        JsonSerializer.SerializeToElement(updated.Payload()).GetProperty("assets").GetProperty("large_image").GetString()
+            == fallback.Address.AbsoluteUri &&
+        WithCover(fallback with { Address = new Uri(fallback.Address, "?token=private") }).Image == null &&
+        DiscordActivity.Create(display, 1, MusicProvider.Spotify, true, 1000, catalogCover: fallback)?.Image == cover,
+        "Discord uses the player's public fallback artwork without changing the service");
+
     // Never connect to a real Discord client during tests.
     string prefix = "lc-test-" + Guid.NewGuid().ToString("N");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
