@@ -72,6 +72,7 @@ switch (args.FirstOrDefault())
         CheckCoverSearch();
         CheckServices();
         CheckHotkeys();
+        CheckWindowOcclusion();
         CheckLiquidLyrics();
         CheckLyricSources();
         CheckBrowserStorage();
@@ -627,6 +628,18 @@ static void CheckHotkeys()
     bindings["unknown"] = 0;
     Require(hotkeys.Validated() == null, "Unknown hotkey action");
     Console.WriteLine("Hotkeys: defaults, duplicates, reserved keys and cleared bindings checked.");
+}
+
+static void CheckWindowOcclusion()
+{
+    var player = new System.Drawing.Rectangle(-900, 20, 1200, 720);
+    var left = new System.Drawing.Rectangle(-1200, 0, 1200, 900);
+    var right = new System.Drawing.Rectangle(0, 0, 900, 900);
+    Require(WindowOcclusion.FullyCovered(player, [left, right]), "Adjacent windows cover the player.");
+    Require(!WindowOcclusion.FullyCovered(player, [left, left]), "Overlapping windows leave part visible.");
+    right.X++;
+    Require(!WindowOcclusion.FullyCovered(player, [left, right]), "A one-pixel gap must keep rendering active.");
+    Console.WriteLine("Window: multiple monitors, overlap and partial visibility checked.");
 }
 
 static void CheckBrowserStorage()

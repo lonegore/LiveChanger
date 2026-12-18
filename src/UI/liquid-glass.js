@@ -998,7 +998,7 @@ function lookOn() {
 }
 function patrol() {
   clearTimeout(rounds);
-  if (lookers.size && !document.hidden) {
+  if (lookers.size && !document.hidden && !document.documentElement.hasAttribute("data-sleeping")) {
     lookSoon();
     rounds = setTimeout(patrol, 280);
   }
@@ -1015,6 +1015,7 @@ function onMove(fn) {
   for (const n of ["transitionrun", "transitionstart", "animationstart"]) addEventListener(n, lookOn, { capture: true, passive: true });
   for (const n of ["click", "keydown"]) addEventListener(n, lookSoon, { capture: true, passive: true });
   document.addEventListener("visibilitychange", patrol);
+  new MutationObserver(patrol).observe(document.documentElement, { attributeFilter: ["data-sleeping"] });
   patrol();
 }
 

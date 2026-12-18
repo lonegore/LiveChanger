@@ -164,7 +164,7 @@ function startMarble(panel, wing) {
     if (canvas.parentElement !== target) target.append(canvas);
     return target;
   }
-  const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
   if (!gl) return audio ? null : flatMarble(layer, canvas, visibleLayer);
   const vertexSource = `
     attribute vec2 point;
@@ -251,7 +251,7 @@ function startMarble(panel, wing) {
 
   let paintedTarget;
   const period = audio ? 18800 : 9600;
-  let pendingStone;
+  let sheet, uploaded = false;
   let ready = false,
     dirty = true;
   const resize = new ResizeObserver(() => {
@@ -294,10 +294,10 @@ function startMarble(panel, wing) {
     }
     // Resizing a context can wait for outstanding GPU transfers. Size the
     // drawing buffer before submitting the sheet, especially on first use.
-    if (pendingStone) {
-      const { width, height, pixels } = pendingStone;
+    if (sheet && !uploaded) {
+      const { width, height, pixels } = sheet;
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, width, height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, pixels);
-      pendingStone = null;
+      uploaded = true;
     }
     if (audio) {
       const ratio = canvas.clientWidth / canvas.clientHeight / (3840 / 205);
@@ -330,7 +330,7 @@ function startMarble(panel, wing) {
       $('.music-site').prepend(source);
     } else {
       gl.uniform2f(u.travel, 600 / stoneSheet.naturalWidth, 128 / stoneSheet.naturalHeight);
-      pendingStone = source; // Upload on first visible paint, not at app startup.
+      sheet = source; // Upload on first visible paint, not at app startup.
     }
     layer.append(canvas);
     ready = true;
@@ -347,6 +347,12 @@ function startMarble(panel, wing) {
 
   return {
     paint,
+    trim() {
+      // Keep the current view ready to present. Inactive tabs can reuse the shared sheet later.
+      if (!ready || !uploaded || (marbleVisible && visibleLayer())) return;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 1, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, null);
+      uploaded = false;
+    },
     get ready() {
       return ready;
     },

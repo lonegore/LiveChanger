@@ -14,7 +14,7 @@ internal sealed partial class MainForm
     private const int ThickFrame = 0x00040000;
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly WebView2 web = new() { DefaultBackgroundColor = Color.FromArgb(16, 16, 17), AllowExternalDrop = true };
-    private bool pageReady, nativeDrag, maximized, minimized, restorePending, sizing;
+    private bool pageReady, nativeDrag, maximized, minimized, occluded, restorePending, sizing;
     private int dragEdge, dragFrame;
     private Point dragOrigin;
     private Rectangle dragBounds, requestedBounds, drawingBounds;
@@ -131,6 +131,7 @@ internal sealed partial class MainForm
             return;
         bool wasMinimized = minimized;
         minimized = hidden;
+        if (hidden) occluded = false;
         if (!hidden)
             maximized = WindowState == FormWindowState.Maximized;
         if (!pageReady || IsDisposed || Disposing) return;
@@ -139,10 +140,25 @@ internal sealed partial class MainForm
         if (wasMinimized) SendState();
     }
 
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (occluded) SetOccluded(false);
+    }
+
+    private void SetOccluded(bool covered)
+    {
+        if (occluded == covered || !pageReady || IsDisposed || Disposing) return;
+        occluded = covered;
+        SendWindowState();
+        if (!covered) SendState();
+    }
+
     private void SendWindowState()
     {
-        Send(new { type = "window", nativeDrag, maximized, minimized });
-        SetMemoryTarget(web, minimized);
+        // Only the local renderer sleeps when covered. Keep the service, audio and media clock running.
+        Send(new { type = "window", nativeDrag, maximized, minimized = minimized || occluded });
+        SetMemoryTarget(web, minimized || occluded);
         if (musicSite != null) SetMemoryTarget(musicSite, !KeepMusicActive && (minimized || !musicSite.Visible));
     }
 

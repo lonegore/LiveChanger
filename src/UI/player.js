@@ -1129,6 +1129,7 @@ function visibilityChanged() {
   if (minimized || document.hidden) {
     advanceTransitions(Infinity);
     advanceTransitions(Infinity, limitedAnimations);
+    for (const surface of marbles) surface.trim?.();
   }
   document.documentElement.toggleAttribute('data-sleeping', minimized || document.hidden);
   wakeFrame();

@@ -125,6 +125,7 @@ html.desktop,
 .desktop .app[data-motion] .app-glow {
   animation: drift 15s ease-in-out infinite paused;
 }
+.desktop[data-sleeping] :is(#wave-gear, .track-like, #album-like) .icon,
 .desktop[data-sleeping] .glass-layer::before,
 .desktop :is(.view, .speed-panel):not(.active) .glass-layer::before {
   animation-play-state: paused !important;

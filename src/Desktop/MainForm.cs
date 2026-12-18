@@ -81,6 +81,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
         Shown += async (_, _) => await LoadInterfaceAsync();
         timer.Tick += (_, _) =>
         {
+            if (!minimized && IsHandleCreated)
+                SetOccluded(!sizing && WindowOcclusion.IsCovered(Handle));
             if (saveControlsAt != 0 && Environment.TickCount64 >= saveControlsAt)
             {
                 saveControlsAt = 0;
@@ -881,6 +883,9 @@ internal sealed partial class MainForm : Form, IMessageFilter
         if (!pageReady || minimized || IsDisposed || Disposing)
             return;
         SyncVolumeSource();
+        var display = heardDisplay;
+        SyncCoverLookup(display);
+        if (occluded) return;
         var current = audio;
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
@@ -909,8 +914,6 @@ internal sealed partial class MainForm : Form, IMessageFilter
         bool waitingForAudio = PendingPlayer != null;
         bool needsProcess = byProcess && !MusicSelected && (manualSource || (choice != null && !waitingForAudio &&
             (process == null || MatchProcess(choice) != process)));
-        var display = heardDisplay;
-        SyncCoverLookup(display);
         var controls = playback?.Controls;
         double pace = DisplayRate(meter);
         var buttons = TransportButtons();

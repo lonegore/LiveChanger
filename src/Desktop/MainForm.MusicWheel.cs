@@ -21,7 +21,7 @@ internal sealed partial class MainForm
 
     private async Task ReadBandsAsync()
     {
-        if (readingBands || !watchingMusic || !trackPlaying || WindowState == FormWindowState.Minimized ||
+        if (readingBands || !watchingMusic || !trackPlaying || minimized || occluded ||
             musicSite?.CoreWebView2 is not { } core) return;
         readingBands = true;
         try
