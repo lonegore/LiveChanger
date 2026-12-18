@@ -2,7 +2,7 @@
 
 [Русский](ROADMAP.ru.md) · [Back to README](README.md) · [Releases](https://github.com/lonegore/LiveChanger/releases)
 
-LiveChanger processes audio from other apps and plays Yandex Music, SoundCloud and VK Music directly. Next up are more music services, followed by local files and a music library.
+LiveChanger processes audio from other apps and plays music from Yandex Music, Spotify, SoundCloud and VK Music. Next up are more music services, followed by local files and a music library.
 
 ## Released
 
@@ -60,13 +60,18 @@ LiveChanger processes audio from other apps and plays Yandex Music, SoundCloud a
 - [x] Adjustable letter highlights, delay and speed for letters reforming from droplets.
 - [x] Section navigation in Settings.
 
+### 1.7.x · Spotify Web and updates
+
+- [x] Play Spotify in **Services** and control speed, effects, the queue, Liked Songs and song radio from LiveChanger.
+- [x] Follow Spotify lyrics or choose a version from LRCLIB with word timings.
+- [x] Update LiveChanger and Microsoft WebView2 from Settings while processing is active.
+
 ## Planned
 
 ### Next up · Music services
 
 - [ ] Improve collection sync between Yandex Music and LiveChanger’s catalog.
 - [ ] Add account management to **Settings**.
-- [ ] Integrate **Spotify**.
 - [ ] Integrate **Apple Music**.
 
 ### Local files

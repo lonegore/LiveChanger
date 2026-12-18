@@ -56,7 +56,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         provider = MusicProvider.ForService(settings.Appearance?.StartupService);
         if (byProcess && pendingStart?.Kind is not ("app" or "system"))
         {
-            pendingStart = pendingStart?.Kind is "yandex-music" or "vk-music" or "soundcloud" ? new(MusicKey) : null;
+            pendingStart = pendingStart?.Kind is "yandex-music" or "vk-music" or "soundcloud" or "spotify" ? new(MusicKey) : null;
             selectedSession = MusicKey;
             IncludeMusicPlayer();
         }
@@ -92,7 +92,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 Stop(new($"Аудиопоток остановлен: {failure.Message}", $"Audio stream stopped: {failure.Message}"));
             else if (audio?.SourceExited == true)
                 Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
-            if ((directMusic || bassPreview) && !minimized && !readingMusicClock) _ = SyncMusicAsync();
+            if ((directMusic || bassPreview) && !IsSpotify && !minimized && !readingMusicClock) _ = SyncMusicAsync();
             PollMusicTrack();
             PollMedia();
             if (pendingStart != null) TryResumeProcessing();
@@ -112,6 +112,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         FormClosed += (_, _) =>
         {
             updateRequest?.Cancel();
+            runtimeRequest?.Cancel();
             lyricRead?.Cancel();
             lyricSearch?.Cancel();
             searchRequest?.Cancel();
@@ -165,7 +166,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     {
         if (audio == null && !directMusic) return pendingStart;
         if (!byProcess) return new("system");
-        if (directMusic || audio?.WebInput != null) return new(MusicKey);
+        if (directMusic || audio?.WebInput != null || MusicSelected) return new(MusicKey);
         if (process == null || (string.IsNullOrEmpty(process.Executable) && string.IsNullOrEmpty(process.AppUserModelId)))
             return null;
         return new("app", process.Executable, process.AppUserModelId);
@@ -173,10 +174,10 @@ internal sealed partial class MainForm : Form, IMessageFilter
 
     private void TryResumeProcessing()
     {
-        if (pendingStart is not { } saved || !Idle || loadingSessions || checkingSource || !pageReady) return;
+        if (pendingStart is not { } saved || !Idle || InstallingUpdate || loadingSessions || checkingSource || !pageReady) return;
         switch (saved.Kind)
         {
-            case var key when key == MusicKey && byProcess && MusicSelected && musicReady && musicDetected:
+            case var key when key == MusicKey && byProcess && MusicSelected && musicReady && MusicAudioReady:
                 break;
             case "system" when !byProcess && settings.EntireComputer:
                 break;
@@ -200,7 +201,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         // Consume once: a failed open must not keep retrying, or start a
         // different player after the user has changed their selection.
         pendingStart = null;
-        if (CanStart && (DirectSelected || settings.OutputId == null || settings.OutputId == output?.Id))
+        if (CanStart && (DirectSelected && !IsSpotify || settings.OutputId == null || settings.OutputId == output?.Id))
             _ = ToggleAsync();
     }
 
@@ -328,15 +329,22 @@ internal sealed partial class MainForm : Form, IMessageFilter
 
     private bool Idle => audio == null && !directMusic && !starting;
     private bool SameEndpoint => !byProcess && cable != null && cable.Id == output?.Id;
-    private bool CanStart => Idle && updatePhase != "downloading" &&
-        (byProcess && MusicSelected ? (DirectSelected || output != null) : output != null && !SameEndpoint &&
+    private bool InstallingUpdate => updatePhase == "downloading" || runtimePhase == "installing";
+    private bool CanStart => Idle && !InstallingUpdate &&
+        (byProcess && MusicSelected ? (DirectSelected && !IsSpotify || output != null && (!IsSpotify || AudioRun.CanTryProcessLoopback)) : output != null && !SameEndpoint &&
             (byProcess ? AudioRun.CanTryProcessLoopback && process != null : cable != null));
 
     private async Task<AudioRun?> OpenOutputAsync(bool direct, int browser)
     {
         if (output is not { } target) return null;
         var source = byProcess ? process : null;
-        if (byProcess && (MusicSelected || (browser > 0 && source?.Id == browser)))
+        bool captureSite = byProcess && MusicSelected && IsSpotify;
+        if (captureSite)
+        {
+            using var webProcess = System.Diagnostics.Process.GetProcessById(browser);
+            source = new AudioProcess(browser, webProcess.StartTime, "Spotify", "", null, null);
+        }
+        else if (byProcess && (MusicSelected || (browser > 0 && source?.Id == browser)))
         {
             if (dryOutput is { } ready && dryDevice == target.Id && dryCapture == !direct)
             {
@@ -364,7 +372,16 @@ internal sealed partial class MainForm : Form, IMessageFilter
             VolumeRecovery.StartGuard();
             volumeGuardStarted = true;
         }
-        return await AudioRun.OpenAsync(source, byProcess ? null : cable, target, speed / 100.0, limit);
+        return await AudioRun.OpenAsync(source, byProcess ? null : cable, target, direct ? 1 : speed / 100.0, limit, captureSite);
+    }
+
+    private void UseSpotifyCapture()
+    {
+        directMusic = false;
+        _ = SyncMusicAsync(0);
+        audio?.Queue.Configure(speed / 100.0, limit);
+        error = new("Spotify не принял скорость. Включён захват с эффектами, задержка может расти.",
+            "Spotify did not accept the speed. Using capture with effects; delay may build up.");
     }
 
     private async Task ToggleAsync()
@@ -375,7 +392,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             return;
         }
         if (!CanStart) return;
-        if (byProcess && MusicSelected && (!musicReady || !musicDetected))
+        if (byProcess && MusicSelected && (!musicReady || !MusicAudioReady))
         {
             pendingStart = new(MusicKey);
             return;
@@ -405,7 +422,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             }
             // Change the playing element before opening WASAPI and negotiating
             // the PCM bridge. The final sync below also picks up slider changes.
-            if (sitePlayer != null)
+            if (sitePlayer != null && !IsSpotify)
             {
                 await sitePlayer.ExecuteScriptAsync(FormattableString.Invariant($"window.liveChangerRate?.({speed})"));
                 if (IsDisposed || closeAfterStart || SourceChanged()) return;
@@ -415,7 +432,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             {
                 opened = await OpenOutputAsync(direct, browser);
             }
-            catch (Exception ex) when (direct)
+            catch (Exception ex) when (direct && !IsSpotify)
             {
                 // Older runtimes and unavailable devices can still play via the site.
                 System.Diagnostics.Debug.WriteLine(ex);
@@ -442,9 +459,15 @@ internal sealed partial class MainForm : Form, IMessageFilter
             else ConfigureRate();
             if (audio != null || directMusic) SaveSettings(settings with { HasStarted = true });
         }
+        catch (TimeoutException) when (embedded && IsSpotify)
+        {
+            if (!IsDisposed && !SourceChanged())
+                error = new("Windows не передала звук Spotify. Воспроизведение продолжится без обработки.",
+                    "Windows provided no Spotify audio. Playback will continue without processing.");
+        }
         catch (Exception ex)
         {
-            if (!IsDisposed)
+            if (!IsDisposed && !SourceChanged())
                 error = new($"Не удалось запустить звук: {ex.Message}", $"Could not start audio: {ex.Message}");
         }
         finally
@@ -637,7 +660,17 @@ internal sealed partial class MainForm : Form, IMessageFilter
                     await ReconnectSoundCloudAsync(fallback: false);
                 break;
             case "checkUpdate":
+                if (text == "auto") _ = UpdateRuntimeAsync(install: false, automatic: true);
                 await CheckUpdateAsync(automatic: text == "auto");
+                break;
+            case "checkRuntime":
+                await UpdateRuntimeAsync(install: false);
+                break;
+            case "installRuntime":
+                await UpdateRuntimeAsync(install: true);
+                break;
+            case "openRuntime":
+                OpenBrowser(WebViewRuntime.Downloads);
                 break;
             case "installUpdate":
                 await InstallUpdateAsync();
@@ -668,7 +701,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             case "onlineArtwork" when text is "auto" or "windows":
                 SaveSettings(settings with { OnlineArtwork = text == "auto" });
                 break;
-            case "musicMode" when Idle && byProcess && MusicSelected && text is "direct" or "capture":
+            case "musicMode" when Idle && byProcess && MusicSelected && !IsSpotify && text is "direct" or "capture":
                 error = null;
                 SaveSettings(settings with { CaptureMusic = text == "capture" });
                 SelectPlayer(MusicKey);
@@ -736,7 +769,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                       effects.Equalizer.LevelHalfDb != updated.Equalizer.LevelHalfDb ||
                      !effects.Equalizer.HalfDb.AsSpan().SequenceEqual(updated.Equalizer.HalfDb)))
                 {
-                    bool preview = Idle && byProcess && MusicSelected && musicReady &&
+                    bool preview = Idle && byProcess && MusicSelected && !IsSpotify && musicReady &&
                         updated.Bass.Enabled && !updated.Bypassed && (action == "adjustBass" || bassPreview);
                     bool updatePreview = preview != bassPreview || (preview && effects.Bass != updated.Bass);
                     effects = updated;
@@ -846,20 +879,23 @@ internal sealed partial class MainForm : Form, IMessageFilter
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
         double? delay = current == null || directMusic ? null : meter!.Value.Seconds + current.OutputSeconds;
-        string serviceRu = IsYandex ? "Яндекс Музыка" : VkMusic ? "VK Музыка" : "SoundCloud";
-        string serviceEn = IsYandex ? "Yandex Music" : VkMusic ? "VK Music" : "SoundCloud";
+        string serviceRu = IsYandex ? "Яндекс Музыка" : VkMusic ? "VK Музыка" : provider.Profile;
+        string serviceEn = IsYandex ? "Yandex Music" : VkMusic ? "VK Music" : provider.Profile;
         var diagnostic = current?.WebInput != null ? new Notice($"{serviceRu} · Вывод через LiveChanger", $"{serviceEn} · Output via LiveChanger") :
             bassPreview ? new($"{serviceRu} · Прослушивание баса на 1×", $"{serviceEn} · Bass preview at 1×") :
             dryOutput != null ? new($"{serviceRu} · Вывод через LiveChanger · 1×", $"{serviceEn} · Output via LiveChanger · 1×") :
             webOutputFailed && MusicSelected ? new("Вывод через сайт · Прямой вывод недоступен",
                 "Web output · Direct output unavailable") :
+            directMusic && IsSpotify ? new("Spotify · Скорость в плеере, эффекты через Windows", "Spotify · Player speed, effects via Windows") :
             directMusic ? new("Вывод через сайт · Звук окна может быть недоступен", "Web output · Window audio may be unavailable") :
-            DirectSelected ? new($"{serviceRu} · Обработка выключена", $"{serviceEn} · Processing off") :
+            DirectSelected && !IsSpotify ? new($"{serviceRu} · Обработка выключена", $"{serviceEn} · Processing off") :
             starting ? new("Открытие WASAPI…", "Opening WASAPI…") :
+            current == null && byProcess && MusicSelected && IsSpotify ?
+                new("Spotify · Вывод через браузер · 1×", "Spotify · Browser output · 1×") :
             current == null ? new("Захват выключен", "Capture stopped") :
             byProcess ? new("Захват приложения включён, оригинал приглушён", "App capture active, original audio attenuated") :
             new("Захват выхода виртуального кабеля", "Capturing the virtual cable output");
-        if (byProcess && !MusicSelected && !AudioRun.CanTryProcessLoopback)
+        if (byProcess && (!MusicSelected || IsSpotify) && !AudioRun.CanTryProcessLoopback)
             diagnostic = new("Захват по процессу недоступен на этой сборке Windows.", "App capture is unavailable on this Windows build.");
         else if (SameEndpoint)
             diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
@@ -879,6 +915,16 @@ internal sealed partial class MainForm : Form, IMessageFilter
         {
             type = "state",
             version = AppVersion,
+            runtime = new
+            {
+                phase = runtimePhase,
+                active = runtimeActive?.ToString(),
+                installed = runtimeInstalled?.ToString(),
+                latest = runtimeLatest?.ToString(),
+                outdated = runtimeInstalled != null && runtimeLatest > runtimeInstalled,
+                restart = runtimeInstalled > runtimeActive,
+                certificateWarning
+            },
             update = new
             {
                 phase = updatePhase,
@@ -891,7 +937,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             audio = new
             {
                 byProcess,
-                directSelected = DirectSelected,
+                directSelected = DirectSelected && (current == null || directMusic),
                 bassPreview,
                 directMusic,
                 idle = Idle,
@@ -899,7 +945,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 starting,
                 firstStart = !settings.HasStarted,
                 resuming = pendingStart != null,
-                waitingForPlayback = pendingStart?.Kind == MusicKey && MusicSelected && !musicDetected && display != null,
+                waitingForPlayback = pendingStart?.Kind == MusicKey && MusicSelected && !MusicAudioReady && display != null,
                 canStart = CanStart,
                 canReset = current != null && !directMusic && CanAcceptMediaCommand,
                 delay,
@@ -956,6 +1002,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 needsTrack = FirstSitePlay && WebPlayer?.NeedsTrack == true,
                 service = MusicSelected ? provider.Service : null,
                 lyricsKey = LyricKey,
+                siteLyricsOpen = IsSpotify && music?.SiteLyricsOpen == true,
                 canClickLyrics = CanClickLyrics,
                 musicKey = music?.Key,
                 loginRequired = music?.LoginRequired == true,

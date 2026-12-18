@@ -2145,7 +2145,7 @@ lg-layer,.lg-ink *,.lg-bent *,.lg-glint{pointer-events:none!important}
 .lg-liquid .lg-wet{inset:auto}
 .lg-float{position:absolute;inset:0;width:100%;height:100%}
 
-@media (prefers-reduced-transparency:reduce){.lg-tint,.lg-skin>.lg-wash{background:var(--glass-solid,Canvas)!important}.lg-skin>.lg-wash{opacity:1!important}}
+/* LiveChanger glass is opt-in. A solid Canvas override hides marble and feeds dark ink to the lyric shader. */
 @media (forced-colors:active){.lg-pane,.lg-drop,.lg-veil{display:none!important}.lg-host{border:1px solid CanvasText}.lg-letters,.lg-letters *{color:CanvasText!important;-webkit-text-fill-color:CanvasText!important}}
 `;
 var done = false;

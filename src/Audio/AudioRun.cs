@@ -73,7 +73,7 @@ internal sealed class AudioRun : IDisposable
     }
 
     public static async Task<AudioRun> OpenAsync(AudioProcess? process, Endpoint? cable, Endpoint output,
-        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive)
+        double speed, BufferLimitBehavior behavior = BufferLimitBehavior.JumpToLive, bool requireSignal = false)
     {
         if ((process == null) == (cable == null))
             throw new ArgumentException("Выберите либо приложение, либо выход виртуального кабеля.");
@@ -109,6 +109,8 @@ internal sealed class AudioRun : IDisposable
             }
 
             capture = await OpenCaptureAsync(process?.Id, cableDevice, floatCapture: process != null);
+            // Windows can return silence for protected content. Check before attenuating the source.
+            if (requireSignal) await VerifySignalAsync(capture);
             player = CreatePlayer(outputDevice, queue);
             if (sourceProcess != null)
             {
@@ -123,7 +125,7 @@ internal sealed class AudioRun : IDisposable
             cableClock?.Play();
             try
             {
-                capture.StartRecording();
+                if (!requireSignal) capture.StartRecording();
             }
             catch (COMException ex) when (process != null)
             {
@@ -150,6 +152,31 @@ internal sealed class AudioRun : IDisposable
             }
             throw;
         }
+    }
+
+    internal static bool HasSignal(ReadOnlySpan<float> samples, AudioClientBufferFlags flags)
+    {
+        if ((flags & AudioClientBufferFlags.Silent) != 0) return false;
+        foreach (float sample in samples)
+            if (float.IsNormal(sample)) return true;
+        return false;
+    }
+
+    private static async Task VerifySignalAsync(WasapiRecorder capture)
+    {
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Check(ReadOnlySpan<byte> buffer, AudioClientBufferFlags flags, long position, long qpc)
+        {
+            if (HasSignal(MemoryMarshal.Cast<byte, float>(buffer), flags))
+                signal.TrySetResult();
+        }
+        capture.DataAvailable += Check;
+        try
+        {
+            capture.StartRecording();
+            await signal.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally { capture.DataAvailable -= Check; }
     }
 
     internal static async Task<WasapiRecorder> OpenCaptureAsync(int? processId, MMDevice? endpoint,

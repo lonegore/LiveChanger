@@ -258,7 +258,11 @@ internal sealed partial class MainForm
     private void OpenMusicTrack(int index)
     {
         if (index >= searchTracks.Length) return;
-        string url = searchTracks[index].Link.AbsoluteUri;
+        OpenBrowser(searchTracks[index].Link.AbsoluteUri);
+    }
+
+    private void OpenBrowser(string url)
+    {
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

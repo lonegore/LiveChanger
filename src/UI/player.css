@@ -1393,24 +1393,27 @@ output {
   display: flex;
   flex-wrap: wrap;
   padding-block: 8px;
-  row-gap: 10px;
+  row-gap: 6px;
 }
 .update-info {
   display: flex;
   flex: 1 1 min-content;
   flex-wrap: wrap;
-  gap: 4px 1.25em;
+  gap: 2px 1.25em;
   line-height: 1.4;
 }
 .update-info span {
   white-space: nowrap;
 }
-#updates[data-available] #update-status {
+#updates[data-available] #update-status, #runtime-update[data-available] #runtime-latest, #runtime-warning {
   color: var(--accent);
 }
-#update-note {
+#runtime-update {
+  margin-top: 8px;
+}
+#updates p {
   flex-basis: 100%;
-  min-width: max-content;
+  margin: 0;
   line-height: 1.45;
 }
 .update-actions {

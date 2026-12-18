@@ -908,7 +908,8 @@
           </div>
           </div>
           <div class="service-panel placeholder" id="spotify-panel" inert>
-            <svg class="icon"><use href="#spotify" /></svg><h1>Spotify</h1><p data-en="Not connected yet">Сервис пока не подключён</p>
+            <svg class="icon" aria-hidden="true"><use href="#spotify" /></svg><h1>Spotify</h1>
+            <button class="action" id="spotify-home" data-en="Open site">Открыть сайт</button>
           </div>
           <div class="service-panel placeholder" id="soundcloud-panel" inert>
             <svg class="icon" aria-hidden="true"><use href="#soundcloud" /></svg><h1>SoundCloud</h1>
@@ -976,6 +977,13 @@
             <span id="dock-note" role="status"></span>
           </div>
           <div class="music-site" hidden>
+            <div id="spotify-login-help" hidden>
+              <span role="status"></span>
+              <a class="action" href="https://www.spotify.com/password-reset" target="_blank" rel="noreferrer" data-en="Set Spotify password ↗">Задать пароль Spotify ↗</a>
+              <button id="spotify-login-restart" class="action" data-en="Restart sign-in" hidden>Начать вход заново</button>
+              <button id="spotify-profile" class="action" hidden></button>
+              <button class="round" aria-label="Закрыть" data-en-label="Close"><svg class="icon"><use href="#close"/></svg></button>
+            </div>
             <div id="music-frame" role="status">
               <span data-en="Opening site…">Открываем сайт…</span>
               <span data-en="Could not open the page. Try reloading." hidden>Не удалось открыть страницу. Попробуйте обновить.</span>
@@ -1036,6 +1044,7 @@
                   <span data-en="Startup service">Сервис при запуске</span>
                   <select id="startup-service" aria-describedby="startup-service-note">
                     <option value="yandex" data-en="Yandex Music">Яндекс Музыка</option>
+                    <option value="spotify">Spotify</option>
                     <option value="soundcloud">SoundCloud</option>
                     <option value="vk" data-en="VK Music">VK Музыка</option>
                   </select>
@@ -1285,6 +1294,7 @@
                   <select id="lyric-player">
                     <option value="auto" data-en="Auto-select">Автовыбор</option>
                     <option value="yandex" data-en="Yandex Music">Яндекс Музыка</option>
+                    <option value="spotify">Spotify</option>
                     <option value="soundcloud">SoundCloud</option>
                     <option value="vk" data-en="VK Music">VK Музыка</option>
                     <option value="windows" data-en="Windows players">Внешние плееры Windows</option>
@@ -1367,8 +1377,21 @@
                 <div class="update-actions">
                   <button class="action" id="check-update" aria-label="Проверить обновления" data-en-label="Check for updates" data-en="Check">Проверить</button>
                   <button class="action" id="open-release" data-en="Download manually">Скачать вручную</button>
-                  <button class="action primary" id="install-update" hidden data-en="Update and restart">Обновить и перезапустить</button>
+                  <button class="action primary" id="install-update" hidden data-en="Restart and update">Перезапустить и обновить</button>
                 </div>
+              </div>
+              <div class="field" id="runtime-update">
+                <div class="update-info">
+                  <span id="runtime-version">Microsoft Edge WebView2</span>
+                  <span class="muted" id="runtime-latest"></span>
+                  <p class="muted" role="status" id="runtime-status"></p>
+                </div>
+                <div class="update-actions">
+                  <button class="action" id="check-runtime" aria-label="Проверить обновления WebView2" data-en-label="Check WebView2 for updates" data-en="Check">Проверить</button>
+                  <button class="action" id="open-runtime" data-en="Microsoft site">Сайт Microsoft</button>
+                  <button class="action primary" id="install-runtime" hidden></button>
+                </div>
+                <p id="runtime-warning" hidden data-en="A site certificate could not be verified. Do not enter your details. Check the Windows clock and update WebView2.">Не удалось проверить сертификат сайта. Не вводите данные. Проверьте дату и время Windows и обновите WebView2.</p>
               </div>
             </section>
             <footer class="credits">

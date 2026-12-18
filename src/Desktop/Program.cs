@@ -16,7 +16,8 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        if (!VolumeRecovery.Acquire(mutex, 0))
+        // An update can relaunch while the old player or its recovery guard still owns the mixer.
+        if (!VolumeRecovery.Acquire(mutex, UpdateInstaller.IsRestart(args) ? 30000 : 0))
         {
             MessageBox.Show($"{MainForm.AppName} уже запущен.", MainForm.AppName);
             return;
@@ -26,7 +27,9 @@ internal static class Program
         {
             VolumeRecovery.ImportLegacyJournal();
             VolumeRecovery.TryRestore();
-            Application.Run(new MainForm());
+            using var form = new MainForm();
+            Application.Run(form);
+            form.BrowserShutdown.GetAwaiter().GetResult();
         }
         finally
         {

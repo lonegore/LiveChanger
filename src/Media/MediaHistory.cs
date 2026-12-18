@@ -19,7 +19,7 @@ internal sealed class MediaHistory
     // expire metadata once the listener reaches that gap, not at capture time.
     public void MarkMissing(long frame) => missingFrom ??= frame;
 
-    public void Add(long frame, TrackInfo track, double position, double duration, double rate)
+    public void Add(long frame, TrackInfo track, double position, double duration, double rate, double tolerance = 0.3)
     {
         if (missingFrom is { } gap)
         {
@@ -46,7 +46,7 @@ internal sealed class MediaHistory
                     Math.Max(0, position - (frame - last.Frame) * rate / VarispeedQueue.SampleRate), duration, rate);
             }
             if (last.Track == track && last.Duration == duration && last.Rate == rate &&
-                Math.Abs(last.PositionAt(frame) - position) < 0.3)
+                Math.Abs(last.PositionAt(frame) - position) < tolerance)
                 return;
             if (last.Frame == frame)
                 observations.RemoveAt(observations.Count - 1);
@@ -99,6 +99,7 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public bool CanUpgradeTo(int edge) => edge > artworkEdge;
     public string? PlayerCover { get; private set; }
     public long YandexTrackId { get; private set; }
+    private string? playerIdentity;
     private bool recovering;
 
     public void SetPlayerArtworkAvailable(string name, string performer, bool available, string? address = null)
@@ -135,13 +136,26 @@ internal sealed class TrackInfo(string title, string artist, string album)
         PlayerCover = CoverCatalog.SoundCloudCoverUri(address)?.AbsoluteUri;
     }
 
+    public void RememberSpotifyCover(string name, string performer, string? address)
+    {
+        if (name == Title && performer == Artist && address != PlayerCover && CoverCatalog.SpotifyCoverUri(address) != null)
+            PlayerCover = address;
+    }
+
     public bool Matches(string title, string artist, string album) =>
         Title == title && Artist == artist && Album == album;
 
     // A thumbnail can arrive in a separate media event. Keep the same object so
     // buffered observations also gain the artwork, without restarting the timeline.
-    public static TrackInfo Resolve(TrackInfo? previous, string title, string artist, string album) =>
-        previous != null && previous.Matches(title, artist, album) ? previous : new(title, artist, album);
+    public static TrackInfo Resolve(TrackInfo? previous, string title, string artist, string album, string? identity = null)
+    {
+        // Two releases can have identical credits. A link may also arrive after the title.
+        if (previous == null || !previous.Matches(title, artist, album) ||
+            (identity is { Length: > 0 } && previous.playerIdentity != null && previous.playerIdentity != identity))
+            previous = new(title, artist, album);
+        if (identity is { Length: > 0 }) previous.playerIdentity = identity;
+        return previous;
+    }
 
     public async Task LoadArtworkAsync(Windows.Storage.Streams.IRandomAccessStreamReference? thumbnail, string sessionId)
     {

@@ -34,9 +34,9 @@ internal sealed partial class MainForm
     private void SyncCoverLookup(MediaDisplay? display)
     {
         var target = settings.OnlineArtwork ? display?.Track : null;
-        // SoundCloud can publish artwork after the title. A catalog search
+        // The site can publish artwork after the title. A catalog search
         // in that gap can pin a larger cover from a different release.
-        if (MusicSelected && provider == MusicProvider.SoundCloud && target?.PlayerCover == null)
+        if (MusicSelected && (provider == MusicProvider.SoundCloud || IsSpotify) && target?.PlayerCover == null)
             target = null;
         if (target is not { NeedsCoverUpgrade: true } || string.IsNullOrWhiteSpace(target.Artist) ||
             string.IsNullOrWhiteSpace(target.Title) || target.Artist.Length > 200 || target.Title.Length > 300)
@@ -168,7 +168,7 @@ internal sealed partial class MainForm
         if (loadingSessions)
             return;
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
-        var selected = choice?.Session;
+        var selected = IsSpotify && MusicSelected ? null : choice?.Session;
         if (!Equals(mediaSession, selected) || (selected == null && boundPlayer != choice?.Name) || (!refresh && choice == null))
         {
             bool reconnect = refresh && boundPlayer != null && (choice == null || choice.Name == boundPlayer);
@@ -288,8 +288,8 @@ internal sealed partial class MainForm
         }
     }
 
-    // A WebView playing through the PCM bridge need not publish a Windows
-    // media session. Keep the same frame-based history in that case.
+    // A site may have no dedicated Windows media session. Its own clock
+    // still uses the same frame-based history during capture.
     private DockState? WebPlayer => mediaSession == null && MusicSelected && musicReady ? dockState : null;
 
     private void ReadWebTrack(DockState song)
@@ -303,7 +303,9 @@ internal sealed partial class MainForm
             return;
         }
         missingUntil = 0;
-        track = TrackInfo.Resolve(track, song.Title, song.Artist, "");
+        // A temporary cover-based key must not restart lyrics when Spotify remounts the link.
+        string? identity = IsSpotify && song.Identity?.StartsWith('/') == true ? song.Identity : null;
+        track = TrackInfo.Resolve(track, song.Title, song.Artist, "", identity);
         musicClock = (position, duration, rate, Environment.TickCount64, track.Key, true);
         ObserveMedia();
         PaintMedia();
@@ -328,7 +330,9 @@ internal sealed partial class MainForm
             double position = Math.Min(sample.Duration, sample.Position + elapsed * sample.Rate);
             liveDisplay = new MediaDisplay(track, position, sample.Duration, sample.Rate);
             if (audio is { IsPaused: false } run)
-                history.Add(frame ?? run.Queue.Status.Written, track, position, sample.Duration, sample.Rate);
+                // Word timing needs finer corrections than Windows' coarse session clock.
+                history.Add(frame ?? run.Queue.Status.Written, track, position, sample.Duration, sample.Rate,
+                    tolerance: IsSpotify ? 0.04 : 0.3);
             return;
         }
         try

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing.Imaging;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,7 @@ internal readonly record struct CatalogCover(string Source, string Image, int Ed
 internal static class CoverCatalog
 {
     private static readonly HttpClient Client = CreateClient();
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdef");
     internal static HttpClient CreateClient(string? proxy = null) => new(new HttpClientHandler
     {
         Proxy = proxy == null ? null : new System.Net.WebProxy(proxy),
@@ -28,6 +30,16 @@ internal static class CoverCatalog
         !cover.Contains("..", StringComparison.Ordinal)
             ? CoverUri($"avatars.yandex.net/get-music-content/{cover}/%%", true, thumbnail) : null;
 
+    internal static Uri? SpotifyCoverUri(string? address, bool thumbnail = false)
+    {
+        const string prefix = "https://i.scdn.co/image/";
+        if (address?.Length != prefix.Length + 40 || !address.StartsWith(prefix, StringComparison.Ordinal) ||
+            address.AsSpan(prefix.Length).ContainsAnyExcept(HexDigits)) return null;
+        if (thumbnail && address.StartsWith(prefix + "ab67616d0000b273", StringComparison.Ordinal))
+            return new Uri(prefix + "ab67616d00004851" + address[^24..]);
+        return new Uri(address);
+    }
+
     internal static Uri? SoundCloudCoverUri(string? address) =>
         address is { Length: > 0 and < 400 } && Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
@@ -45,12 +57,13 @@ internal static class CoverCatalog
     public static async Task<CatalogCover?> FindAsync(CoverQuery query, CancellationToken token, string? playerCover = null,
         string? soundCloudProxy = null)
     {
-        if (SoundCloudCoverUri(playerCover) is { } soundCloud)
+        var spotify = SpotifyCoverUri(playerCover);
+        if ((spotify ?? SoundCloudCoverUri(playerCover)) is { } artwork)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            using var routed = soundCloudProxy == null ? null : CreateClient(soundCloudProxy);
-            return await DownloadAsync(soundCloud, "SoundCloud", timeout.Token, routed);
+            using var routed = spotify != null || soundCloudProxy == null ? null : CreateClient(soundCloudProxy);
+            return await DownloadAsync(artwork, spotify == null ? "SoundCloud" : "Spotify", timeout.Token, routed);
         }
         var vk = VkCoverUri(playerCover);
         var exact = vk ?? PlayerCoverUri(playerCover);
@@ -100,7 +113,7 @@ internal static class CoverCatalog
             byte[] bytes = await (client ?? Client).GetByteArrayAsync(uri, token);
             using var stream = new MemoryStream(bytes, writable: false);
             using var picture = Image.FromStream(stream);
-            if (picture.Width != picture.Height || picture.Width < (source is "SoundCloud" or "VK" ? 250 : 600) ||
+            if (picture.Width != picture.Height || picture.Width < (source is "SoundCloud" or "VK" or "Spotify" ? 250 : 600) ||
                 picture.Width > 2048) return null;
             string? type = picture.RawFormat.Equals(ImageFormat.Jpeg) ? "jpeg" :
                 picture.RawFormat.Equals(ImageFormat.Png) ? "png" : null;

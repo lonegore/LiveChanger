@@ -615,7 +615,8 @@ function hintText(node) {
     const action = node.getAttribute('aria-pressed') === 'true'
       ? bilingual('Скрыть текст песни', 'Hide lyrics')
       : bilingual('Показать текст песни', 'Show lyrics');
-    return [node.dataset.lyricStatus, action, node.hasAttribute('data-lrclib') &&
+    const source = node.dataset.lyricSource;
+    return [node.dataset.lyricStatus, action, source ? bilingual('Источник: ', 'Source: ') + source : node.hasAttribute('data-lrclib') &&
       bilingual('Поиск в LRCLIB по названию, исполнителю и длительности', 'Search LRCLIB by title, artist and duration'),
       bilingual('ПКМ — поиск, задержка и автосмещение', 'Right-click for search, delay and auto layout')]
       .filter(Boolean).join('\n');

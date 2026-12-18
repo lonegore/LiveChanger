@@ -51,10 +51,18 @@ internal sealed partial class MainForm
         if (settings.Maximized) WindowState = FormWindowState.Maximized;
     }
 
+    internal Task BrowserShutdown { get; private set; } = Task.CompletedTask;
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
         if (e.Cancel) return;
+        // A new WebView using the same profile can reconnect to the old runtime until its browser exits.
+        if (runtimePhase == "installing" && web.CoreWebView2 is { } core)
+        {
+            BrowserShutdown = WaitForBrowserAsync((int)core.BrowserProcessId);
+            if (musicBrowserId > 0) BrowserShutdown = Task.WhenAll(BrowserShutdown, WaitForBrowserAsync(musicBrowserId));
+        }
         var normal = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
         var updated = CurrentControls with { ResumeSource = SourceToResume() };
         SaveSettings(normal.Width <= 0 || normal.Height <= 0 ? updated : updated with
@@ -140,7 +148,7 @@ internal sealed partial class MainForm
     {
         Send(new { type = "window", nativeDrag, maximized, minimized });
         SetMemoryTarget(web, minimized);
-        if (musicSite != null) SetMemoryTarget(musicSite, !SoundCloudPlaying && (minimized || !musicSite.Visible));
+        if (musicSite != null) SetMemoryTarget(musicSite, !KeepMusicActive && (minimized || !musicSite.Visible));
     }
 
     private static void SetMemoryTarget(WebView2 view, bool low)
@@ -377,8 +385,14 @@ internal sealed partial class MainForm
             if (IsDisposed || Disposing)
                 return;
             await web.EnsureCoreWebView2Async(environment);
-            if (IsDisposed || Disposing)
-                return;
+            if (IsDisposed || Disposing) return;
+            _ = Version.TryParse(environment.BrowserVersionString.Split(' ')[0], out runtimeActive);
+            ReadInstalledRuntime();
+            environment.NewBrowserVersionAvailable += (_, _) => OnUi(() =>
+            {
+                ReadInstalledRuntime();
+                SendState();
+            });
             var core = web.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
@@ -402,17 +416,8 @@ internal sealed partial class MainForm
             core.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
-                const string profile = "https://github.com/lonegore";
-                if (!e.IsUserInitiated || e.Uri != profile) return;
-                try
-                {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(profile) { UseShellExecute = true })?.Dispose();
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-                {
-                    error = new($"Не удалось открыть браузер. Профиль: {profile}", $"Could not open browser. Profile: {profile}");
-                    SendState();
-                }
+                if (e.IsUserInitiated && e.Uri is "https://github.com/lonegore" or "https://www.spotify.com/password-reset")
+                    OpenBrowser(e.Uri);
             };
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.WebMessageReceived += ReceiveMessage;

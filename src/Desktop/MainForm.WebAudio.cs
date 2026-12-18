@@ -19,7 +19,7 @@ internal sealed partial class MainForm
     private bool dryCapture, webOutputFailed, mutedForCapture;
     private Task? installingOutput;
 
-    private bool WantsWebOutput => byProcess && output != null &&
+    private bool WantsWebOutput => !IsSpotify && byProcess && output != null &&
         (MusicSelected || (!manualSource && selectedSession == null && process == null));
 
     private void OpenDryOutput()
@@ -52,7 +52,7 @@ internal sealed partial class MainForm
             mutedForCapture = core.IsMuted = true;
             if (musicDetected) _ = core.ExecuteScriptAsync("window.liveChangerPlaying?.(true)");
         }
-        else if (mutedForCapture && !external && (!byProcess || output == null || webOutputFailed ||
+        else if (mutedForCapture && !external && (IsSpotify || !byProcess || output == null || webOutputFailed ||
                  (directMusic && audio == null) || webBuffer != null))
             mutedForCapture = core.IsMuted = false;
         if (!Idle) return;

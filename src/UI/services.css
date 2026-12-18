@@ -19,7 +19,7 @@
 .services .effect-island:has(.nav-window:not([inert])) {
   --track-width: calc(720px + var(--room) * .30);
 }
-#vk-home, #soundcloud-home {
+#vk-home, #soundcloud-home, #spotify-home {
   margin-top: .6em;
   padding: .7em 1.4em;
 }
@@ -161,6 +161,7 @@
   inset: calc(var(--picker-height) + 12px) 0 0;
   width: 100%;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   padding: 5px;
   border-radius: 18px;
   isolation: isolate;
@@ -390,7 +391,40 @@
 #music-return:hover {
   background: #ffffff2b;
 }
+#spotify-login-help {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+#spotify-login-help .action {
+  margin-left: auto;
+  color: inherit;
+  text-decoration: none;
+}
+#spotify-login-restart:not([hidden]) + #spotify-profile {
+  margin-left: 0;
+}
+@media (max-width: 860px) {
+  #spotify-login-help:has(#spotify-login-restart:not([hidden]) + #spotify-profile:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  #spotify-login-restart:not([hidden]):has(+ #spotify-profile:not([hidden])) {
+    margin-left: 0;
+  }
+}
+#spotify-login-help button {
+  flex: none;
+}
+#spotify-login-help button:hover {
+  background: var(--subtle);
+}
 #music-frame {
+  grid-row: 2;
   position: relative;
   isolation: isolate;
   display: grid;

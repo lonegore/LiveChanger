@@ -12,7 +12,7 @@ internal sealed partial class MainForm
         double[]? Clock = null, long TrackId = 0, long AlbumId = 0, MusicCredit[]? Artists = null,
         string? ArtworkTitle = null, string? ArtworkArtist = null, bool? HasArtwork = null, bool NeedsModes = false,
         bool NeedsBuffer = false, bool LoginRequired = false, string? Identity = null, bool Mix = false,
-        bool NeedsTrack = false);
+        bool NeedsTrack = false, bool SpeedRejected = false, bool NeedsLike = false, bool SiteLyricsOpen = false);
 
     private DockState? dockState;
     private long nextDockCheck;
@@ -123,6 +123,7 @@ internal sealed partial class MainForm
                 {
                     snapshot = await ReadSiteQueueAsync(core, id, edit, expected);
                     covers = snapshot?.Rows.Select(row => IsYandex ? MusicThumbnail(row.Cover) :
+                        IsSpotify ? CoverCatalog.SpotifyCoverUri(row.Cover, thumbnail: true) :
                         VkMusic ? null : CoverCatalog.SoundCloudCoverUri(row.Cover)).ToArray();
                 }
                 if (id != queueRequest) continue;
@@ -186,11 +187,11 @@ internal sealed partial class MainForm
                 if (!musicBounds.IsEmpty || SwitchingMusic) continue;
                 string json = await core.ExecuteScriptAsync($"window.liveChangerQueue?.(true,false,{payload})");
                 if (json == "null") continue;
-                if (json.Length > 160000 || musicSite?.CoreWebView2 != core || navigation != musicNavigation ||
+                if (json.Length > (IsSpotify ? 640000 : 160000) || musicSite?.CoreWebView2 != core || navigation != musicNavigation ||
                     queueRequest != id || !MusicSelected) break;
                 var snapshot = json.StartsWith('[') && JsonSerializer.Deserialize<QueueRow[]>(json, WebJson) is { } list
                     ? new QueueSnapshot(list) : json.StartsWith('{') ? JsonSerializer.Deserialize<QueueSnapshot>(json, WebJson) : null;
-                if (snapshot?.Rows is { Length: <= 50 } rows && rows.All(r => r is
+                if (snapshot?.Rows is { } rows && rows.Length <= (IsSpotify ? 200 : 50) && rows.All(r => r is
                     { Title.Length: > 0 and <= 240, Artist.Length: <= 240, Identity: null or { Length: <= 600 } }))
                 {
                     if (play)
@@ -258,11 +259,12 @@ internal sealed partial class MainForm
     {
         // A tab switch during startup must not make a saved, paused song
         // look like an empty session when the restore deadline expires.
-        bool monitorBuffer = provider == MusicProvider.SoundCloud && musicDetected;
+        bool monitorBuffer = (provider == MusicProvider.SoundCloud || IsSpotify) && musicDetected;
         if (restoreMusicUntil == 0 && !monitorBuffer && ((!watchingMusic && !MusicSelected) || minimized)) return;
         if (!musicReady || readingDock || musicRequest != null || wavePending ||
             musicSite?.CoreWebView2 is not { } core || Environment.TickCount64 < nextDockCheck) return;
-        nextDockCheck = Environment.TickCount64 + (minimized && monitorBuffer && !SoundCloudPlaying ? 1500 : 450);
+        if (IsSpotify && !provider.IsPlayer(core.Source)) return;
+        nextDockCheck = Environment.TickCount64 + (minimized && monitorBuffer && dockState?.Playing != true ? 1500 : 450);
         _ = ReadMusicDockAsync(core);
     }
 
@@ -422,6 +424,7 @@ internal sealed partial class MainForm
     private async Task<bool> RefreshMusicDockAsync(CoreWebView2 core)
     {
         var navigation = musicNavigation;
+        int revision = musicRevision;
         try
         {
             async Task<DockState?> SnapshotAsync()
@@ -433,17 +436,32 @@ internal sealed partial class MainForm
                     { Key.Length: <= 2000, Title.Length: <= 240, Artist.Length: <= 240 } snapshot ? snapshot : null;
             }
             if (await SnapshotAsync() is not { } state) return false;
+            if (IsSpotify && state is { Key: "spotify", NeedsLike: true, Identity.Length: > 0 and <= 600 } &&
+                MusicSelected && !controllingMusic && !preparingMenu && !readingQueue && !minimized && musicBounds.IsEmpty)
+            {
+                await UseSiteMenuAsync(core, TransportScript(state, "inspectLike"), "window.liveChangerFinishStation?.()", 8, 75);
+                if (musicSite?.CoreWebView2 != core || await SnapshotAsync() is not { } updated) return false;
+                state = updated;
+            }
             if (!IsYandex)
             {
                 if (state.Key != provider.Service) return false;
-                bool wasPlaying = SoundCloudPlaying;
+                bool wasActive = KeepMusicActive;
                 dockState = state.Volume is >= 0 and <= 100 && state.Mute is 1 or 2
                     ? state : state with { Volume = null };
+                if (wasActive != KeepMusicActive && (minimized || musicBounds.IsEmpty) && musicSite is { } site)
+                    SetMemoryTarget(site, !KeepMusicActive);
                 if (MusicSelected && mediaSession == null) ReadWebTrack(state);
                 if (provider == MusicProvider.SoundCloud)
                 {
-                    UpdateSoundCloudBuffer(wasPlaying, state);
+                    UpdateSoundCloudBuffer(state);
                     if (MusicSelected) track?.RememberSoundCloudCover(state.Title, state.Artist, state.Cover);
+                }
+                else if (IsSpotify && MusicSelected)
+                {
+                    if (directMusic && revision == musicRevision && state.SpeedRejected && core.IsDocumentPlayingAudio)
+                        UseSpotifyCapture();
+                    track?.RememberSpotifyCover(state.Title, state.Artist, state.Cover);
                 }
                 else if (MusicSelected && state.HasArtwork is { } hasArtwork)
                     track?.SetPlayerArtworkAvailable(state.Title, state.Artist, hasArtwork, state.Cover);
@@ -546,11 +564,11 @@ internal sealed partial class MainForm
         string? command = action.GetString();
         if (!IsYandex && command is "like" or "mix")
         {
-            bool station = command == "mix" && provider == MusicProvider.SoundCloud;
+            bool station = command == "mix" && (provider == MusicProvider.SoundCloud || IsSpotify);
             if (!fromPlayer || !CanRateMusic || (song.LoginRequired && !station) || controllingMusic || heardDisplay is not { } heard ||
                 !value.TryGetProperty("title", out var title) || title.GetString() != heard.Track.Title ||
                 !value.TryGetProperty("artist", out var artist) || artist.GetString() != heard.Track.Artist) return;
-            if ((VkMusic || station) && (song.Identity is not { Length: > 0 } || song.Identity.Length > (VkMusic ? 48 : 600) ||
+            if ((VkMusic || IsSpotify || station) && (song.Identity is not { Length: > 0 } || song.Identity.Length > (VkMusic ? 48 : 600) ||
                 !value.TryGetProperty("identity", out var identity) || identity.GetString() != song.Identity)) return;
             bool? target = null;
             if (command == "like")
@@ -560,13 +578,14 @@ internal sealed partial class MainForm
                 target = liked.GetBoolean();
             }
             else if (!song.Mix) return;
+            bool useMenu = station || (IsSpotify && musicBounds.IsEmpty && !minimized);
             controllingMusic = true;
             try
             {
-                string args = JsonSerializer.Serialize(new object?[] { command, song.Key, target, song.Title, song.Artist, song.Identity });
+                string args = JsonSerializer.Serialize(new object?[] { command, song.Key, target, song.Title, song.Artist, song.Identity, useMenu });
                 string script = $"window.liveChangerDock?.(...{args})";
                 var captured = audio;
-                string result = station
+                string result = useMenu
                     ? await UseSiteMenuAsync(core, script, "window.liveChangerFinishStation?.()", 60, 125)
                     : await core.ExecuteScriptAsync(script);
                 if (station && result == "\"clicked\"" && musicSite?.CoreWebView2 == core &&
@@ -578,7 +597,7 @@ internal sealed partial class MainForm
             finally
             {
                 controllingMusic = false;
-                if (station) LayoutMusicSite();
+                if (useMenu) LayoutMusicSite();
             }
             return;
         }

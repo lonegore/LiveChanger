@@ -87,7 +87,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     like.disabled = !!state.media.loginRequired;
     like.setAttribute('aria-label', likeLabel(liked, like.disabled));
   }
-  const likeLabel = (liked, login) => login ? bilingual('Войдите в SoundCloud, чтобы ставить лайки', 'Sign in to SoundCloud to like tracks')
+  const likeLabel = (liked, login) => login ? (state.media.service === 'spotify'
+    ? bilingual('Войдите в Spotify, чтобы ставить лайки', 'Sign in to Spotify to like tracks')
+    : bilingual('Войдите в SoundCloud, чтобы ставить лайки', 'Sign in to SoundCloud to like tracks'))
     : liked ? bilingual('Снять лайк', 'Unlike') : bilingual('Мне нравится', 'Like');
   function queueItem(row) {
     const item = $('#queue-row').content.firstElementChild.cloneNode(true);
@@ -291,13 +293,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     Yandex: ['Яндекс Музыка', 'Yandex Music'],
     Deezer: ['Deezer', 'Deezer'],
     SoundCloud: ['SoundCloud', 'SoundCloud'],
+    Spotify: ['Spotify', 'Spotify'],
     VK: ['VK Музыка', 'VK Music'],
     DisplayError: ['Ошибка отображения', 'Could not display image'],
   };
   let artworkDisplayError = false;
   let artworkResolution = '';
   function showArtworkStatus(status) {
-    const received = ['Ready', 'Recovered', 'Yandex', 'Deezer', 'SoundCloud', 'VK'].includes(status);
+    const received = ['Ready', 'Recovered', 'Yandex', 'Deezer', 'SoundCloud', 'Spotify', 'VK'].includes(status);
     const label = artworkLabels[received && artworkDisplayError ? 'DisplayError' : status] ?? artworkLabels.Idle;
     const size = received && !artworkDisplayError && artworkResolution ? ` · ${artworkResolution}` : '';
     const search = state?.media.searching ? bilingual(' · Поиск HD…', ' · Searching for HD…') : '';
@@ -423,7 +426,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   function showVolume() {
     if (!state) return;
     const { phase, percent, canOpen } = state.volume;
-    const fineVolume = state.media.embedded && state.media.service !== 'soundcloud';
+    const fineVolume = state.media.embedded && !['soundcloud', 'spotify'].includes(state.media.service);
     volumeSlider.setMaximum(fineVolume ? musicVolumeMax : 100);
     const ready = phase === 'ready';
     const muted = state.volume.muted || (ready && percent === 0);
@@ -475,7 +478,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (audio.directMusic) return bilingual('Вернуть скорость 1× и отключить обработку.', 'Return to 1× and stop processing.');
     if (audio.capturing) return bilingual('Остановить обработку звука.', 'Stop audio processing.');
     if (audio.starting) return bilingual('Запускается обработка звука…', 'Starting audio processing…');
-    if (audio.directSelected)
+    if (audio.directSelected && audio.canStart && state.media.service === 'spotify')
+      return bilingual('Включить скорость и эффекты для Spotify.', 'Apply speed and effects to Spotify.');
+    if (audio.directSelected && audio.canStart)
       return bilingual('Включить скорость и эффекты без накопления задержки.', 'Apply speed and effects without building up delay.');
     if (audio.canStart) return bilingual('Начать обработку звука.', 'Start audio processing.');
     if (audio.byProcess && !state.media.embedded && !audio.source) {
@@ -493,7 +498,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
 
   function renderUpdate() {
     const { phase, version, edition, installable, progress } = state.update ?? {};
-    const busy = phase === 'checking' || phase === 'downloading';
+    const busy = phase === 'checking' || phase === 'downloading' || state.runtime?.phase === 'installing';
     const available = bilingual(`Доступна версия ${version}`, `Version ${version} available`);
     const status = {
       checking: bilingual('Проверяем обновления…', 'Checking for updates…'),
@@ -513,13 +518,36 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     if (version) text($('#update-link'), `${available} ↓`);
     $('#check-update').disabled = busy;
     $('#install-update').hidden = !installable;
-    $('#install-update').disabled = busy || !state.audio.idle;
+    $('#install-update').disabled = busy;
     $('#open-release').disabled = phase === 'downloading';
     const note = $('#update-note');
-    note.hidden = !version || busy || (installable && state.audio.idle);
-    if (!note.hidden) text(note, !installable
-      ? bilingual('Эту версию можно скачать на GitHub.', 'This version is available on GitHub.')
-      : bilingual('Для установки нажмите «Стоп» в разделе «Звук».', 'Click Stop under Audio before installing.'));
+    note.hidden = !version || busy || installable;
+    if (!note.hidden) text(note, bilingual('Эту версию можно скачать на GitHub.', 'This version is available on GitHub.'));
+    if (state.runtime) renderRuntime(state.runtime, phase === 'downloading');
+  }
+
+  function renderRuntime({ active, installed, latest, phase, outdated, restart, certificateWarning }, appBusy) {
+    const busy = phase === 'checking' || phase === 'installing' || appBusy;
+    const version = restart ? installed : active;
+    text($('#runtime-version'), `Microsoft Edge WebView2 · ${version || '—'}`);
+    text($('#runtime-latest'), latest ? bilingual(`Последняя версия: ${latest}`, `Latest version: ${latest}`) : '');
+    $('#runtime-update').toggleAttribute('data-available', outdated);
+    $('#runtime-warning').hidden = !certificateWarning;
+    $('#check-runtime').disabled = busy;
+    const install = $('#install-runtime');
+    install.hidden = !restart && (!outdated || phase === 'offline');
+    install.disabled = busy;
+    text(install, restart ? bilingual('Перезапустить', 'Restart') : bilingual('Перезапустить и обновить', 'Restart and update'));
+    text($('#runtime-status'), phase === 'checking' ? bilingual('Проверяем версию на сайте Microsoft…', 'Checking the version on Microsoft’s site…')
+      : phase === 'installing' ? bilingual('Обновляем WebView2. LiveChanger перезапустится…', 'Updating WebView2. LiveChanger will restart…')
+      : restart && phase === 'failed' ? bilingual('Не удалось перезапустить LiveChanger. Откройте его заново.', 'Could not restart LiveChanger. Reopen it manually.')
+      : restart ? bilingual(`Сейчас используется ${active}. Новая версия готова к запуску.`, `Using ${active}. The new version is ready.`)
+      : phase === 'offline' ? bilingual('Не удалось проверить версию. Попробуйте позже или откройте сайт Microsoft.', 'Could not check the version. Try again later or visit Microsoft’s site.')
+      : phase === 'invalid' ? bilingual('Подпись установщика не подтверждена. Установка отменена.', 'Could not verify the installer signature. Installation canceled.')
+      : phase === 'failed' ? bilingual('Не удалось обновить WebView2. Установщик доступен на сайте Microsoft.', 'Could not update WebView2. Download the installer from Microsoft’s site.')
+      : outdated ? bilingual('Обновление затронет и другие приложения с WebView2.', 'This update also applies to other apps using WebView2.')
+      : latest && installed ? bilingual('Установлена актуальная версия.', 'WebView2 is up to date.')
+      : bilingual('Движок интерфейса и встроенных сайтов.', 'The browser engine for the interface and built-in sites.'));
   }
 
   function render() {
@@ -531,7 +559,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const choose = bilingual('Не выбрано', 'Not selected');
     $('#mode').value = audio.byProcess ? 'app' : 'system';
     $('#music-mode').value = audio.directSelected ? 'direct' : 'capture';
-    $('#music-mode').disabled = !audio.idle || !audio.byProcess || !media.embedded;
+    const spotify = media.service === 'spotify';
+    $('#music-mode').closest('label').hidden = spotify && audio.byProcess;
+    $('#music-mode').disabled = spotify || !audio.idle || !audio.byProcess || !media.embedded;
     $('#process-row').hidden = !devices.needsProcess;
     $('#cable-row').hidden = audio.byProcess;
     $('#capture-lock .icon').hidden = audio.idle;
@@ -545,9 +575,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     for (const selector of ['#mode', '#process', '#cable', '#refresh-devices'])
       $(selector).disabled = !audio.idle;
     $('#output').disabled = !audio.idle || !devices.endpoints.length;
-    const serviceName = devices.service === 'soundcloud' ? 'SoundCloud'
+    const serviceName = devices.service === 'spotify' ? 'Spotify' : devices.service === 'soundcloud' ? 'SoundCloud'
       : devices.service === 'vk' ? bilingual('VK Музыка', 'VK Music') : bilingual('Яндекс Музыка', 'Yandex Music');
-    const embeddedName = serviceName + bilingual(devices.service === 'soundcloud' ? ' (встроенный)' : ' (встроенная)', ' (built-in)');
+    const embeddedName = serviceName + bilingual(['soundcloud', 'spotify'].includes(devices.service) ? ' (встроенный)' : ' (встроенная)', ' (built-in)');
     populate('#process', devices.processes.map((item) =>
       item.embedded ? { id: item.id, name: embeddedName } : item), audio.source, choose);
     populate('#cable', devices.endpoints, audio.cable, choose);
@@ -580,7 +610,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     pauseBehavior.value = audio.pauseBehavior ?? 'keep';
     pauseBehavior.disabled = !audio.byProcess || audio.directSelected;
     text($('#pause-note'), audio.directSelected
-      ? bilingual('В прямом режиме паузой управляет сам сервис.', 'The music service handles pauses in direct mode.')
+      ? bilingual('Паузой управляет сам сервис.', 'The music service handles pauses.')
       : !audio.byProcess
       ? bilingual('Доступно при захвате одного приложения.', 'Available when capturing a single app.')
       : pauseBehavior.value === 'compensate'
@@ -616,7 +646,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     text($('#effect-status'), audio.musicEffectsFailed
       ? bilingual('Не удалось подключить эффекты. Выберите «Захват с эффектами».', 'Effects unavailable. Choose “Capture with effects”.')
       : audio.bassPreview ? bilingual('Бас · Прослушивание на 1×', 'Bass · Preview at 1×')
-      : audio.directMusic ? (media.service === 'soundcloud' ? bilingual('SoundCloud · Напрямую', 'SoundCloud · Direct')
+      : audio.directMusic ? (spotify ? bilingual('Spotify · Скорость и эффекты', 'Spotify · Speed and effects')
+        : media.service === 'soundcloud' ? bilingual('SoundCloud · Напрямую', 'SoundCloud · Direct')
         : media.service === 'vk' ? bilingual('VK Музыка · Напрямую', 'VK Music · Direct')
         : bilingual('Яндекс Музыка · Напрямую', 'Yandex Music · Direct'))
       : audio.capturing
@@ -632,6 +663,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     showArtworkStatus(media.artworkStatus);
     const engine = engineLabels[audio.engine];
     const engineText = audio.starting ? bilingual('Запускается…', 'Starting…')
+      : audio.directMusic && spotify ? bilingual('Скорость и эффекты', 'Speed and effects')
       : audio.directMusic ? bilingual('Напрямую', 'Direct')
       : audio.bassPreview ? bilingual('Прослушивание баса', 'Bass preview')
       : audio.waitingForPlayback ? bilingual('Готова к воспроизведению', 'Ready for playback')
@@ -652,6 +684,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       $('.track p'),
       media.artist ||
         (media.loadingPlayer ? bilingual('Загрузка…', 'Loading…')
+          : spotify && media.loginRequired ? bilingual('Войдите в Spotify в «Сервисах»', 'Sign in to Spotify in Services')
           : media.needsTrack ? bilingual('Выберите трек в «Сервисах»', 'Choose a track in Services')
           : media.awaitingTrack && media.canPlay ? bilingual('Нажмите ▶ для воспроизведения', 'Press ▶ to play')
           : !media.linked
@@ -693,9 +726,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       : media.embedded && media.repeat ? bilingual('Повтор очереди', 'Repeat queue') : bilingual('Повтор', 'Repeat'));
     const vk = media.service === 'vk', soundCloud = media.service === 'soundcloud';
     const like = $('#like-button'), dislike = $('#dislike-button'), mix = $('#mix-button');
-    mix.hidden = !vk && !soundCloud;
+    mix.hidden = !vk && !soundCloud && !spotify;
     mix.disabled = !media.mix;
-    mix.setAttribute('aria-label', soundCloud ? bilingual('Станция по треку', 'Track station')
+    mix.setAttribute('aria-label', spotify ? bilingual('Радио по треку', 'Song radio') : soundCloud ? bilingual('Станция по треку', 'Track station')
       : bilingual('Микс по треку', 'Track mix'));
     dislike.hidden = media.service !== 'yandex';
     dislike.disabled = !media.dislike;
@@ -707,7 +740,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
         : bilingual('Добавить в мою музыку', 'Add to My music')
       : likeLabel(media.like === 2, media.loginRequired));
     for (const button of [like, mix]) {
-      const hint = !button.disabled ? '' : (noPlayer || media.awaitingTrack) && button === like
+      const hint = !button.disabled ? '' : spotify && media.loginRequired
+        ? bilingual('Войдите в Spotify в «Сервисах».', 'Sign in to Spotify in Services.')
+        : spotify && button === mix ? bilingual('Радио недоступно для этого трека.', 'Song radio is unavailable for this track.')
+        : (noPlayer || media.awaitingTrack) && button === like
         ? bilingual('Включите трек в «Сервисах», чтобы поставить лайк.', 'Play a track in Services to like it.')
         : vk ? (media.siteTrack
         ? bilingual('LiveChanger не нашёл эту кнопку в плеере VK.', 'LiveChanger could not find this control in the VK player.')
@@ -733,6 +769,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const now = performance.now();
     const identity = JSON.stringify([media.lyricsKey, media.title, media.artist, media.duration]);
     const sameTrack = identity === playlist.identity;
+    if (media.service !== 'spotify' || !sameTrack || pendingSeek || !media.pace || media.pace !== playlist.pace)
+      playlist.lastHeard = undefined;
     if (
       pendingSeek &&
       (!sameTrack ||
@@ -756,9 +794,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   desktopFrame = (time) => {
     const { position, duration, pace, at } = playlist;
     const scrub = seekSlider.dragging;
-    const heard = scrub
+    let heard = scrub
       ? (current * duration) / 10000
       : Math.max(0, Math.min(duration, position + (Math.max(0, time - at) * pace) / 1000));
+    // Keep a late progress sample from briefly lighting the preceding word.
+    if (!scrub && !pendingSeek && pace > 0 && state.media.service === 'spotify') {
+      if (heard < playlist.lastHeard && playlist.lastHeard - heard < 0.6) heard = playlist.lastHeard;
+      playlist.lastHeard = heard;
+    } else playlist.lastHeard = undefined;
     if (!scrub) seekSlider.follow(duration ? (10000 * heard) / duration : 0);
     lyrics.follow(heard);
     const stamp = timecode(heard);
@@ -860,7 +903,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const startupTab = $('#startup-tab');
   startupTab.value = tabs.some(tab => tab.dataset.view === appearance.startupTab) ? appearance.startupTab : 'player';
   const startupService = $('#startup-service');
-  startupService.value = ['vk', 'soundcloud'].includes(appearance.startupService) ? appearance.startupService : 'yandex';
+  startupService.value = ['spotify', 'vk', 'soundcloud'].includes(appearance.startupService) ? appearance.startupService : 'yandex';
   if (/^#[0-9a-f]{6}$/i.test(appearance.accent)) accent.value = appearance.accent;
   saveAppearance = () => {
     send('appearance', {
@@ -876,6 +919,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       expanded: !player.classList.contains('compact'),
       lyricsEnabled: lyrics.preferred,
       soundCloudLyrics: lyrics.soundCloud,
+      spotifyLyrics: lyrics.spotify,
       vkLyrics: lyrics.vk,
       windowsLyrics: lyrics.windows,
       lyricSources: lyrics.sources,
@@ -1266,6 +1310,9 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
 
   const buttonCommands = {
     '#check-update': 'checkUpdate',
+    '#check-runtime': 'checkRuntime',
+    '#open-runtime': 'openRuntime',
+    '#install-runtime': 'installRuntime',
     '#open-release': 'openRelease',
     '#install-update': 'installUpdate',
     '#start': 'start',

@@ -11,6 +11,34 @@ function connectServices(send, timecode) {
   const view = $('#services'), catalog = $('.music-catalog'), site = $('.music-site');
   const pageScroll = $('.catalog-scroll');
   const frame = $('#music-frame');
+  const spotifyHelp = $('#spotify-login-help');
+  spotifyHelp.querySelector('.round').onclick = () => { spotifyHelp.hidden = true; };
+  $('#spotify-login-restart').onclick = () => send('musicSite', 'spotifyLogin');
+  const spotifyProfile = $('#spotify-profile');
+  spotifyProfile.onclick = () => send('musicSite', 'spotifyProfile');
+  function loginHelpLabel() {
+    const { problem, status } = spotifyHelp.dataset;
+    const alternate = spotifyHelp.dataset.alternate === 'true';
+    spotifyProfile.textContent = alternate ? bilingual('Вернуть основной профиль', 'Use main profile')
+      : bilingual('Другой профиль', 'Use separate profile');
+    spotifyHelp.querySelector('[role=status]').textContent = problem === 'profile'
+      ? alternate ? bilingual('Открыт отдельный профиль Spotify. Выбор сохранён.', 'Using the separate Spotify profile. Your choice is saved.')
+      : bilingual('Не удаётся войти? Попробуй отдельный профиль Spotify. Данные основного сохранятся.',
+          'Trouble signing in? Try a separate Spotify profile. Your main profile stays intact.')
+      : problem === 'external'
+      ? bilingual('Вход через сторонние сервисы здесь недоступен. Введи почту, привязанную к Spotify.',
+          'Third-party sign-in is unavailable here. Enter the email linked to your Spotify account.')
+      : problem === 'blocked'
+      ? bilingual('LiveChanger остановил переход за пределы Spotify.', 'LiveChanger blocked a redirect outside Spotify.')
+      : problem === 'certificate'
+      ? bilingual('Не удалось проверить сертификат Spotify. Не вводи данные. Проверь дату и время Windows и обнови WebView2 в «Настройки → Обновления».',
+          'Could not verify Spotify’s certificate. Do not enter your details. Check the Windows clock and update WebView2 in Settings → Updates.')
+      : problem !== 'http'
+      ? bilingual('WebView2 не удалось загрузить страницу входа Spotify.', 'WebView2 could not load the Spotify sign-in page.')
+      : status === '429'
+      ? bilingual('Spotify ограничил частоту запросов (429). Попробуй позже.', 'Spotify is limiting requests (429). Try again later.')
+      : bilingual(`Ошибка при входе в Spotify (HTTP ${status}).`, `Spotify sign-in request failed (HTTP ${status}).`);
+  }
   const yandex = $('#yandex-panel'), island = $('#service-picker'), fold = $('#service-fold');
   const originals = $('#originals-panel'), badges = $('#originals-badge');
   const lyrics = $('#lyrics-panel'), lines = $('#lyrics-lines');
@@ -314,7 +342,9 @@ function connectServices(send, timecode) {
   });
   // Selecting the current service again returns to the same page and track.
   const yandexTab = $('[aria-controls=yandex-panel]');
-  const webTabs = { vk: $('[aria-controls=vk-panel]'), soundcloud: $('[aria-controls=soundcloud-panel]') };
+  const webTabs = {
+    spotify: $('[aria-controls=spotify-panel]'), soundcloud: $('[aria-controls=soundcloud-panel]'), vk: $('[aria-controls=vk-panel]')
+  };
   yandexTab.addEventListener('click', () => {
     if (!yandex.inert) showHome();
   }, { capture: true });
@@ -455,6 +485,7 @@ function connectServices(send, timecode) {
     $('#music-glow').hidden = !!view.dataset.site;
     $('#music-host').textContent = '';
     $('#music-continue').hidden = true;
+    spotifyHelp.hidden = true;
     frame.firstElementChild.hidden = false;
     frame.lastElementChild.hidden = true;
     siteOpen = true;
@@ -606,6 +637,7 @@ function connectServices(send, timecode) {
   function labels() {
     foldLabel();
     serviceLabel();
+    if (!spotifyHelp.hidden) loginHelpLabel();
     showMatches();
     for (const id of rows.keys()) showLike(id);
     searchHint();
@@ -1053,13 +1085,29 @@ function connectServices(send, timecode) {
     }
     if (data.type === 'musicSiteClosed') {
       siteOpen = false;
+      spotifyHelp.hidden = true;
+      return;
+    }
+    if (data.type === 'musicLoginHelp') {
+      if (view.dataset.site !== 'spotify' || !siteOpen) return;
+      spotifyHelp.dataset.problem = data.problem;
+      spotifyHelp.dataset.status = data.status;
+      spotifyHelp.dataset.alternate = data.alternate;
+      spotifyHelp.querySelector('a').hidden = data.problem !== 'external';
+      const hideActions = ['external', 'certificate'].includes(data.problem) || data.status === 429;
+      $('#spotify-login-restart').hidden = hideActions || data.problem === 'profile';
+      spotifyProfile.hidden = hideActions || !data.canSwitch;
+      loginHelpLabel();
+      spotifyHelp.hidden = false;
+      frame.firstElementChild.hidden = frame.lastElementChild.hidden = true;
       return;
     }
     if (data.type === 'musicSite') {
+      spotifyHelp.hidden = true;
       if (data.failed) visual.invalidate();
       siteOpen = !data.failed;
       $('#music-host').textContent = data.host;
-      $('#music-continue').hidden = data.failed || data.host === 'soundcloud.com' || (!view.dataset.site &&
+      $('#music-continue').hidden = data.failed || data.host === 'soundcloud.com' || data.host === 'open.spotify.com' || (!view.dataset.site &&
         (data.host === 'music.yandex.ru' || data.host === 'music.yandex.com'));
       frame.firstElementChild.hidden = true;
       frame.lastElementChild.hidden = !data.failed;

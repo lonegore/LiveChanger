@@ -9,10 +9,10 @@ internal sealed partial class MainForm
 {
     private CancellationTokenSource? lyricsRequest;
     private bool lyricsVisible;
-    private (long Id, string? Text) lastLyrics;
+    private (long Id, LyricText? Value) lastLyrics;
     private long lyricsSerial;
     private sealed record LyricView(string? Status, string[]? Rows, int? Active);
-    private bool CanClickLyrics => IsYandex && CanRateMusic && heardDisplay != null && !readingQueue &&
+    private bool CanClickLyrics => (IsYandex || IsSpotify) && CanRateMusic && heardDisplay != null && !readingQueue &&
         !minimized && musicBounds.IsEmpty && !mediaBusy && pendingSeek == null;
     private int lyricClick;
 
@@ -57,12 +57,11 @@ internal sealed partial class MainForm
     private async Task SetLyricsVisibleAsync(bool visible)
     {
         lyricsVisible = visible;
-        if (!IsYandex || lyricsRequest == null) return;
+        if (lyricsRequest == null) return;
         LayoutMusicSite();
         if (visible || musicSite?.CoreWebView2 is not { } core) return;
-        // Dismiss only our temporary Vibe menu before the native view appears.
-        // The fullscreen lyrics panel stays open across tab changes.
-        try { await core.ExecuteScriptAsync("window.liveChangerCloseLyricsMenu?.()"); }
+        // Leave manually opened site panels alone.
+        try { await core.ExecuteScriptAsync(IsSpotify ? "window.liveChangerLyrics?.(0)" : "window.liveChangerCloseLyricsMenu?.()"); }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
     }
 
@@ -95,7 +94,7 @@ internal sealed partial class MainForm
         {
             // Only the explicit off switch closes a panel we opened. A gap
             // between two Windows metadata events merely stops the reader.
-            if (id == 0 && MusicSelected && IsYandex && musicSite?.CoreWebView2 is { } site)
+            if (id == 0 && MusicSelected && (IsYandex || IsSpotify) && musicSite?.CoreWebView2 is { } site)
             {
                 try { await site.ExecuteScriptAsync("window.liveChangerLyrics?.(0)"); }
                 catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
@@ -149,12 +148,12 @@ internal sealed partial class MainForm
             }
             Task<LyricText?>? words = null;
             Task<LyricText?> FindWords() => words ??= LookupAsync(true);
-            if (!selected && service == "yandex" && options.Source != "lrclib" &&
-                !MusicTrack.IsStandalone(currentTrack))
+            if (!selected && options.Source != "lrclib" && (service == "spotify" ||
+                service == "yandex" && !MusicTrack.IsStandalone(currentTrack)))
             {
                 status = musicReady && musicSite?.CoreWebView2 is { } site
-                    ? await ReadYandexLyricsAsync(heard, site, request, options.UpgradeOriginal ? FindWords : null) : "missing";
-                if (!Current() || status == "ready" && (!options.UpgradeOriginal || LrcLib.HasWordTags(lastLyrics.Text))) return;
+                    ? await ReadSiteLyricsAsync(heard, site, request, options.UpgradeOriginal ? FindWords : null) : "missing";
+                if (!Current() || status == "ready" && (!options.UpgradeOriginal || lastLyrics.Value?.HasWords == true)) return;
             }
             if (options.AllowLookup)
             {
@@ -268,17 +267,25 @@ internal sealed partial class MainForm
 
     // Music loads the timed text itself. Read only the current song's lyrics
     // response and its matching text file while the player asks for them.
-    private async Task<string> ReadYandexLyricsAsync(MediaDisplay heard, CoreWebView2 core, CancellationTokenSource request,
+    private async Task<string> ReadSiteLyricsAsync(MediaDisplay heard, CoreWebView2 core, CancellationTokenSource request,
         Func<Task<LyricText?>>? findWords)
     {
         long id = heard.Track.Key;
+        bool spotify = IsSpotify;
+        string? identity = spotify ? dockState?.Identity : null;
+        if (spotify && (!provider.IsPlayer(core.Source) || track != heard.Track || dockState?.LoginRequired != false ||
+            identity?.StartsWith("/episode/", StringComparison.Ordinal) == true)) return "missing";
+        var cached = lastLyrics.Id == id ? lastLyrics.Value : null;
+        if (cached != null)
+        {
+            Send(new { type = "syncLyrics", id, cached.Text, cached.Lines });
+            if (spotify) return "ready";
+        }
         lyricsRequest = request;
         long serial = ++lyricsSerial;
-        string? cached = lastLyrics.Id == id ? lastLyrics.Text : null;
-        if (cached != null) Send(new { type = "syncLyrics", id, text = cached });
         string title = JsonSerializer.Serialize(heard.Track.Title);
         var token = request.Token;
-        var ready = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource<LyricText>(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<Uri?>? resolving = null;
         async void OnResponse(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs e)
         {
@@ -287,7 +294,11 @@ internal sealed partial class MainForm
             {
                 if (token.IsCancellationRequested || track != heard.Track || ready.Task.IsCompleted ||
                     !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var url) || url.Scheme != "https") return;
-                if (IsLyricsResponse(url, currentTrack))
+                if (spotify)
+                {
+                    if (e.Response.StatusCode != 200 || !SpotifyLyrics.Matches(url, identity)) return;
+                }
+                else if (IsLyricsResponse(url, currentTrack))
                 {
                     if (e.Response.StatusCode != 200) return;
                     descriptor = resolving = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -310,7 +321,12 @@ internal sealed partial class MainForm
                 }
                 if (content.Length == 0 || token.IsCancellationRequested) return;
                 string body = content.ToString().TrimStart('\uFEFF', ' ', '\n', '\r');
-                if (descriptor != null && body.StartsWith('{'))
+                if (spotify)
+                {
+                    if (track == heard.Track && SpotifyLyrics.Parse(body, heard.Duration) is { } lines)
+                        ready.TrySetResult(new(0, null, null, lines));
+                }
+                else if (descriptor != null && body.StartsWith('{'))
                 {
                     using var json = JsonDocument.Parse(body);
                     var result = json.RootElement.TryGetProperty("result", out var entry) ? entry : json.RootElement;
@@ -318,7 +334,7 @@ internal sealed partial class MainForm
                         Uri.TryCreate(link.GetString(), UriKind.Absolute, out var target) && target.Scheme == "https")
                         descriptor.TrySetResult(target);
                 }
-                else if (body.StartsWith('[') && LrcLib.IsLrc(body)) ready.TrySetResult(body);
+                else if (body.StartsWith('[') && LrcLib.IsLrc(body)) ready.TrySetResult(new(0, body, null, null));
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or
                 IOException or OperationCanceledException or NotSupportedException or NotImplementedException) { }
@@ -326,7 +342,7 @@ internal sealed partial class MainForm
         }
 
         string status = "missing";
-        string? text = null;
+        LyricText? text = null;
         var navigation = musicNavigation;
         bool listening = false;
         try
@@ -337,7 +353,7 @@ internal sealed partial class MainForm
                 core.WebResourceResponseReceived += OnResponse;
                 listening = true;
             }
-            long deadline = Environment.TickCount64 + 7500;
+            long deadline = Environment.TickCount64 + (spotify ? 3500 : 7500);
             bool following = false;
             Task<LyricText?>? wordLookup = null;
             long lostAt = 0;
@@ -362,7 +378,7 @@ internal sealed partial class MainForm
                     listening = false;
                     resolving = null;
                 }
-                if (minimized || !lyricsVisible || !musicBounds.IsEmpty || readingQueue)
+                if (minimized || !lyricsVisible || !musicBounds.IsEmpty || readingQueue || spotify && (preparingMenu || controllingMusic))
                 {
                     lostAt = 0;
                     await Task.Delay(250, token);
@@ -371,7 +387,8 @@ internal sealed partial class MainForm
                 // Duration and title arrive separately on fast skips. Never
                 // pin a new song to the previous Windows timeline.
                 double duration = heardDisplay.Value.Duration;
-                string song = FormattableString.Invariant($"{{title:{title},duration:{duration}}}");
+                string song = spotify ? JsonSerializer.Serialize(new { title = heard.Track.Title, artist = heard.Track.Artist, identity })
+                    : FormattableString.Invariant($"{{title:{title},duration:{duration}}}");
                 string json = await core.ExecuteScriptAsync($"window.liveChangerLyrics?.({serial},{song})");
                 if (token.IsCancellationRequested || heardDisplay?.Track != heard.Track) break;
                 if (cached != null && json != "null") break;
@@ -400,7 +417,7 @@ internal sealed partial class MainForm
                     if (lostAt == 0) lostAt = Environment.TickCount64;
                     else if (Environment.TickCount64 - lostAt >= 700) break;
                 }
-                await Task.WhenAny(ready.Task, Task.Delay(100, token));
+                await Task.WhenAny(ready.Task, Task.Delay(spotify && following ? 180 : 100, token));
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or OperationCanceledException or JsonException) { }
@@ -424,9 +441,9 @@ internal sealed partial class MainForm
             }
         }
         if (cached != null) return "ready";
-        if (!LrcLib.IsLrc(text)) return status;
+        if (text == null) return status;
         if (!IsDisposed && !token.IsCancellationRequested && heardDisplay?.Track == heard.Track)
-            Send(new { type = "syncLyrics", id, text });
+            Send(new { type = "syncLyrics", id, text.Text, text.Lines });
         return "ready";
     }
 }

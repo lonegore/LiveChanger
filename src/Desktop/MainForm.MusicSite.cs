@@ -27,12 +27,16 @@ internal sealed partial class MainForm
     private MusicProvider provider = MusicProvider.Yandex;
     private bool IsYandex => provider == MusicProvider.Yandex;
     private bool VkMusic => provider == MusicProvider.Vk;
+    private bool IsSpotify => provider == MusicProvider.Spotify;
+    private bool KeepMusicActive => (IsSpotify || provider == MusicProvider.SoundCloud) &&
+        dockState is { Playing: true } song && song.Key == provider.Service;
     private string MusicKey => provider.Key;
     private int musicBrowserId;
     private bool musicDetected;
     private readonly HashSet<string> otherWebPlayers = [];
     private bool MusicSelected => selectedSession == MusicKey && !manualSource;
-    private bool DirectSelected => byProcess && MusicSelected && !settings.CaptureMusic;
+    private bool DirectSelected => byProcess && MusicSelected && (IsSpotify || !settings.CaptureMusic);
+    private bool MusicAudioReady => musicDetected && (!IsSpotify || musicSite?.CoreWebView2?.IsDocumentPlayingAudio == true);
     private bool bassPreview;
     private bool directMusic, readingMusicClock;
     private int musicRevision;
@@ -267,7 +271,7 @@ internal sealed partial class MainForm
         if (trimMusicAt != 0 && now >= trimMusicAt)
         {
             trimMusicAt = 0;
-            if (!SoundCloudPlaying && musicSite is { Visible: false } hidden) SetMemoryTarget(hidden, true);
+            if (!KeepMusicActive && musicSite is { Visible: false } hidden) SetMemoryTarget(hidden, true);
         }
         if (wavePending) return;
         // The first list opens a collection reader. Let it finish starting up
@@ -469,6 +473,7 @@ internal sealed partial class MainForm
     private async Task SyncMusicAsync(int? percent = null, bool requirePlayer = false)
     {
         if (musicSite?.CoreWebView2 is not { } core) return;
+        if (IsSpotify && !provider.IsPlayer(core.Source)) return;
         int revision = percent.HasValue ? ++musicRevision : musicRevision;
         if (!percent.HasValue) readingMusicClock = true;
         try
@@ -494,6 +499,13 @@ internal sealed partial class MainForm
                 $"{configure}({{clock:window.liveChangerRate?.({value}),title:navigator.mediaSession?.metadata?.title}})");
             if (revision != musicRevision || !(directMusic || bassPreview)) return;
             var sample = json.Length <= 4096 ? JsonSerializer.Deserialize<MusicSample>(json, WebJson) : null;
+            if (IsSpotify)
+            {
+                // The dock samples the matched media element together with track metadata.
+                if (sample?.Clock == null && percent.HasValue && (requirePlayer || core.IsDocumentPlayingAudio))
+                    UseSpotifyCapture();
+                return;
+            }
             if (sample?.Clock == null && requirePlayer)
             {
                 Stop(new("Включите трек во встроенном плеере и нажмите «Старт».",
@@ -768,7 +780,7 @@ internal sealed partial class MainForm
             bool preparing = soundCloudWakeUntil != 0 || (coverWakeUntil != 0 && !minimized) ||
                 musicRequest != null || wavePending || controllingMusic || readingWheel ||
                 preparingVolume || ((preparingMenu || readingQueue) && !minimized) ||
-                (IsYandex && lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
+                (lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
             if (preparing)
             {
                 site.Region = null;
@@ -781,7 +793,7 @@ internal sealed partial class MainForm
                 site.Visible = preparing;
                 // Rapid tab switches should not evict and reload the site renderer.
                 if (!preparing && !minimized) trimMusicAt = Environment.TickCount64 + 2500;
-                else SetMemoryTarget(site, minimized && !SoundCloudPlaying);
+                else SetMemoryTarget(site, minimized && !KeepMusicActive);
             }
             return;
         }
@@ -870,7 +882,7 @@ internal sealed partial class MainForm
         musicRevision++;
         bassPreview = false;
         sentEffects = null;
-        if (directMusic || audio?.WebInput != null) Stop();
+        if (directMusic || audio?.WebInput != null || (byProcess && MusicSelected && audio != null)) Stop();
         else ReleaseWebOutput();
         if (process?.Id == musicBrowserId)
         {
@@ -981,7 +993,7 @@ internal sealed partial class MainForm
             ReportTrack();
             return;
         }
-        if (action is "vk" or "home" or "soundcloud")
+        if (action is "vk" or "home" or "soundcloud" or "spotify")
         {
             var next = MusicProvider.ForService(action);
             if (provider != next)
@@ -991,7 +1003,7 @@ internal sealed partial class MainForm
                 // a second switch before the first track has started.
                 bool selected = MusicSelected;
                 if (byProcess && (directMusic || audio?.WebInput != null ||
-                    (starting && MusicSelected) || pendingStart?.Kind == MusicKey))
+                    (selected && (starting || audio != null)) || pendingStart?.Kind == MusicKey))
                     pendingStart = new(next.Key);
                 CloseMusicSite();
                 provider = next;
@@ -999,7 +1011,18 @@ internal sealed partial class MainForm
                 SendState();
             }
         }
-        if (!IsYandex && action != provider.Service && action != "reload") return;
+        bool switchProfile = action == "spotifyProfile";
+        if (switchProfile)
+        {
+            if (!IsSpotify || !musicReady || musicSite?.CoreWebView2 is not { } current ||
+                !MusicProvider.IsSpotifyForm(current.Source) || (MusicSelected && (starting || audio != null))) return;
+            bool selected = MusicSelected;
+            CloseMusicSite();
+            if (selected) SelectMusicPlayer();
+            Send(new { type = "musicSiteOpening", service = "spotify" });
+        }
+        bool restartLogin = switchProfile || (IsSpotify && action == "spotifyLogin" && musicSite != null);
+        if (!IsYandex && action != provider.Service && action != "reload" && !restartLogin) return;
         if (action != "restore") restoreMusicUntil = 0;
         if (action is not ("play" or "restore"))
         {
@@ -1010,9 +1033,10 @@ internal sealed partial class MainForm
             trackPlaying = false;
             ReportTrack();
         }
-        if (action == "login") musicDestination = YandexMusic.Login;
+        if (restartLogin) musicDestination = MusicProvider.SpotifyLogin;
+        else if (action == "login") musicDestination = YandexMusic.Login;
         else if (action == "account") musicDestination = new Uri("https://id.yandex.ru/");
-        else if (action is "home" or "vk" or "soundcloud") musicDestination = provider.Home;
+        else if (action is "home" or "vk" or "soundcloud" or "spotify") musicDestination = provider.Home;
         else if (index >= 0 && index < searchTracks.Length) musicDestination = searchTracks[index].Link;
         else if (action is not ("reload" or "play" or "restore")) return;
 
@@ -1026,7 +1050,10 @@ internal sealed partial class MainForm
                 // WebView2 can report ConnectionAborted for the old page before
                 // NavigationStarting fires for the user's new selection.
                 musicNavigation = 0;
-                if (action == "reload" && provider.Allows(browser.Source)) browser.Reload();
+                // Reloading a failed form could resubmit a password or verification code.
+                if (restartLogin || (action == "reload" && IsSpotify && MusicProvider.IsSpotifyLogin(browser.Source)))
+                    browser.Navigate(MusicProvider.SpotifyLogin.AbsoluteUri);
+                else if (action == "reload" && provider.Allows(browser.Source)) browser.Reload();
                 else browser.Navigate(musicDestination.AbsoluteUri);
                 return;
             }
@@ -1049,26 +1076,61 @@ internal sealed partial class MainForm
             }
             var environment = await MusicEnvironmentAsync(service);
             if (musicSite != site) return;
-            await site.EnsureCoreWebView2Async(environment);
+            // WebView2 isolates site storage between named profiles, including across restarts.
+            bool alternate = service == MusicProvider.Spotify && (settings.AlternateSpotifyProfile != switchProfile);
+            if (alternate)
+            {
+                var options = environment.CreateCoreWebView2ControllerOptions();
+                options.ProfileName = "SpotifyAlternate";
+                await site.EnsureCoreWebView2Async(environment, options);
+            }
+            else await site.EnsureCoreWebView2Async(environment);
             if (musicSite != site) return;
             var core = site.CoreWebView2;
             foreach (var item in sessions.Where(IsWebPlayer)) otherWebPlayers.Add(item.Key);
             core.IsDocumentPlayingAudioChanged += (_, _) =>
             {
-                if (musicSite == site && core.IsDocumentPlayingAudio && service.IsPlayer(core.Source))
-                    MusicStarted();
+                if (musicSite != site || !core.IsDocumentPlayingAudio || !service.IsPlayer(core.Source)) return;
+                if (IsSpotify && byProcess && !MusicSelected && !starting && !mediaBusy)
+                    _ = SwitchToMusicAsync(core);
+                else MusicStarted();
             };
             ConfigureMusicView(core, service);
-            core.Settings.IsWebMessageEnabled = true;
-            core.WebMessageReceived += ReceiveWebOutput;
-            InstallMusicProcessor(core, service);
+            if (!IsSpotify)
+            {
+                core.Settings.IsWebMessageEnabled = true;
+                core.WebMessageReceived += ReceiveWebOutput;
+                InstallMusicProcessor(core, service);
+            }
             if (VkMusic) InstallVkBannerFilter(core);
             else if (IsYandex) InstallOriginals(core);
             else if (automaticSoundCloud) WatchSoundCloudLoad(site, core);
+            bool signingIn = false;
+            int loginFailure = 0;
+            void LoginHelp(string problem, int status = 0) => Send(new
+            {
+                type = "musicLoginHelp", problem, status, alternate,
+                canSwitch = MusicProvider.IsSpotifyForm(core.Source) && !(MusicSelected && (starting || audio != null))
+            });
+            void LoginResponse(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs e)
+            {
+                // Only classify failed Spotify form requests. Never read form data, headers or response bodies.
+                if (musicSite != site || !signingIn || e.Response.StatusCode < 400 ||
+                    e.Request.Method != "POST" || !MusicProvider.IsSpotifyLogin(e.Request.Uri)) return;
+                loginFailure = e.Response.StatusCode;
+                LoginHelp("http", loginFailure);
+            }
+            bool CanNavigate(string url)
+            {
+                if (service.IsExternalSignIn(url)) LoginHelp("external");
+                else if (service.Allows(url)) return true;
+                else if (signingIn) LoginHelp("blocked");
+                return false;
+            }
             core.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
-                if (musicSite == site && e.IsUserInitiated && service.Allows(e.Uri))
+                if (musicSite == site && e.IsUserInitiated && CanNavigate(e.Uri))
                 {
                     musicNavigation = 0;
                     core.Navigate(e.Uri);
@@ -1076,9 +1138,20 @@ internal sealed partial class MainForm
             };
             core.NavigationStarting += (_, e) =>
             {
-                if (musicSite != site || !service.Allows(e.Uri)) e.Cancel = true;
+                if (musicSite != site || !CanNavigate(e.Uri))
+                {
+                    e.Cancel = true;
+                    // A blocked redirect shares the ID of the initial navigation.
+                    if (musicSite == site && IsSpotify && musicNavigation == e.NavigationId) musicNavigation = 0;
+                }
                 else
                 {
+                    if (service == MusicProvider.Spotify && !signingIn && MusicProvider.IsSpotifyLogin(e.Uri))
+                    {
+                        signingIn = true;
+                        core.WebResourceResponseReceived += LoginResponse;
+                    }
+                    if (musicNavigation != e.NavigationId) loginFailure = 0;
                     musicNavigation = e.NavigationId;
                     if (service != MusicProvider.Yandex) dockState = null;
                     webOutputSerial = 0;
@@ -1094,9 +1167,29 @@ internal sealed partial class MainForm
                 if (!e.IsSuccess || !service.Allows(core.Source))
                 {
                     var status = e.WebErrorStatus;
+                    bool certificateError = status is CoreWebView2WebErrorStatus.CertificateCommonNameIsIncorrect
+                        or CoreWebView2WebErrorStatus.CertificateExpired or CoreWebView2WebErrorStatus.CertificateRevoked
+                        or CoreWebView2WebErrorStatus.ClientCertificateContainsErrors or CoreWebView2WebErrorStatus.CertificateIsInvalid;
+                    if (certificateError) certificateWarning = true;
                     ulong navigation = e.NavigationId;
                     if (status != CoreWebView2WebErrorStatus.OperationCanceled)
                     {
+                        // WebView2 also reports failure for a rendered HTTP error or a page
+                        // that stopped loading during a redirect. Keep the same sign-in view.
+                        if (signingIn)
+                        {
+                            int code = e.HttpStatusCode;
+                            OnUi(() =>
+                            {
+                                if (musicSite != site || musicNavigation != navigation || !signingIn) return;
+                                musicReady = true;
+                                LayoutMusicSite();
+                                if (service.Allows(core.Source))
+                                    Send(new { type = "musicSite", host = new Uri(core.Source).IdnHost, failed = false });
+                                LoginHelp(certificateError ? "certificate" : code >= 400 ? "http" : "navigation", code);
+                            });
+                            return;
+                        }
                         // On first launch the local listener may be ready a few
                         // seconds before its outbound connection. WebView2 maps
                         // ERR_SOCKS_CONNECTION_FAILED to Unknown. Only retry
@@ -1121,6 +1214,11 @@ internal sealed partial class MainForm
                     }
                     return;
                 }
+                if (signingIn && !MusicProvider.IsSpotifyLogin(core.Source))
+                {
+                    core.WebResourceResponseReceived -= LoginResponse;
+                    signingIn = false;
+                }
                 musicReady = true;
                 if (byProcess && Idle && !manualSource && selectedSession == null && process == null &&
                     pendingStart?.Kind != "app" && service.IsPlayer(core.Source))
@@ -1132,33 +1230,44 @@ internal sealed partial class MainForm
                     SetSoundCloudLanguage(core);
                     ReportConnection(byeDpi != null ? "builtin" : soundCloudProxy == null ? "direct" : "proxy");
                 }
-                if (webOutputScript == null) _ = core.ExecuteScriptAsync("window.liveChangerOutput?.(0)");
+                if (!IsSpotify && webOutputScript == null) _ = core.ExecuteScriptAsync("window.liveChangerOutput?.(0)");
                 nextGlowCheck = 0;
                 _ = UpdateMusicRimAsync();
                 if (directMusic) _ = SyncMusicAsync(speed);
                 else if (bassPreview) _ = SyncMusicAsync(0);
                 LayoutMusicSite();
                 Send(new { type = "musicSite", host = new Uri(core.Source).IdnHost, failed = false });
+                if (signingIn && MusicProvider.IsSpotifyForm(core.Source))
+                {
+                    // Spotify can also render a sign-in error inside a successful HTTP 200 page.
+                    if (loginFailure != 0) LoginHelp("http", loginFailure);
+                    else LoginHelp("profile");
+                }
             };
             core.ProcessFailed += (_, e) =>
             {
                 if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
                     OnUi(() => { if (musicSite == site) MusicSiteFailed(); });
             };
-            using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("music-rate.js")!);
             string adapter = "";
             if (service != MusicProvider.Yandex)
             {
                 using var siteScript = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream($"{service.Service}-site.js")!);
                 adapter = siteScript.ReadToEnd();
             }
-            var model = JsonSerializer.Serialize(new
+            // Spotify controls its own media pipeline. Effects run on Windows output only.
+            if (!IsSpotify)
             {
-                scenes = StereoAtmosphere.Presets, hz = EqualizerSettings.Frequencies.ToArray()
-            }, WebJson);
+                using var script = new StreamReader(typeof(MainForm).Assembly.GetManifestResourceStream("music-rate.js")!);
+                var model = JsonSerializer.Serialize(new
+                {
+                    scenes = StereoAtmosphere.Presets, hz = EqualizerSettings.Frequencies.ToArray()
+                }, WebJson);
+                adapter = $"window.liveChangerModel={model};\n" + adapter + "\n" + script.ReadToEnd();
+            }
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 $"if (window === top && {JsonSerializer.Serialize(service.Origins)}.includes(location.origin)) {{\n" +
-                $"window.liveChangerModel={model};\n" + adapter + "\n" + script.ReadToEnd() + "\n}");
+                adapter + "\n}");
             if (musicSite != site) return;
             if (IsYandex) await InstallWheelAsync(core);
             if (musicSite != site) return;
@@ -1166,6 +1275,7 @@ internal sealed partial class MainForm
             SyncDryOutput();
             if (installingOutput != null) await installingOutput;
             if (musicSite != site) return;
+            if (switchProfile) SaveSettings(settings with { AlternateSpotifyProfile = alternate });
             core.Navigate(musicDestination.AbsoluteUri);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or

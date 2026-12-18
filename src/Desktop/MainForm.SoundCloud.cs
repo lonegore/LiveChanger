@@ -12,16 +12,12 @@ internal sealed partial class MainForm
     private bool soundCloudFailed;
     private Task soundCloudShutdown = Task.CompletedTask;
     private long soundCloudWakeUntil, nextSoundCloudWake;
-    private bool SoundCloudPlaying => provider == MusicProvider.SoundCloud && dockState is { Key: "soundcloud", Playing: true };
 
     // A hidden WebView can defer the site's MediaSource refill. Give it a
     // brief offscreen frame window before the current range runs out. Never
     // press play, reload, seek or reset the audio queue to unstick a download.
-    private void UpdateSoundCloudBuffer(bool wasPlaying, DockState state)
+    private void UpdateSoundCloudBuffer(DockState state)
     {
-        if (musicSite is not { } site) return;
-        if (wasPlaying != state.Playing && (minimized || musicBounds.IsEmpty))
-            SetMemoryTarget(site, !state.Playing);
         if (!state.NeedsBuffer || !state.Playing || (!minimized && !musicBounds.IsEmpty))
         {
             nextSoundCloudWake = 0;
@@ -79,7 +75,7 @@ internal sealed partial class MainForm
         {
             using var browser = Process.GetProcessById(id);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            await browser.WaitForExitAsync(timeout.Token);
+            await browser.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
             OperationCanceledException or System.ComponentModel.Win32Exception) { }

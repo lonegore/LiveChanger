@@ -122,10 +122,11 @@ function connectLyrics(send) {
   };
   let preferred = appearance.lyricsEnabled === true;
   let soundCloud = appearance.soundCloudLyrics === true;
+  let spotify = appearance.spotifyLyrics === true;
   let vk = appearance.vkLyrics === true;
   let windows = appearance.windowsLyrics === true;
   const sources = {};
-  for (const key of ['yandex', 'vk', 'soundcloud', 'windows']) {
+  for (const key of ['yandex', 'spotify', 'soundcloud', 'vk', 'windows']) {
     const previous = key === 'vk' ? vk : key === 'soundcloud' && soundCloud;
     sources[key] = { source: 'auto', online: previous, enhanced: true, plain: false, ...appearance.lyricSources?.[key] };
     // Existing Yandex permission covered only songs without an original.
@@ -137,7 +138,7 @@ function connectLyrics(send) {
   let retry, retried = false, unavailable = false, layoutTimer, settleAt = 0;
   let scrollPosition, resumeTimer, selectedRow;
   let siteRow = -1, preview, confirmTimer;
-  let service, offset = 0, plain = false, sweep, source = '', chosen = false, cached = false;
+  let service, offset = 0, plain = false, sweep, source = '', chosen = false, cached = false, upgraded = false;
 
   function clearPreview() {
     clearTimeout(confirmTimer);
@@ -328,8 +329,9 @@ function connectLyrics(send) {
       clearPreview();
       resume(false);
       index = -2;
-      mirroring = plain = chosen = cached = false;
+      mirroring = plain = chosen = cached = upgraded = false;
       source = '';
+      delete button.dataset.lyricSource;
       offset = 0;
       sweep = undefined;
       pane.removeAttribute('data-plain');
@@ -344,7 +346,8 @@ function connectLyrics(send) {
     label();
   }
   function applyPreference() {
-    const wanted = service === 'windows' ? windows : service === 'soundcloud' ? soundCloud : service === 'vk' ? vk : preferred;
+    const wanted = service === 'windows' ? windows : service === 'spotify' ? spotify
+      : service === 'soundcloud' ? soundCloud : service === 'vk' ? vk : preferred;
     const active = wanted && !button.hidden;
     if (enabled && !active) {
       clearPreview();
@@ -353,6 +356,7 @@ function connectLyrics(send) {
       send('syncLyrics', wanted ? -1 : 0);
       pending = false;
       id = 0;
+      delete button.dataset.lyricSource;
       status = '';
       label();
       showColumn(false, true);
@@ -363,6 +367,7 @@ function connectLyrics(send) {
   }
   function setEnabled(on) {
     if (service === 'windows') windows = on;
+    else if (service === 'spotify') spotify = on;
     else if (service === 'soundcloud') soundCloud = on;
     else if (service === 'vk') vk = on;
     else preferred = on;
@@ -376,6 +381,7 @@ function connectLyrics(send) {
   }
   const chooser = $('#lyric-player'), mode = $('#lyric-source'), size = $('#lyric-bytes');
   const editing = () => chooser.value === 'auto' ? service || 'yandex' : chooser.value;
+  const hasOriginal = () => service === 'yandex' || service === 'spotify';
   const toggles = $$('#lyrics-settings [role=switch]');
   const command = (op, args = {}) => send('lyricCommand', { op, id: media?.lyricsKey, ...args });
   let bytes = 0;
@@ -424,18 +430,23 @@ function connectLyrics(send) {
   }
   function updateMenu() {
     const loaded = enabled && id === media.lyricsKey && lines.length > 0;
-    origin.textContent = !loaded ? '' : source === 'lrclib' ? 'LRCLIB' + (cached ? bilingual(' · кэш', ' · cache') : '')
-      : source === 'local' ? '.lrc' : bilingual('Оригинал', 'Original');
+    const spotifyOriginal = loaded && service === 'spotify' && upgraded;
+    const name = !loaded ? '' : source === 'lrclib' ? 'LRCLIB' + (cached ? bilingual(' · кэш', ' · cache') : '')
+      : source === 'local' ? '.lrc' : service === 'spotify' ? 'Spotify' : bilingual('Оригинал', 'Original');
+    origin.textContent = name;
+    if (spotifyOriginal) origin.textContent += bilingual(' · есть Spotify', ' · Spotify available');
+    button.dataset.lyricSource = name + (spotifyOriginal
+      ? bilingual('\nОригинал Spotify доступен', '\nSpotify original available') : '');
     const config = sources[service];
     const adjustable = loaded && !mirroring && !plain;
-    // Yandex can alternate between a live highlight and a timed file.
-    $('#lyric-adjust').hidden = !adjustable && !(service === 'yandex' && config.source === 'auto' && config.online);
+    // The site can alternate between a live highlight and a timed file.
+    $('#lyric-adjust').hidden = !adjustable && !(hasOriginal() && config.source === 'auto' && config.online);
     for (const step of $$('#lyric-adjust button')) step.disabled = !adjustable;
     const delay = (offset / 10).toFixed(1);
     $('#lyric-delay').textContent = adjustable ? (offset > 0 ? '+' : '') + bilingual(delay.replace('.', ',') + ' с', delay + ' s') : '—';
     $('#lyric-tools').hidden = !media.lyricsKey;
     $('#lyric-forget').hidden = !chosen || !enabled;
-    priority.hidden = service !== 'yandex' || config.source !== 'auto';
+    priority.hidden = !hasOriginal() || config.source !== 'auto';
     priority.disabled = !config.online;
     priority.ariaChecked = String(config.preferWords);
     consent.hidden = !media.lyricsKey || config.online || config.source === 'original';
@@ -462,7 +473,7 @@ function connectLyrics(send) {
     setEnabled(!enabled);
     const config = sources[service];
     if (enabled && media.lyricsKey && !config.online && config.source !== 'original' &&
-        (service !== 'yandex' || config.source === 'lrclib')) openMenu();
+        (!hasOriginal() || config.source === 'lrclib')) openMenu();
   };
   button.oncontextmenu = event => {
     event.preventDefault();
@@ -554,6 +565,16 @@ function connectLyrics(send) {
   };
   window.addEventListener('resize', () => options.hidePopover());
   let visible = player.classList.contains('active');
+  function followOpenPanel() {
+    // The listener may have opened Spotify's lyrics after the initial fallback.
+    // Keep the existing lines visible while the site reader catches up.
+    if (!visible || !enabled || pending || !id || id !== media?.lyricsKey || service !== 'spotify' ||
+        !media.siteLyricsOpen || chosen || source === 'local' || sources.spotify.source === 'lrclib') return;
+    if (lines.length && (source !== 'lrclib' || sources.spotify.preferWords && lines.some(line => line.words?.length))) return;
+    clearTimeout(retry);
+    pending = true;
+    send('syncLyrics', id);
+  }
   new MutationObserver(() => {
     const active = player.classList.contains('active');
     if (active === visible) return;
@@ -564,11 +585,13 @@ function connectLyrics(send) {
     }
     if (pending) send('lyricsVisible', active);
     sync();
+    followOpenPanel();
   }).observe(player, { attributes: true, attributeFilter: ['class'] });
   return {
     follow,
     get preferred() { return preferred; },
     get soundCloud() { return soundCloud; },
+    get spotify() { return spotify; },
     get vk() { return vk; },
     get windows() { return windows; },
     sources,
@@ -585,12 +608,14 @@ function connectLyrics(send) {
         service = next;
         settings();
       }
+      const opened = value.siteLyricsOpen && !media?.siteLyricsOpen;
       media = value;
       pane.toggleAttribute('data-seekable', !plain && (mirroring ? media.canClickLyrics : media.canSeek));
       button.hidden = !media.embedded && !media.lyricsKey;
       button.toggleAttribute('data-lrclib', sources[service].online && sources[service].source !== 'original');
       if (button.hidden && options.matches(':popover-open')) options.hidePopover();
       applyPreference();
+      if (opened) followOpenPanel();
     },
     handle(data) {
       if (data.type === 'lyricCache') { bytes = data.bytes; settings(); return; }
@@ -646,6 +671,7 @@ function connectLyrics(send) {
       pending = mirroring = live;
       plain = !!data.plain;
       source = data.source || 'original';
+      upgraded = !!data.upgrade;
       cached = !!data.cached;
       pane.toggleAttribute('data-plain', plain);
       pane.toggleAttribute('data-seekable', !plain && (mirroring ? media.canClickLyrics : media.canSeek));
@@ -662,7 +688,7 @@ function connectLyrics(send) {
       updateMenu();
       unavailable = data.status === 'unavailable';
       status = lines.length ? '' : ['preview', 'offline'].includes(data.status) ? data.status :
-        !sources[service].online && sources[service].source !== 'original' && service !== 'yandex' ? 'permission' : 'missing';
+        !sources[service].online && sources[service].source !== 'original' && !hasOriginal() ? 'permission' : 'missing';
       // A quick skip back can leave the site's lyrics control disabled for
       // the entire first request. Give it one retry without changing tabs.
       if (status === 'missing' && !unavailable && !retried) {

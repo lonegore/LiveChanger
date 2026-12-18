@@ -9,12 +9,24 @@ internal static class UpdateInstaller
     private const string Prefix = ".LiveChanger-update-";
     private const string Apply = "--apply-update";
     private const string Cleanup = "--finish-update";
+    private const string Restart = "--restart-webview";
     private static string Stage(Guid id) => Path.Combine(AppContext.BaseDirectory, $"{Prefix}{id:N}");
     private static string Ready(Guid id) => $@"Local\LiveChanger.Update.{id:N}";
 
     internal static bool Supported =>
         string.Equals(Environment.ProcessPath, Path.Combine(AppContext.BaseDirectory, Executable), StringComparison.OrdinalIgnoreCase)
         && !File.Exists(Path.Combine(AppContext.BaseDirectory, "LiveChanger.dll"));
+
+    internal static bool IsRestart(string[] args) => args is [Restart] or [Cleanup, _, _];
+
+    internal static void RestartForRuntime()
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
+        start.ArgumentList.Add(Restart);
+        using var next = Process.Start(start) ?? throw new InvalidOperationException();
+    }
 
     internal static async Task PrepareAsync(Release release, IProgress<int> progress, CancellationToken token)
     {

@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LiveChanger</AssemblyName>
     <RootNamespace>LiveChanger</RootNamespace>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>LiveChanger</Product>
@@ -35,6 +35,7 @@
     <EmbeddedResource Include="src/Services/music-rate.js" LogicalName="music-rate.js" />
     <EmbeddedResource Include="src/Services/vk-site.js" LogicalName="vk-site.js" />
     <EmbeddedResource Include="src/Services/soundcloud-site.js" LogicalName="soundcloud-site.js" />
+    <EmbeddedResource Include="src/Services/spotify-site.js" LogicalName="spotify-site.js" />
     <EmbeddedResource Include="src/Services/music-dsp.js" LogicalName="music-dsp.js" />
     <EmbeddedResource Include="src/Services/music-wheel.js" LogicalName="music-wheel.js" />
     <EmbeddedResource Include="src/Services/music-library.js" LogicalName="music-library.js" />

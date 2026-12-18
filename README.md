@@ -29,20 +29,28 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 | Built-in service | Status |
 | --- | --- |
 | <img src="docs/icons/yandex-music.svg" width="18" height="18" align="absmiddle" alt=""> **Yandex Music** | Available (Web) |
-| <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> Spotify | Planned |
+| <img src="docs/icons/spotify.svg" width="18" height="18" align="absmiddle" alt=""> **Spotify** | Available (Web) |
 | <img src="docs/icons/soundcloud.svg" width="18" height="18" align="absmiddle" alt=""> **SoundCloud** | Available (Web) |
 | <img src="docs/icons/vk.svg" width="18" height="18" align="absmiddle" alt=""> **VK Music** | Available (Web) |
 | <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
 
-In **Services**, click the current service name to choose **Yandex Music**, **SoundCloud** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
+In **Services**, click the current service name to choose **Yandex Music**, **Spotify**, **SoundCloud** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
 
 Choose a **Startup service** in **Settings → General**. Set **Startup tab** to **Services** to load the site immediately. Otherwise, press ▶ in **Player** to resume a track the site has restored. If there’s no track yet, choose one in **Services**.
+
+**Spotify** opens the official web player and keeps its profile in `Data/Spotify`. Enter the email linked to your Spotify account and complete any verification Spotify requests. Google sign-in is unavailable in the embedded window. If you usually sign in with Google, you can [set a Spotify password](https://www.spotify.com/password-reset) for the same account.
+
+If WebView2 shows a certificate warning, **do not enter your details**. Check the Windows clock and update [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+If the form opens securely but sign-in only works in your browser, select **Use separate profile** on the Spotify sign-in page. LiveChanger remembers the selected profile and keeps the original data. To switch back, choose **Use main profile** on the same page. **Restart sign-in** opens a fresh form without resubmitting your code or password. If you see error **429**, wait before trying again.
+
+Choose the web player on this computer as your playback device. The **Player** tab uses the controls Spotify makes available for your account, including playback, volume, Liked Songs, the queue and song radio.
 
 **SoundCloud** lets you like tracks and start a station from the current track. The site profile lives in `Data/SoundCloud`. In **Settings → SoundCloud**, automatic mode tries a direct connection first, then [ByeDPI](https://github.com/hufrea/byedpi) if the initial connection fails. You can also choose a mode manually or specify an HTTP or SOCKS5 proxy. This setting applies only to SoundCloud.
 
 For **VK Music**, sign in with VK ID to add tracks to your music and start a mix from a track. Your VK profile is stored separately in `Data/VKMusic`.
 
-Both services support queue controls and optional lyrics. You can allow [LRCLIB](https://lrclib.net/) searches separately for each service or open your own `.lrc` file.
+You can enable lyrics and allow [LRCLIB](https://lrclib.net/) searches separately for each service or open your own `.lrc` file.
 
 Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 
@@ -67,8 +75,8 @@ In **Player**, click **Lyrics**. When word timings are available, Marble and Liq
 
 In **Settings → Lyrics**, **Auto-select** shows settings for the current player. Choose another player in the list to configure it separately. External players need a linked Windows media session that reports track details and duration. When capturing the entire computer, select the player that supplies this information.
 
-- **Automatic** uses the original Yandex Music lyrics first. If unavailable, it can search LRCLIB with your permission. You can also choose **Original only** or **LRCLIB only**. Previously enabled VK Music and SoundCloud searches stay enabled.
-- In automatic mode for Yandex Music, right-click the lyrics button in the player and enable **Prefer lyrics with word timing** to check LRCLIB while reading the original. LiveChanger keeps the original if it already has word timings or no matching version is found. Your manual selection takes priority.
+- **Automatic** first checks the lyrics available in Yandex Music or Spotify. If the site has no synced lyrics, LiveChanger can search LRCLIB with your permission. You can also choose **Original only** or **LRCLIB only**. Previously enabled VK Music and SoundCloud searches stay enabled.
+- In automatic mode for Yandex Music or Spotify, right-click the lyrics button in the player and enable **Prefer lyrics with word timing** to check LRCLIB while reading the original. LiveChanger keeps the original if it already has word timings or no matching version is found. Your manual selection takes priority.
 - With permission, LiveChanger sends LRCLIB the title, artist, original duration and album when known. A custom search sends your query. **Enhanced search** checks additional versions. You can also allow unsynced text and scroll it manually.
 - Right-click **Lyrics** to see the source, find another version, open a UTF-8 `.lrc` file or adjust timing in 0.1-second steps. Click the delay value to reset it. Delay adjustment is unavailable when Yandex Music supplies only the active line number.
 - Drop an `.lrc` file onto the lyrics or the button. Your file takes priority and stays in `Data/Lyrics` alongside track choices and delays. Clearing the cache in Settings only removes LRCLIB downloads in `Data/LyricsCache` (up to 150 entries and 12 MiB). Cached lyrics can be used offline.
@@ -116,13 +124,17 @@ Choose one ZIP from the [latest release](https://github.com/lonegore/LiveChanger
 
 Both use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), usually installed on Windows 10 and 11. The first launch is in Russian. Choose **Настройки → Основные → Язык → English** to switch languages.
 
+Under **Settings → Updates → WebView2**, click **Restart and update**. LiveChanger verifies the Microsoft signature, runs the installer and restarts automatically after a successful installation. Other apps also use this runtime. If Windows has already installed a new version, click **Restart**.
+
 ## Quick start
 
 ### Built-in player
 
 1. Open **Services**, choose a music service, sign in if needed and play a track.
 2. Press **Start**, then move the speed slider or try **×0.9**.
-3. Open **Effects** to adjust the sound. **Direct with effects** changes playback speed without accumulating delay. To change the output device, stop processing and open **Settings → Audio**.
+3. Open **Effects** to adjust the sound. Where available, **Direct with effects** changes playback speed without accumulating delay. To change the output device, stop processing and open **Settings → Audio**.
+
+For **Spotify**, **Start** applies speed and effects together. The web player changes speed, then LiveChanger captures its audio through Windows and applies effects. If the player rejects the speed change, LiveChanger adjusts the captured audio instead. Slowing down can then build up delay. If Windows returns silence at startup, playback continues without processing. Before **Start** and after **Stop**, Spotify plays at 1× through the browser's usual output.
 
 To stream in Discord, start processing and share the **LiveChanger** window with sound. Look for **Output via LiveChanger** in **Settings → Diagnostics**. If direct output is unavailable, playback automatically falls back to the website and Discord may miss the audio.
 
@@ -145,7 +157,7 @@ If you select a player before playback starts, play music on this computer. Live
 
 Single app mode captures the selected process tree, so a browser may include several tabs. It uses WASAPI process loopback. LiveChanger tries this on Windows 10 build 19041 and later. It has worked on Windows 10 22H2 build 19045; availability depends on your Windows build and updates. If Windows rejects the capture, use the virtual cable setup below.
 
-**All built-in players** use the device selected in **Settings → Audio → Output device** even before you press **Start**. **Start** enables speed control and effects. **Stop** returns playback to 1× on the same device. When **Diagnostics** shows **Output via LiveChanger**, adjust the volume in the player or use the LiveChanger slider in the Windows mixer. If direct output is unavailable, the website uses its usual output.
+**Yandex Music, SoundCloud and VK Music** use the device selected in **Settings → Audio → Output device** even before you press **Start**. **Start** enables speed control and effects. **Stop** returns playback to 1× on the same device. When **Diagnostics** shows **Output via LiveChanger**, adjust the volume in the player or use the LiveChanger slider in the Windows mixer. If direct output is unavailable, the website uses its usual output.
 
 **Why does an external app’s Windows mixer level drop?** Loopback copies audio without redirecting it. LiveChanger lowers the source sessions by 80 dB and compensates in the captured signal. A newly opened stream can briefly be audible before its volume is lowered. Use the player's own volume control during playback. Stop restores the original levels; a second LiveChanger process handles recovery if the window closes unexpectedly.
 
@@ -218,7 +230,7 @@ Automatic search sends the artist and track title to Yandex Music and, if needed
 
 Opening **Settings** checks GitHub for a newer stable release. Click the version notice at the top or scroll to **Updates**. Click **Check** to check again or **Download manually** to open the release page in your browser.
 
-To install in place, stop audio processing and click **Update and restart**. LiveChanger downloads the same edition, verifies the ZIP against GitHub's SHA-256 digest, replaces `LiveChanger.exe` and restarts. Your settings stay in place. To upgrade manually from an earlier version, close LiveChanger and copy `LiveChanger.settings.json` to the new folder before running it.
+Click **Restart and update**. LiveChanger downloads the same edition, verifies the ZIP against GitHub's SHA-256 digest, replaces `LiveChanger.exe` and restarts. You can leave audio processing on for either update. LiveChanger saves your settings and resumes processing when the source becomes available. To upgrade manually from an earlier version, close LiveChanger and copy `LiveChanger.settings.json` to the new folder before running it.
 
 Both editions keep `LiveChanger.settings.json` beside the EXE. The WebView2 profile is in `Data/WebView2`. The temporary mixer recovery journal is `Data/volume.json`. The old WebView2 cache in `%LOCALAPPDATA%\LiveChanger` is no longer needed. Windows and .NET can still use system temporary files.
 
@@ -237,7 +249,7 @@ dotnet run --project LiveChanger.csproj -c Release --no-build
 
 With no arguments, `Checks` tests pitch, effects, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.
 
-With [Node.js](https://nodejs.org/) installed, run `node Checks/recording-level.mjs`, `node Checks/lyrics.mjs` and `node Checks/soundcloud.mjs` to check recording levels, synced lyrics and web player controls.
+With [Node.js](https://nodejs.org/) installed, run `node Checks/recording-level.mjs`, `node Checks/lyrics.mjs`, `node Checks/spotify.mjs` and `node Checks/soundcloud.mjs` to check recording levels, synced lyrics and web player controls.
 
 </details>
 

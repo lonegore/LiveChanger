@@ -528,6 +528,19 @@ static void CheckLiquidLyrics()
 
 static void CheckLyricSources()
 {
+    const string track = "/track/1111111111111111111111";
+    const string path = "/color-lyrics/v2" + track + "/image/cover";
+    Require(SpotifyLyrics.Matches(new Uri("https://spclient.wg.spotify.com" + path), track) &&
+        !SpotifyLyrics.Matches(new Uri("https://spclient.wg.spotify.com" + path), "/track/2111111111111111111111") &&
+        !SpotifyLyrics.Matches(new Uri("https://spclient.wg.spotify.com.example.com" + path), track) &&
+        !SpotifyLyrics.Matches(new Uri("https://accounts.spotify.com" + path), track),
+        "Spotify accepts only lyrics delivered for the active track");
+    const string body = """{"lyrics":{"syncType":"LINE_SYNCED","lines":[{"startTimeMs":"10","words":"♪"},{"startTimeMs":98765,"words":"Test"}]}}""";
+    Require(SpotifyLyrics.Parse(body, 200) is [{ Text: "" }, { Text: "Test", Time: 98.765 }] &&
+        SpotifyLyrics.Parse(body, 5) == null && SpotifyLyrics.Parse("{", 200) == null &&
+        SpotifyLyrics.Parse(body.Replace("98765", "1", StringComparison.Ordinal), 200) == null &&
+        SpotifyLyrics.Parse(body.Replace("LINE_SYNCED", "UNSYNCED", StringComparison.Ordinal), 200) == null,
+        "Spotify time units, instrumental breaks and malformed lyrics");
     var old = JsonSerializer.Deserialize<Appearance>("""{"vkLyrics":true}""", JsonSerializerOptions.Web)!;
     Require(old.LyricsFor("vk").AllowLookup && !old.LyricsFor("windows").AllowLookup &&
         !old.LyricsFor("yandex").AllowLookup && !old.LyricsFor("soundcloud").AllowLookup &&
@@ -617,6 +630,20 @@ static void CheckHotkeys()
 
 static void CheckUpdates()
 {
+    Require(UpdateInstaller.IsRestart(["--restart-webview"]) &&
+        UpdateInstaller.IsRestart(["--finish-update", Guid.NewGuid().ToString("N"), "123"]) &&
+        !UpdateInstaller.IsRestart([]) && !UpdateInstaller.IsRestart([VolumeRecovery.GuardArgument]),
+        "Only update restarts should wait for the previous player's volume lock.");
+    Require(WebViewRuntime.Latest("Microsoft.WebView2.FixedVersionRuntime.99.0.1.1.x64.cab " +
+        "Microsoft.WebView2.FixedVersionRuntime.159.0.4402.55.x64.cab " +
+        "Microsoft.WebView2.FixedVersionRuntime.160.0.1.1.arm64.cab") == new Version(159, 0, 4402, 55),
+        "Read the newest x64 engine, not another architecture or the installer version.");
+    try
+    {
+        WebViewRuntime.Latest("<html>1.3.327.23</html>");
+        throw new InvalidOperationException("Missing runtime information must be reported.");
+    }
+    catch (InvalidDataException) { }
     byte[] data = JsonSerializer.SerializeToUtf8Bytes(new
     {
         tag_name = "v1.10.0",
@@ -668,6 +695,41 @@ static void CheckServices()
         && vk.Profile != MusicProvider.Yandex.Profile && vk.Key != MusicProvider.Yandex.Key,
         "Keep music profiles, playback sources and sign-in origins separate.");
     var sc = MusicProvider.SoundCloud;
+    var spotify = MusicProvider.ForService("spotify");
+    Require(spotify == MusicProvider.Spotify && spotify.Profile == "Spotify" && spotify.Service == "spotify"
+        && spotify.Allows(spotify.Home.AbsoluteUri) && spotify.IsPlayer("https://open.spotify.com/intl-ru/track/1")
+        && spotify.Allows("https://accounts.spotify.com/en/login") && !spotify.IsPlayer("https://accounts.spotify.com/")
+        && spotify.Allows("https://challenge.spotify.com/") && !spotify.IsPlayer("https://challenge.spotify.com/")
+        && !spotify.Allows("http://challenge.spotify.com/") && !spotify.Allows("https://challenge.spotify.com:8080/")
+        && !spotify.Allows("https://challenge.spotify.com.example.org/") && !spotify.Allows("https://accounts.google.com/")
+        && !spotify.IsPlayer("https://www.spotify.com/signup") && !spotify.Allows("http://open.spotify.com/")
+        && !spotify.Allows("https://open.spotify.com.example.com/") && !spotify.Allows("https://user@open.spotify.com/")
+        && !spotify.Allows("https://open.spotify.com:123/") && !spotify.Allows(sc.Home.AbsoluteUri)
+        && !sc.Allows(spotify.Home.AbsoluteUri), "Isolate Spotify sign-in, playback and other service profiles.");
+    Require(MusicProvider.IsSpotifyLogin(MusicProvider.SpotifyLogin.AbsoluteUri)
+        && MusicProvider.IsSpotifyLogin("https://challenge.spotify.com/")
+        && !MusicProvider.IsSpotifyLogin(spotify.Home.AbsoluteUri)
+        && !MusicProvider.IsSpotifyLogin("https://accounts.spotify.com.example.org/")
+        && !MusicProvider.IsSpotifyLogin("http://accounts.spotify.com/")
+        && !MusicProvider.IsSpotifyLogin("https://accounts.spotify.com:8080/")
+        && !MusicProvider.IsSpotifyLogin("https://user@accounts.spotify.com/")
+        && !MusicProvider.IsSpotifyLogin("https://www.spotify.com/"),
+        "Keep Spotify login error handling limited to the secure account and verification sites.");
+    Require(MusicProvider.IsSpotifyForm(MusicProvider.SpotifyLogin.AbsoluteUri)
+        && MusicProvider.IsSpotifyForm("https://accounts.spotify.com/ru/login/?continue=1")
+        && !MusicProvider.IsSpotifyForm("https://accounts.spotify.com/login/google")
+        && !MusicProvider.IsSpotifyForm("https://accounts.spotify.com.example.org/login")
+        && !MusicProvider.IsSpotifyForm("https://challenge.spotify.com/login")
+        && !MusicProvider.IsSpotifyForm("https://open.spotify.com/login"),
+        "Only offer the second Spotify profile on the official sign-in form.");
+    Require(spotify.IsExternalSignIn("https://accounts.spotify.com/ru/login/google?continue=1")
+        && spotify.IsExternalSignIn("https://accounts.spotify.com/login/apple/")
+        && spotify.IsExternalSignIn("https://accounts.spotify.com/en/login/facebook")
+        && spotify.IsExternalSignIn("https://accounts.google.com/")
+        && !spotify.IsExternalSignIn("https://accounts.spotify.com/ru/login?continue=/login/google")
+        && !spotify.IsExternalSignIn("https://accounts.spotify.com/login/signup")
+        && !spotify.IsExternalSignIn("https://challenge.spotify.com/") && !sc.IsExternalSignIn("https://accounts.google.com/"),
+        "Keep Spotify email sign-in and verification available when third-party sign-in cannot run here.");
     Require(sc.IsPlayer(sc.Home.AbsoluteUri) && sc.Allows("https://secure.soundcloud.com/connect")
         && !sc.IsPlayer("https://secure.soundcloud.com/connect") && !sc.Allows("https://soundcloud.com.example.org/")
         && !sc.Allows("https://soundcloud.com:8080/") && !sc.Allows("http://soundcloud.com/")
@@ -764,6 +826,19 @@ static void CheckCoverSearch()
         && CoverCatalog.SoundCloudCoverUri("https://i1.sndcdn.com/artworks-1.jpg?token=test") == null
         && CoverCatalog.SoundCloudCoverUri("https://i1.sndcdn.com/other.jpg") == null,
         "Keep SoundCloud covers on the correct track and restrict downloads to public artwork.");
+    const string spotifyCover = "https://i.scdn.co/image/ab67616d0000b2739478c87599550dd73bfa7e02";
+    Require(CoverCatalog.SpotifyCoverUri(spotifyCover, thumbnail: true)?.AbsoluteUri ==
+        "https://i.scdn.co/image/ab67616d000048519478c87599550dd73bfa7e02", "Spotify queue thumbnail size");
+    next.RememberSpotifyCover("Second", "Artist", spotifyCover);
+    next.RememberSpotifyCover("First", "Artist", spotifyCover[..^1] + "3");
+    Require(next.PlayerCover == spotifyCover && CoverCatalog.SpotifyCoverUri(spotifyCover + "?size=640") == null
+        && CoverCatalog.SpotifyCoverUri(spotifyCover[..^1] + "x") == null
+        && CoverCatalog.SpotifyCoverUri(spotifyCover.Replace("i.scdn.co", "cdn.example", StringComparison.Ordinal)) == null,
+        "Only accept Spotify image IDs from the public artwork host for the matching track.");
+    var spotifyTrack = TrackInfo.Resolve(next, next.Title, next.Artist, next.Album, "/track/1111111111111111111111");
+    Require(spotifyTrack == next && TrackInfo.Resolve(spotifyTrack, next.Title, next.Artist, next.Album, "") == spotifyTrack &&
+        TrackInfo.Resolve(spotifyTrack, next.Title, next.Artist, next.Album, "/track/2222222222222222222222").PlayerCover == null,
+        "Keep delayed Spotify links with their track but separate other releases with identical credits.");
     const string vkCover = "https://sun9-12.userapi.com/music/album.jpg?size=600x600";
     next.SetPlayerArtworkAvailable("Second", "Artist", true, vkCover);
     next.SetPlayerArtworkAvailable("First", "Artist", false);
@@ -905,6 +980,11 @@ static void CheckMediaHistory()
     Require(history.At(17 * Rate)?.Position == 41, "Paused source progress should not advance.");
     history.Clear();
     Require(history.At(16 * Rate) == null, "A new capture must not inherit the previous capture's track history.");
+    history.Add(0, old, 40, 120, .9, tolerance: .04);
+    history.Add(Rate, old, 40.7, 120, .9, tolerance: .04);
+    Require(history.At(Rate / 2)?.Position == 40.45 && history.At(Rate)?.Position == 40.7,
+        "A 200 ms clock correction must reach word timing only when the matching audio is heard.");
+    history.Clear();
     history.Add(0, old, 100, 120, 1);
     history.MarkMissing(20 * Rate);
     Require(history.At(3 * Rate)?.Position == 103 && history.At(20 * Rate)?.Track == old,
@@ -929,6 +1009,9 @@ static void CheckMediaHistory()
 
 static void CheckFloatGain()
 {
+    Require(!AudioRun.HasSignal([0, -0f, float.NaN, float.PositiveInfinity, float.Epsilon], 0) &&
+        !AudioRun.HasSignal([0.3f], AudioClientBufferFlags.Silent) && AudioRun.HasSignal([0, -0.00001f], 0),
+        "Process capture must provide real samples before lowering the original audio.");
     var queue = new VarispeedQueue();
     queue.Configure(0.85);
     var input = new float[BlockFrames * 2];
