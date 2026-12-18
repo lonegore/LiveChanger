@@ -496,6 +496,45 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     return localized(audio.diagnostic);
   }
 
+  const cacheExit = $('#cache-exit'), clearCache = $('#clear-cache');
+  let storage, storageLanguage, clearingCache = false;
+  function showStorage() {
+    storageLanguage = language.value;
+    const format = new Intl.NumberFormat(storageLanguage, { maximumFractionDigits: 1 });
+    const size = n => (n > 0 && n < 104858 ? '<' + format.format(.1) : format.format(n / 1048576)) + bilingual(' МБ', ' MB');
+    let total = 0, cache = 0;
+    for (const row of storage?.rows ?? []) {
+      const cells = $(`#storage-breakdown [data-folder="${row.folder}"]`).cells;
+      text(cells[1], row.incomplete ? '—' : size(row.total));
+      text(cells[2], row.incomplete ? '—' : size(row.cache));
+      total += row.total;
+      cache += row.cache;
+    }
+    if (storage) {
+      const cells = $('#storage-breakdown tfoot tr').cells;
+      const partial = storage.rows.some(row => row.incomplete);
+      text(cells[1], partial ? '—' : size(total));
+      text(cells[2], partial ? '—' : size(cache));
+    }
+    clearCache.disabled = clearingCache || !storage || (!cache && !storage.incomplete);
+    const freed = storage?.clear ? bilingual('Освобождено: ', 'Freed: ') + size(storage.freed) : '';
+    text($('#storage-status'), clearingCache ? bilingual('Очистка…', 'Clearing…')
+      : !storage ? bilingual('Подсчёт…', 'Measuring…')
+      : storage.incomplete ? bilingual('Часть файлов недоступна', 'Some files are unavailable')
+      : storage.pending ? (freed ? freed + '. ' : '') + bilingual('Остаток кэша будет удалён при выходе', 'Remaining cache will be cleared on exit')
+      : storage.clear ? freed
+      : bilingual('Кэш сайтов: ', 'Site cache: ') + size(cache));
+  }
+  cacheExit.onclick = () => send('clearCacheOnExit', !state.clearCacheOnExit);
+  clearCache.onclick = () => {
+    clearingCache = true;
+    showStorage();
+    send('storage', 'clear');
+  };
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && !clearingCache) send('storage');
+  }).observe($('#storage-settings'));
+
   function renderUpdate() {
     const { phase, version, edition, installable, progress } = state.update ?? {};
     const busy = phase === 'checking' || phase === 'downloading' || state.runtime?.phase === 'installing';
@@ -625,6 +664,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#limit-behavior').value = audio.limitBehavior;
     $('#track-behavior').disabled = $('#limit-behavior').disabled = audio.directSelected;
     $('#online-artwork').value = state.onlineArtwork ? 'auto' : 'windows';
+    cacheExit.ariaChecked = String(!!state.clearCacheOnExit);
+    if (storageLanguage !== language.value) showStorage();
     const help = startHint(audio, devices);
     const label = audio.starting ? '…' : audio.capturing || audio.directMusic || audio.resuming
       ? bilingual('Стоп', 'Stop') : bilingual('Старт', 'Start');
@@ -1217,6 +1258,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       requestedSpeed = data.speed;
       speed.value = data.speed;
       speed.dispatchEvent(new Event('input'));
+    } else if (data.type === 'storage') {
+      if (clearingCache && !data.clear) return;
+      storage = data;
+      clearingCache = false;
+      showStorage();
     } else if (data.type === 'soundCloudSettings') {
       scInvalid = !data.connection;
       if (!scInvalid) {

@@ -69,16 +69,19 @@ internal sealed partial class MainForm
         ReportConnection("closed");
     }
 
-    private static async Task WaitForBrowserAsync(int id)
+    private static async Task<bool> WaitForBrowserAsync(int id, bool wait = true)
     {
         try
         {
             using var browser = Process.GetProcessById(id);
+            if (!wait) return browser.HasExited;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
             await browser.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            return true;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
-            OperationCanceledException or System.ComponentModel.Win32Exception) { }
+        catch (ArgumentException) { return true; } // Already exited.
+        catch (Exception ex) when (ex is InvalidOperationException or
+            OperationCanceledException or System.ComponentModel.Win32Exception) { return false; }
     }
 
     private async Task ReconnectSoundCloudAsync(bool fallback)

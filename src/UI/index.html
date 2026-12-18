@@ -81,6 +81,10 @@
         <rect x="2" y="5" width="20" height="14" rx="3"/>
         <path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6"/>
       </symbol>
+      <symbol id="storage-icon" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="5" rx="8" ry="3"/>
+        <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/>
+      </symbol>
       <symbol id="download" viewBox="0 0 24 24">
         <path d="M12 3v12m-5-5 5 5 5-5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
       </symbol>
@@ -1347,6 +1351,36 @@
                   <p id="sc-status" role="status"></p>
                   <button class="action" id="sc-apply" hidden></button>
                 </div>
+              </div>
+            </section>
+            <section class="group" id="storage-settings" data-icon="storage-icon">
+              <h2 data-en="Storage">Хранилище</h2>
+              <div class="fields">
+                <div class="field" id="storage-breakdown">
+                  <table>
+                    <thead><tr><th data-en="WebView2 profile">Профиль WebView2</th><th data-en="Total">Всего</th><th data-en="Cache">Кэш</th></tr></thead>
+                    <tbody>
+                      <tr data-folder="YandexMusic"><th data-en="Yandex Music">Яндекс Музыка</th><td>—</td><td>—</td></tr>
+                      <tr data-folder="Spotify"><th>Spotify</th><td>—</td><td>—</td></tr>
+                      <tr data-folder="SoundCloud"><th>SoundCloud</th><td>—</td><td>—</td></tr>
+                      <tr data-folder="VKMusic"><th data-en="VK Music">VK Музыка</th><td>—</td><td>—</td></tr>
+                      <tr data-folder="WebView2"><th data-en="Interface">Интерфейс</th><td>—</td><td>—</td></tr>
+                    </tbody>
+                    <tfoot><tr><th data-en="All profiles">Все профили</th><td>—</td><td>—</td></tr></tfoot>
+                  </table>
+                </div>
+                <div class="field">
+                  <span id="storage-status" role="status"></span>
+                  <button class="action" id="clear-cache" aria-describedby="cache-help" data-en="Clear cache" disabled>Очистить кэш</button>
+                </div>
+                <div class="field">
+                  <span id="cache-exit-label" data-en="Clear cache on exit">Очищать кэш при закрытии приложения</span>
+                  <button id="cache-exit" role="switch" aria-checked="false" aria-labelledby="cache-exit-label" aria-describedby="cache-help"></button>
+                </div>
+                <p class="muted" id="cache-note">
+                  <span data-en="Site cache after exit: up to 100 MB per service.">После закрытия приложения кэш каждого сервиса занимает до 100 МБ.</span>
+                  <span id="cache-help" data-en="Clearing removes cached copies of cover art, scripts and other site files. You stay signed in and keep your library, lyrics and settings. Sites may take longer to open next time.">Очистка удаляет временные копии обложек, скриптов и других файлов сайтов. Вход в аккаунты, библиотека, тексты и настройки сохраняются. В следующий раз сайты могут открываться дольше.</span>
+                </p>
               </div>
             </section>
             <section class="group" id="diagnostics-settings" data-icon="wave">

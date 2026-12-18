@@ -57,12 +57,7 @@ internal sealed partial class MainForm
     {
         base.OnFormClosing(e);
         if (e.Cancel) return;
-        // A new WebView using the same profile can reconnect to the old runtime until its browser exits.
-        if (runtimePhase == "installing" && web.CoreWebView2 is { } core)
-        {
-            BrowserShutdown = WaitForBrowserAsync((int)core.BrowserProcessId);
-            if (musicBrowserId > 0) BrowserShutdown = Task.WhenAll(BrowserShutdown, WaitForBrowserAsync(musicBrowserId));
-        }
+        BrowserShutdown = FinishStorageAsync();
         var normal = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
         var updated = CurrentControls with { ResumeSource = SourceToResume() };
         SaveSettings(normal.Width <= 0 || normal.Height <= 0 ? updated : updated with
@@ -380,8 +375,9 @@ internal sealed partial class MainForm
     {
         try
         {
-            string data = Path.Combine(AppSettings.DataDirectory, "WebView2");
-            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: data);
+            string data = Path.Combine(AppSettings.DataDirectory, BrowserStorage.Interface);
+            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: data,
+                options: new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserStorage.Arguments });
             if (IsDisposed || Disposing)
                 return;
             await web.EnsureCoreWebView2Async(environment);
@@ -394,6 +390,7 @@ internal sealed partial class MainForm
                 SendState();
             });
             var core = web.CoreWebView2;
+            browserIds[BrowserStorage.Interface] = (int)core.BrowserProcessId;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;

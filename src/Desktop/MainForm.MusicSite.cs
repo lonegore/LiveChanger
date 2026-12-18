@@ -915,22 +915,26 @@ internal sealed partial class MainForm
 
     // WebViews sharing a browser process must keep the same environment options.
     private string? musicBrowserLanguage;
-    private Task<CoreWebView2Environment> MusicEnvironmentAsync(MusicProvider? service = null)
+    private async Task<CoreWebView2Environment> MusicEnvironmentAsync(MusicProvider? service = null)
     {
+        string folder = (service ?? MusicProvider.Yandex).Profile;
+        browserIds[folder] = 0;
+        await cacheCleanup;
         var options = new CoreWebView2EnvironmentOptions
         {
+            AdditionalBrowserArguments = BrowserStorage.Arguments,
             Language = musicBrowserLanguage ??= settings.Appearance?.Language == "en" ? "en-US" : "ru-RU"
         };
         if (service == MusicProvider.SoundCloud)
         {
             // Native PCM output makes Chromium classify the site as silent.
             // Keep normal background throttling but avoid minute-long timer gaps.
-            options.AdditionalBrowserArguments = "--disable-features=IntensiveWakeUpThrottling";
+            options.AdditionalBrowserArguments += " --disable-features=IntensiveWakeUpThrottling";
             if (soundCloudProxy != null)
                 options.AdditionalBrowserArguments += $" --proxy-server={soundCloudProxy} --disable-quic";
         }
-        return CoreWebView2Environment.CreateAsync(
-            userDataFolder: Path.Combine(AppSettings.DataDirectory, (service ?? MusicProvider.Yandex).Profile), options: options);
+        return await CoreWebView2Environment.CreateAsync(
+            userDataFolder: Path.Combine(AppSettings.DataDirectory, folder), options: options);
     }
 
     private void SetSoundCloudLanguage(CoreWebView2 core)
@@ -959,6 +963,7 @@ internal sealed partial class MainForm
 
     private void ConfigureMusicView(CoreWebView2 core, MusicProvider? service = null)
     {
+        browserIds[(service ?? MusicProvider.Yandex).Profile] = (int)core.BrowserProcessId;
         if (service == null || service == MusicProvider.Yandex) SetMusicLanguage(core);
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
@@ -1076,9 +1081,9 @@ internal sealed partial class MainForm
             }
             var environment = await MusicEnvironmentAsync(service);
             if (musicSite != site) return;
-            // WebView2 isolates site storage between named profiles, including across restarts.
+            // A promoted profile keeps its WebView2 identity and all sign-in data in place.
             bool alternate = service == MusicProvider.Spotify && (settings.AlternateSpotifyProfile != switchProfile);
-            if (alternate)
+            if (service == MusicProvider.Spotify && alternate != settings.SpotifyMainIsNamed)
             {
                 var options = environment.CreateCoreWebView2ControllerOptions();
                 options.ProfileName = "SpotifyAlternate";

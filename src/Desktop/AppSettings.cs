@@ -49,6 +49,7 @@ internal sealed record AppSettings
     public Appearance? Appearance { get; init; }
     public SoundCloudConnection SoundCloud { get; init; } = new();
     public bool AlternateSpotifyProfile { get; init; }
+    public bool SpotifyMainIsNamed { get; init; }
     public HotkeySettings Hotkeys { get; init; } = new();
     public int SpeedPercent { get; init; } = 100;
     public ReverbSettings Reverb { get; init; } = new();
@@ -70,6 +71,7 @@ internal sealed record AppSettings
     public bool KeepQueueOnSkip { get; init; }
     public bool PreserveFullBuffer { get; init; }
     public bool OnlineArtwork { get; init; } = true;
+    public bool ClearCacheOnExit { get; init; }
     public int WindowWidth { get; init; }
     public int WindowHeight { get; init; }
     public bool Maximized { get; init; }

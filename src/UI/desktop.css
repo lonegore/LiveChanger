@@ -674,6 +674,36 @@ html.desktop,
 .desktop .config .field {
   min-height: calc(46px + var(--room) * 0.02);
 }
+#storage-settings .field {
+  grid-template-columns: 1fr auto;
+}
+#storage-breakdown.field {
+  display: block;
+  padding: 8px 13px;
+}
+#storage-breakdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#storage-breakdown :is(th, td) {
+  padding: 4px 0;
+  text-align: right;
+  font-weight: inherit;
+}
+#storage-breakdown th:first-child { text-align: left; }
+#storage-breakdown thead { color: var(--muted); }
+#storage-breakdown tfoot {
+  border-top: 1px solid #ffffff1a;
+  color: var(--accent);
+}
+#storage-breakdown tfoot :is(th, td) { padding-top: 8px; }
+#cache-note {
+  margin: 3px 12px 0;
+  line-height: 1.45;
+  font-size: calc(12px + var(--room) * .005);
+}
+#clear-cache:disabled { opacity: .5; }
 #hotkey-toggle {
   justify-self: end;
 }

@@ -74,6 +74,7 @@ switch (args.FirstOrDefault())
         CheckHotkeys();
         CheckLiquidLyrics();
         CheckLyricSources();
+        CheckBrowserStorage();
         CheckUpdates();
         break;
     default:
@@ -626,6 +627,59 @@ static void CheckHotkeys()
     bindings["unknown"] = 0;
     Require(hotkeys.Validated() == null, "Unknown hotkey action");
     Console.WriteLine("Hotkeys: defaults, duplicates, reserved keys and cleared bindings checked.");
+}
+
+static void CheckBrowserStorage()
+{
+    var temp = Directory.CreateTempSubdirectory("LiveChanger-cache-");
+    try
+    {
+        string Add(string folder, long length, int days = 0)
+        {
+            string path = Path.Combine(temp.FullName, folder);
+            Directory.CreateDirectory(path);
+            string file = Path.Combine(path, "fixture");
+            using (var stream = File.Create(file)) stream.SetLength(length);
+            var date = DateTime.UtcNow.AddDays(-days);
+            File.SetLastWriteTimeUtc(file, date);
+            Directory.SetLastWriteTimeUtc(path, date);
+            return file;
+        }
+        const string main = @"Spotify\EBWebView\Default\";
+        const string alternate = @"Spotify\EBWebView\WV2Profile_spotifyalternate\";
+        string stale = Add(@"SoundCloud\EBWebView\Default\Cache", 1, 31);
+        string recent = Add(@"SoundCloud\EBWebView\Default\Code Cache", 2);
+        string pages = Add(main + "Cache", BrowserStorage.Budget, 3);
+        string scripts = Add(alternate + "Code Cache", 1024);
+        string resources = Add(alternate + @"Service Worker\CacheStorage\origin", 256);
+        string oldResources = Add(@"SoundCloud\EBWebView\Default\Service Worker\CacheStorage", 8, 31);
+        string large = Add(@"YandexMusic\EBWebView\Default\Code Cache", BrowserStorage.Budget + 1);
+        string[] retained = [Add(main + "Network", 11), Add(alternate + "IndexedDB", 12),
+            Add(main + @"Service Worker\Cache", 13), Add(main + "Local Storage", 14),
+            Add(alternate + @"Service Worker\Database", 17), Add(alternate + @"Service Worker\ScriptCache", 18),
+            Add(alternate + @"CacheStorage", 19),
+            Add(@"Lyrics\Cache", 15), Add(@"Unknown\EBWebView\Default\Cache", 16)];
+        var spotify = BrowserStorage.Measure(temp.FullName).Single(row => row.Folder == "Spotify");
+        Require(spotify.Cache == BrowserStorage.Budget + 1280 && spotify.Total == spotify.Cache + 104,
+            "Count both Spotify profiles, but only disposable files as cache.");
+        var busy = new HashSet<string> { MusicProvider.Yandex.Profile };
+        Require(!new AppSettings().ClearCacheOnExit && BrowserStorage.Clean(temp.FullName, false, busy) &&
+            !File.Exists(stale) && !File.Exists(oldResources) && File.Exists(resources) && File.Exists(recent) &&
+            !File.Exists(pages) && File.Exists(scripts) && File.Exists(large),
+            "Bound the combined service cache and skip live and recent data.");
+        busy.Clear();
+        Require(BrowserStorage.Clean(temp.FullName, false, busy, new HashSet<string> { "Spotify" }) &&
+            !File.Exists(large) && !File.Exists(scripts) && !File.Exists(resources) && File.Exists(recent),
+            "Deferred cleanup after browser exit.");
+        string locked = Add(@"SoundCloud\EBWebView\Default\Cache", 3, 10);
+        using (File.OpenRead(locked))
+            Require(!BrowserStorage.Clean(temp.FullName, true, busy) && File.Exists(locked) && !File.Exists(recent),
+                "A locked cache must not prevent clearing other available caches.");
+        Require(BrowserStorage.Clean(temp.FullName, true, busy) && !File.Exists(locked) &&
+            retained.All(File.Exists), "Keep sign-ins, site storage, lyrics and unknown directories.");
+        Console.WriteLine("Storage: sizes, alternate profile, limits, expiry, live browsers and site data checked.");
+    }
+    finally { temp.Delete(true); }
 }
 
 static void CheckUpdates()

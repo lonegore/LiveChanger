@@ -659,6 +659,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 if (connection != null && provider == MusicProvider.SoundCloud && (musicSite != null || soundCloudFailed))
                     await ReconnectSoundCloudAsync(fallback: false);
                 break;
+            case "storage":
+                await StorageAsync(text == "clear");
+                return;
+            case "clearCacheOnExit" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SaveSettings(settings with { ClearCacheOnExit = value.GetBoolean() });
+                break;
             case "checkUpdate":
                 if (text == "auto") _ = UpdateRuntimeAsync(install: false, automatic: true);
                 await CheckUpdateAsync(automatic: text == "auto");
@@ -934,6 +940,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 progress = updateProgress
             },
             onlineArtwork = settings.OnlineArtwork,
+            clearCacheOnExit = settings.ClearCacheOnExit,
             audio = new
             {
                 byProcess,

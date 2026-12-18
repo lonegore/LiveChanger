@@ -234,6 +234,10 @@ Click **Restart and update**. LiveChanger downloads the same edition, verifies t
 
 Both editions keep `LiveChanger.settings.json` beside the EXE. The WebView2 profile is in `Data/WebView2`. The temporary mixer recovery journal is `Data/volume.json`. The old WebView2 cache in `%LOCALAPPDATA%\LiveChanger` is no longer needed. Windows and .NET can still use system temporary files.
 
+**Settings → Storage** shows each profile's total size and its cache of pages, scripts and site resources (CacheStorage). On exit, LiveChanger removes caches unchanged for 30 days and limits the remaining cache to 100 MB per service. Both Spotify profiles share one limit. Cache size can temporarily exceed the limit while the app is running. WebView2 components and site data use additional space.
+
+**Clear cache** frees space immediately and clears files still in use on exit. Clearing the entire cache on every exit is off by default. Sign-ins, your library, settings and lyrics are preserved. Sites may load more slowly after clearing.
+
 </details>
 
 <details>
