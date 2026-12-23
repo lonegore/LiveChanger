@@ -91,12 +91,11 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 saveControlsAt = 0;
                 SaveSettings(CurrentControls);
             }
-            if (audio is { SourceExited: false } current)
-                current.RequestVolumeRefresh();
-            if (audio?.Failure is { } failure)
+            if (audio is { VolumeConflict: true, Failure: { } failure })
                 Stop(new($"Аудиопоток остановлен: {failure.Message}", $"Audio stream stopped: {failure.Message}"));
             else if (audio?.SourceExited == true)
                 Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
+            else if (!starting) CheckAudio();
             if ((directMusic || bassPreview) && !IsSpotify && (!minimized || settings.DiscordPresence) && !readingMusicClock)
                 _ = SyncMusicAsync();
             PollMusicTrack();
@@ -118,6 +117,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         };
         FormClosed += (_, _) =>
         {
+            audioNotifications?.Dispose();
             discord.Clear();
             discordSearch?.Cancel();
             updateRequest?.Cancel();
@@ -215,14 +215,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
 
     private void RefreshDevices()
     {
+        if (settings.OutputId != null) output ??= new(settings.OutputId, settings.OutputId);
         try
         {
             var oldProcess = process;
             endpoints = AudioDevices.GetEndpoints();
+            cable = AudioDevices.Selected(endpoints, settings.CableId, cable);
+            output = AudioDevices.Selected(endpoints, settings.OutputId, output) ?? AudioDevices.GetDefaultOutput();
             processes = AudioDevices.GetAudioProcesses();
-            cable = endpoints.FirstOrDefault(e => e.Id == settings.CableId);
-            // A disconnected device remains the preferred one until the user picks another.
-            output = endpoints.FirstOrDefault(e => e.Id == settings.OutputId) ?? AudioDevices.GetDefaultOutput();
             process = processes.FirstOrDefault(p => p.Id == oldProcess?.Id && p.Started == oldProcess.Started);
         }
         catch (Exception ex)
@@ -572,7 +572,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         history.Clear();
         try
         {
-            if (keepOutput && current?.WebInput != null && current.Failure == null && WantsWebOutput)
+            if (keepOutput && current?.WebInput != null && WantsWebOutput)
             {
                 current.Queue.ConfigureEffects(effects with { Bypassed = true });
                 if (!wasDirect)
@@ -791,6 +791,10 @@ internal sealed partial class MainForm : Form, IMessageFilter
                     else if (provider == MusicProvider.SoundCloud) SetSoundCloudLanguage(site);
                 }
                 break;
+            case "retryAudio":
+                if ((audio ?? dryOutput) is { Retry.Exhausted: true } failed)
+                    failed.Retry.Wake(Environment.TickCount64);
+                break;
             case "refreshDevices" when Idle:
                 error = null;
                 RefreshDevices();
@@ -1000,6 +1004,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
             diagnostic = new("Захват по процессу недоступен на этой сборке Windows.", "App capture is unavailable on this Windows build.");
         else if (SameEndpoint)
             diagnostic = new("Выберите разные устройства для захвата и вывода.", "Choose different devices for capture and output.");
+        var retry = (current ?? dryOutput)?.Retry;
+        if (retry?.Exhausted == true)
+            diagnostic = new("Не удалось восстановить звук. Проверьте подключение выбранного устройства.",
+                "Could not restore audio. Check that the selected device is connected.");
+        else if (retry?.Pending == true)
+            diagnostic = new("Восстановление звука…", "Reconnecting audio…");
         var choice = sessions.FirstOrDefault(item => item.Key == selectedSession);
         bool waitingForAudio = PendingPlayer != null;
         bool needsProcess = byProcess && !MusicSelected && (manualSource || (choice != null && !waitingForAudio &&
@@ -1064,6 +1074,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 trackBehavior = keepQueue ? "keep" : "jump",
                 limitBehavior = limit == BufferLimitBehavior.Preserve ? "keep" : "jump",
                 diagnostic,
+                retry = retry?.Exhausted == true,
                 engine = meter?.State.ToString(),
                 reverbPeak = current != null ? peaks.Reverb : directMusic ? musicReverbPeak : 0,
                 bassPeak = current != null ? peaks.Bass : directMusic || bassPreview ? musicBassPeak : 0,

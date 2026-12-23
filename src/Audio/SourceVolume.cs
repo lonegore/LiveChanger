@@ -50,10 +50,4 @@ internal sealed class SourceVolume(int processId)
         });
         return found;
     }
-
-    public void Restore()
-    {
-        changed.Clear();
-        VolumeRecovery.Restore();
-    }
 }

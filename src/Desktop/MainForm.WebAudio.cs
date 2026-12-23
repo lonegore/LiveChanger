@@ -18,6 +18,69 @@ internal sealed partial class MainForm
     private string? dryDevice;
     private bool dryCapture, webOutputFailed, mutedForCapture;
     private Task? installingOutput;
+    private AudioNotifications? audioNotifications;
+
+    private void AudioRestarted()
+    {
+        audioNotifications?.WatchDevices();
+        (audio ?? dryOutput)?.Retry.Wake(Environment.TickCount64);
+        if (Idle && webOutputFailed) webOutputFailed = false;
+    }
+
+    private void DeviceChanged(string id, bool available)
+    {
+        var run = audio ?? dryOutput;
+        if (run == null || !run.Uses(id) || (!available && run.Retry.Exhausted)) return;
+        run.Retry.Wake(Environment.TickCount64);
+    }
+
+    private void CheckAudio()
+    {
+        if ((audio ?? dryOutput) is not { } run || run.Retry.Exhausted) return;
+        bool failed = run.Failure != null || run.WebInput?.Interrupted == true;
+        if (!failed && !run.Retry.Pending)
+        {
+            run.RequestVolumeRefresh();
+            return;
+        }
+        if (run.Retry.TryBegin(Environment.TickCount64, failed))
+            _ = RecoverAudioAsync(run);
+        else if (run.Retry.Exhausted)
+            run.Disconnect(); // A late failure can leave capture and volume attenuation active.
+    }
+
+    private async Task RecoverAudioAsync(AudioRun run)
+    {
+        try
+        {
+            await run.ReconnectAsync();
+            if (run.Failure != null || run.WebInput is not { } input || webInput != input) return;
+            // Only check the worklet after a disruption. Its frame counter advances
+            // through digital silence and mute, independently of the output level.
+            int id = webOutputId;
+            if (!input.Interrupted)
+            {
+                var before = input.WrittenFrames;
+                await Task.Delay(500);
+                if (!input.Interrupted && (before != input.WrittenFrames || !IsPlaying || run.IsPaused)) return;
+            }
+            if (webInput != input || id != webOutputId || musicSite?.CoreWebView2 is not { } core) return;
+            input.Interrupted = true;
+            await core.ExecuteScriptAsync(FormattableString.Invariant($"window.liveChangerOutput?.({id}, true)"))
+                .WaitAsync(TimeSpan.FromSeconds(2));
+            await Task.Delay(1000);
+            if (webInput == input && id == webOutputId && IsPlaying && !run.IsPaused && input.WrittenFrames == 0)
+                input.Interrupted = true;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or TimeoutException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+        finally
+        {
+            run.Retry.Complete(Environment.TickCount64, run.Failure == null && run.WebInput?.Interrupted != true);
+        }
+    }
 
     private bool WantsWebOutput => !IsSpotify && byProcess && output != null &&
         (MusicSelected || (!manualSource && selectedSession == null && process == null));
@@ -69,7 +132,6 @@ internal sealed partial class MainForm
         {
             try
             {
-                if (dryOutput.Failure is { } failure) throw failure;
                 if (dryDevice != output!.Id || dryCapture != settings.CaptureMusic) OpenDryOutput();
             }
             catch (Exception ex) { DryOutputFailed(ex); }
@@ -171,13 +233,15 @@ internal sealed partial class MainForm
         }
         else if (command == "ready" && serial == webOutputSerial && serial != 0)
         {
+            if (webInput != null) webInput.Interrupted = false;
             webOutputReady?.TrySetResult(true);
             if (dryOutput != null) MusicStarted();
             return;
         }
         else if (command != "error") return;
         if (webOutputReady != null) webOutputReady.TrySetResult(false);
-        else if (dryOutput != null || Idle) DryOutputFailed(new InvalidOperationException("Web audio stream interrupted."));
+        else if (webInput != null) webInput.Interrupted = true;
+        else if (Idle) DryOutputFailed(new InvalidOperationException("Web audio stream interrupted."));
         else Stop(new("Поток встроенного плеера прерван.", "Built-in player audio stream interrupted."));
     }
 

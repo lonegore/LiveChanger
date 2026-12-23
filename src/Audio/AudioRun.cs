@@ -8,44 +8,34 @@ namespace LiveChanger;
 internal sealed class AudioRun : IDisposable
 {
     private const int IoMilliseconds = 35;
-    private readonly MMDevice output;
-    private readonly MMDevice? cable;
-    private readonly WasapiRecorder? capture;
-    private readonly WasapiPlayer player;
-    private readonly WasapiPlayer? cableClock;
+    private readonly Endpoint target;
+    private readonly Endpoint? input;
+    private MMDevice? output, cable;
+    private WasapiRecorder? capture;
+    private WasapiPlayer? player, cableClock;
     private readonly Process? sourceProcess;
-    private readonly SourceVolume? sourceVolume;
+    private SourceVolume? sourceVolume;
     private Task volumeRefresh = Task.CompletedTask;
     private Exception? failure;
     private bool disposed;
 
-    private AudioRun(MMDevice output, MMDevice? cable, WasapiRecorder? capture, WasapiPlayer player,
-        WasapiPlayer? cableClock, Process? sourceProcess, SourceVolume? sourceVolume, VarispeedQueue queue)
+    private AudioRun(Endpoint target, VarispeedQueue queue, Endpoint? input = null, Process? process = null)
     {
-        this.output = output;
-        this.cable = cable;
-        this.capture = capture;
-        this.player = player;
-        this.cableClock = cableClock;
-        this.sourceProcess = sourceProcess;
-        this.sourceVolume = sourceVolume;
+        this.target = target;
+        this.input = input;
+        sourceProcess = process;
         Queue = queue;
-        if (capture != null)
-        {
-            capture.DataAvailable += Captured;
-            capture.RecordingStopped += (_, e) => RecordFailure(e.Exception);
-        }
-        player.PlaybackStopped += (_, e) => RecordFailure(e.Exception);
-        if (cableClock != null)
-            cableClock.PlaybackStopped += (_, e) => RecordFailure(e.Exception);
     }
 
+    public AudioRetry Retry { get; } = new();
+    public bool Uses(string id) => target.Id == id || input?.Id == id;
     public VarispeedQueue Queue { get; }
     public WebAudioInput? WebInput { get; private init; }
-    public double OutputSeconds => player.CurrentLatency.TotalSeconds;
+    public double OutputSeconds => player?.CurrentLatency.TotalSeconds ?? 0;
     public Exception? Failure => Volatile.Read(ref failure);
     public bool SourceExited => sourceProcess?.HasExited == true;
     public bool IsPaused { get; private set; }
+    public bool VolumeConflict { get; private set; }
     public static bool CanTryProcessLoopback => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
     public static AudioRun OpenWeb(Endpoint output, double speed, BufferLimitBehavior behavior, bool direct)
@@ -53,23 +43,25 @@ internal sealed class AudioRun : IDisposable
         SincInterpolator.Prepare();
         var queue = new VarispeedQueue(direct);
         queue.Configure(direct ? 1 : speed, behavior);
-        var input = new WebAudioInput(queue);
+        var run = new AudioRun(output, queue) { WebInput = new WebAudioInput(queue) };
+        // Keep the browser routed to this mapping even if the device is offline.
+        try { run.OpenPlayer(); run.StartPlayer(); }
+        catch (Exception ex) { run.Disconnect(); run.RecordFailure(ex); }
+        return run;
+    }
+
+    private void OpenPlayer()
+    {
         using var enumerator = new MMDeviceEnumerator();
-        var device = enumerator.GetDevice(output.Id);
-        WasapiPlayer? player = null;
-        try
-        {
-            player = CreatePlayer(device, input);
-            var run = new AudioRun(device, null, null, player, null, null, null, queue) { WebInput = input };
-            player.Play();
-            return run;
-        }
-        catch
-        {
-            player?.Dispose();
-            device.Dispose();
-            throw;
-        }
+        output = enumerator.GetDevice(target.Id);
+        player = CreatePlayer(output, (IWaveProvider?)WebInput ?? Queue);
+        player.PlaybackStopped += StreamStopped;
+    }
+
+    private void StartPlayer()
+    {
+        WebInput?.DiscardPending();
+        if (!IsPaused) player!.Play();
     }
 
     public static async Task<AudioRun> OpenAsync(AudioProcess? process, Endpoint? cable, Endpoint output,
@@ -83,74 +75,83 @@ internal sealed class AudioRun : IDisposable
         SincInterpolator.Prepare();
         var queue = new VarispeedQueue();
         queue.Configure(speed, behavior);
-        using var enumerator = new MMDeviceEnumerator();
-        MMDevice? outputDevice = null, cableDevice = null;
-        WasapiRecorder? capture = null;
-        WasapiPlayer? player = null, cableClock = null;
-        Process? sourceProcess = null;
-        SourceVolume? sourceVolume = null;
+        var run = new AudioRun(output, queue, cable, process == null ? null : Process.GetProcessById(process.Id));
         try
         {
-            outputDevice = enumerator.GetDevice(output.Id);
-            if (process != null)
+            if (run.sourceProcess is { } source)
             {
-                sourceProcess = Process.GetProcessById(process.Id);
-                if (sourceProcess.StartTime != process.Started)
+                if (source.StartTime != process!.Started)
                     throw new InvalidOperationException("Приложение было перезапущено. Обновите список.");
-                // Keep a handle to the selected process for its entire capture lifetime.
-                _ = sourceProcess.SafeHandle;
+                _ = source.SafeHandle;
             }
-            else
-            {
-                cableDevice = enumerator.GetDevice(cable!.Id);
-                // A zero-valued render stream keeps the loopback producing silence when all
-                // of the routed applications stop rendering, preserving the input timeline.
-                cableClock = CreatePlayer(cableDevice, new SilentProvider(queue.WaveFormat));
-            }
-
-            capture = await OpenCaptureAsync(process?.Id, cableDevice, floatCapture: process != null);
-            // Windows can return silence for protected content. Check before attenuating the source.
-            if (requireSignal) await VerifySignalAsync(capture);
-            player = CreatePlayer(outputDevice, queue);
-            if (sourceProcess != null)
-            {
-                if (sourceProcess.HasExited)
-                    throw new InvalidOperationException("Источник закрылся. Обновите список приложений.");
-                VolumeRecovery.Restore();
-                sourceVolume = new SourceVolume(sourceProcess.Id);
-                if (!sourceVolume.Refresh())
-                    throw new InvalidOperationException("Не найдена аудиосессия источника. Включите звук и обновите список.");
-            }
-            var run = new AudioRun(outputDevice, cableDevice, capture, player, cableClock, sourceProcess, sourceVolume, queue);
-            cableClock?.Play();
-            try
-            {
-                if (!requireSignal) capture.StartRecording();
-            }
-            catch (COMException ex) when (process != null)
-            {
-                throw ProcessLoopbackError(ex);
-            }
-            player.Play();
+            await run.ConnectCaptureAsync(requireSignal);
             return run;
         }
         catch
         {
-            try
-            {
-                player?.Dispose();
-                capture?.Dispose();
-                cableClock?.Dispose();
-                sourceProcess?.Dispose();
-                cableDevice?.Dispose();
-                outputDevice?.Dispose();
-            }
-            finally
-            {
-                if (sourceVolume != null)
-                    VolumeRecovery.TryRestore();
-            }
+            run.Dispose();
             throw;
+        }
+    }
+
+    private async Task ConnectCaptureAsync(bool requireSignal)
+    {
+        if (input != null)
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            cable = enumerator.GetDevice(input.Id);
+            // Maintain a timeline even when the routed applications are silent.
+            cableClock = CreatePlayer(cable, new SilentProvider(Queue.WaveFormat));
+            cableClock.PlaybackStopped += StreamStopped;
+        }
+        var recorder = await OpenCaptureAsync(sourceProcess?.Id, cable, floatCapture: sourceProcess != null);
+        // Stop or a source switch can win the race with process loopback activation.
+        if (disposed) { recorder.Dispose(); return; }
+        capture = recorder;
+        capture.RecordingStopped += StreamStopped;
+        if (requireSignal) await VerifySignalAsync(capture);
+        OpenPlayer();
+        if (sourceProcess != null)
+        {
+            if (sourceProcess.HasExited)
+                throw new InvalidOperationException("Источник закрылся. Обновите список приложений.");
+            VolumeRecovery.Restore();
+            sourceVolume = new SourceVolume(sourceProcess.Id);
+            if (!sourceVolume.Refresh())
+                throw new InvalidOperationException("Не найдена аудиосессия источника. Включите звук и обновите список.");
+        }
+        capture.DataAvailable += Captured;
+        cableClock?.Play();
+        try
+        {
+            if (!requireSignal) capture.StartRecording();
+        }
+        catch (COMException ex) when (sourceProcess != null) { throw ProcessLoopbackError(ex); }
+        StartPlayer();
+    }
+
+    private void StreamStopped(object? sender, StoppedEventArgs e)
+    {
+        // A stopped event can already be posted to the UI when a stream is replaced.
+        if (sender != null && (sender == player || sender == capture || sender == cableClock))
+            RecordFailure(e.Exception);
+    }
+
+    public async Task ReconnectAsync()
+    {
+        if (disposed) return;
+        try
+        {
+            Disconnect();
+            if (VolumeConflict) return;
+            Volatile.Write(ref failure, null);
+            if (WebInput != null) { OpenPlayer(); StartPlayer(); }
+            else await ConnectCaptureAsync(requireSignal: false);
+        }
+        catch (Exception ex)
+        {
+            Disconnect();
+            RecordFailure(ex);
         }
     }
 
@@ -227,7 +228,7 @@ internal sealed class AudioRun : IDisposable
         // A running endpoint must drain continuously. Only a paused endpoint
         // needs a flush so its pending frames won't play upon resume.
         if (IsPaused)
-            player.Stop();
+            player?.Stop();
         Queue.Reset(fadeOut: !IsPaused);
     }
 
@@ -236,18 +237,19 @@ internal sealed class AudioRun : IDisposable
         if (IsPaused == paused)
             return;
         if (paused)
-            player.Pause();
+            player?.Pause();
         else
             WebInput?.DiscardPending();
         Queue.PauseInput(paused);
         IsPaused = paused;
         if (!paused && Failure == null)
-            player.Play();
+            player?.Play();
     }
 
     public void RefreshSourceVolume()
     {
         try { sourceVolume?.Refresh(); }
+        catch (InvalidOperationException ex) { VolumeConflict = true; RecordFailure(ex); }
         catch (Exception ex) { RecordFailure(ex); }
     }
 
@@ -277,26 +279,40 @@ internal sealed class AudioRun : IDisposable
             Interlocked.CompareExchange(ref failure, error, null);
     }
 
+    internal void Disconnect()
+    {
+        static void Release(IDisposable? resource)
+        {
+            try { resource?.Dispose(); }
+            catch (COMException ex) { Debug.WriteLine(ex); } // Invalidated device; still release the other clients.
+        }
+
+        var oldPlayer = player;
+        var oldCapture = capture;
+        var oldClock = cableClock;
+        player = cableClock = null;
+        capture = null;
+        Release(oldPlayer);
+        Release(oldCapture);
+        Release(oldClock);
+        Release(cable);
+        Release(output);
+        cable = output = null;
+        volumeRefresh.GetAwaiter().GetResult();
+        if (sourceVolume != null)
+        {
+            sourceVolume = null;
+            VolumeRecovery.TryRestore();
+        }
+    }
+
     public void Dispose()
     {
         if (disposed)
             return;
         disposed = true;
-        try
-        {
-            player.Dispose();
-            capture?.Dispose();
-            cableClock?.Dispose();
-            sourceProcess?.Dispose();
-            cable?.Dispose();
-            output.Dispose();
-        }
-        finally
-        {
-            // Finish any session updates before restoring the recorded levels.
-            volumeRefresh.GetAwaiter().GetResult();
-            sourceVolume?.Restore();
-        }
+        try { Disconnect(); }
+        finally { sourceProcess?.Dispose(); }
     }
 
     private sealed class SilentProvider(WaveFormat format) : IWaveProvider

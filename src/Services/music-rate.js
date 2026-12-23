@@ -267,8 +267,11 @@
         else { monitor.gain.cancelScheduledValues(0); monitor.gain.value = 1; }
       }).catch(() => {});
     }
-    window.liveChangerOutput = id => {
-      if (outputId === id) return true;
+    window.liveChangerOutput = (id, reconnect = false) => {
+      if (reconnect && id !== outputId) return false;
+      if (!reconnect && outputId === id) return true;
+      if (reconnect && activeOutput?.ctx.state === 'suspended' && window.liveChangerPlaying())
+        activeOutput.ctx.resume().catch(() => {});
       detach(activeOutput);
       activeOutput = null;
       outputId = id;

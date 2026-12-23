@@ -403,6 +403,11 @@ html.desktop,
     opacity 0.22s,
     transform 0.24s var(--ease);
 }
+.desktop #app-error:not([hidden]):has(#retry-output:not([hidden])) {
+  grid-template-columns: 1fr auto auto;
+  top: auto;
+  bottom: calc(var(--gutter) + 10px);
+}
 .desktop #app-error[data-leaving] {
   opacity: 0;
   transform: translateY(-7px);

@@ -216,7 +216,8 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   let visibleError = '',
     dismissTimer,
     hideTimer;
-  function showError(message) {
+  function showError(message, retry = false) {
+    $('#retry-output').hidden = !retry;
     if (visibleError === message) return;
     visibleError = message;
     clearTimeout(dismissTimer);
@@ -225,7 +226,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       text(alarm.firstElementChild, message);
       alarm.removeAttribute('data-leaving');
       alarm.hidden = false;
-      dismissTimer = setTimeout(() => send('dismiss'), 4500);
+      if (!retry) dismissTimer = setTimeout(() => send('dismiss'), 4500);
     } else {
       alarm.dataset.leaving = '';
       hideTimer = setTimeout(
@@ -649,8 +650,11 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     const embeddedName = serviceName + bilingual(['soundcloud', 'spotify'].includes(devices.service) ? ' (встроенный)' : ' (встроенная)', ' (built-in)');
     populate('#process', devices.processes.map((item) =>
       item.embedded ? { id: item.id, name: embeddedName } : item), audio.source, choose);
-    populate('#cable', devices.endpoints, audio.cable, choose);
-    populate('#output', devices.endpoints, audio.output, devices.endpoints.length
+    const outputs = id => id && !devices.endpoints.some(item => item.id === id)
+      ? [{ id, name: bilingual('Устройство недоступно', 'Device unavailable') }, ...devices.endpoints]
+      : devices.endpoints;
+    populate('#cable', outputs(audio.cable), audio.cable, choose);
+    populate('#output', outputs(audio.output), audio.output, devices.endpoints.length || audio.output
       ? null : bilingual('Нет устройств вывода', 'No output devices'));
     const players = devices.sessions.map((item) => ({
       id: item.id, embedded: item.embedded, name: item.embedded ? embeddedName : item.name.replace(/\.exe$/i, ''),
@@ -839,7 +843,10 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     }
     icon(play, media.playing ? '#pause' : '#play');
     text($('#duration'), timecode(media.duration));
-    showError(localized(error));
+    $('#retry-audio').hidden = !audio.retry;
+    if (!audio.retry) delete alarm.dataset.dismissed;
+    const retry = audio.retry && !error && !alarm.dataset.dismissed;
+    showError(localized(retry ? audio.diagnostic : error), retry);
     showVolume();
   }
 
@@ -1409,10 +1416,15 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     '#window-minimize': 'minimize',
     '#window-maximize': 'maximize',
     '#window-close': 'close',
-    '#dismiss-error': 'dismiss',
+    '#retry-audio': 'retryAudio',
+    '#retry-output': 'retryAudio',
     '#open-player': 'openPlayer',
   };
   for (const [selector, action] of Object.entries(buttonCommands)) $(selector).onclick = () => send(action);
+  $('#dismiss-error').onclick = () => {
+    if (!$('#retry-output').hidden) alarm.dataset.dismissed = '1';
+    send('dismiss');
+  };
   for (const action of ['shuffle', 'repeat', 'like', 'dislike', 'mix']) {
     $(`#${action}-button`).onclick = () => {
       if (state.media.embedded) playerMusic(action);

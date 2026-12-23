@@ -185,6 +185,8 @@ internal sealed partial class MainForm
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x218 && m.WParam == 18) // WM_POWERBROADCAST / PBT_APMRESUMEAUTOMATIC
+            AudioRestarted();
         if (m.Msg == 0x0312) // WM_HOTKEY
         {
             HandleHotkey((int)m.WParam, (int)m.LParam);
@@ -527,6 +529,7 @@ internal sealed partial class MainForm
                     SendViewport(ClientSize);
                     SendWindowState();
                     RefreshDevices();
+                    audioNotifications = new(() => OnUi(AudioRestarted), DeviceChanged);
                     timer.Start();
                     await RefreshSessionsAsync();
                 }

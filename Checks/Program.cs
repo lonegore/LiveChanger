@@ -67,6 +67,7 @@ switch (args.FirstOrDefault())
         CheckNormalSpeed();
         CheckDirectOutput();
         CheckWebAudioInput();
+        await CheckAudioRecoveryAsync();
         CheckBoost();
         CheckMediaHistory();
         await CheckDiscordAsync();
@@ -1612,6 +1613,58 @@ static void CheckDirectOutput()
     Console.WriteLine("Direct output: continuous stereo across buffer wraps with no delay buildup.");
 }
 
+static async Task CheckAudioRecoveryAsync()
+{
+    var preferred = new Endpoint("missing-endpoint", "Music");
+    Endpoint[] others = [new("default", "Music")];
+    Require(AudioDevices.Selected(others, preferred.Id, null)?.Id == preferred.Id &&
+        AudioDevices.Selected([], preferred.Id, preferred) == preferred &&
+        AudioDevices.Selected([preferred], preferred.Id, null) == preferred,
+        "A missing output was replaced by a similarly named device.");
+
+    var retry = new AudioRetry();
+    Require(!retry.TryBegin(0, false), "Silence triggered recovery.");
+    retry.Wake(0);
+    retry.Wake(0);
+    Require(retry.TryBegin(0, false) && !retry.TryBegin(1, true), "Overlapping recovery.");
+    retry.Complete(50, true);
+    // Play can return successfully and then fail on the render thread.
+    Require(!retry.TryBegin(100, true) && !retry.TryBegin(599, true), "Missing retry backoff.");
+    int attempts = 1;
+    for (long now = 600; now <= 60000; now += 200)
+    {
+        if (!retry.TryBegin(now, true)) continue;
+        attempts++;
+        retry.Complete(now, true);
+    }
+    Require(attempts == 6 && retry.Exhausted && !retry.Pending, "Unbounded retries after async stops.");
+    retry.Wake(60001);
+    Require(retry.TryBegin(60001, true), "Device arrival or manual retry ignored.");
+    retry.Complete(60002, true);
+    Require(retry.TryBegin(80000, true), "Stable playback did not reset the retry budget.");
+    retry.Complete(80001, false);
+    for (int i = 1; i < attempts; i++)
+    {
+        retry.Wake(80001 + i);
+        Require(retry.TryBegin(80001 + i, true), "Device event ignored.");
+        retry.Complete(80001 + i, false);
+    }
+    retry.Wake(80100);
+    Require(retry.TryBegin(80100, true), "Device arrival just after the final attempt was lost.");
+
+    // An invalid endpoint exercises the real failing open path without rendering any audio.
+    using var run = AudioRun.OpenWeb(preferred, .85, BufferLimitBehavior.Preserve, direct: false);
+    Require(run.Failure != null && run.Uses(preferred.Id) && !run.Uses("default"), "Lost endpoint identity.");
+    run.Queue.Append(new float[Rate], 1);
+    run.SetPaused(true);
+    var buffered = run.Queue.Status;
+    var input = run.WebInput;
+    await run.ReconnectAsync();
+    Require(run.Failure != null && run.IsPaused && run.WebInput == input &&
+        buffered.Seconds > 0 && run.Queue.Status == buffered, "Retry changed pause, FIFO or PCM routing.");
+    Console.WriteLine("Audio recovery: device identity, bounded retries, async stops, pause and FIFO passed.");
+}
+
 static void CheckWebAudioInput()
 {
     var queue = new VarispeedQueue(directOutput: true);
@@ -1622,6 +1675,11 @@ static void CheckWebAudioInput()
     try
     {
         input.Attach(pin.AddrOfPinnedObject());
+        BitConverter.TryWriteBytes(mapping, (uint)BlockFrames);
+        Require(input.WrittenFrames == BlockFrames, "Silent PCM did not advance the producer counter.");
+        input.DiscardPending();
+        input.Pump();
+        Require(queue.Status.Written == 0, "Replayed packets from before the reconnect.");
         var pcm = MemoryMarshal.Cast<byte, float>(mapping.AsSpan(sizeof(int)));
         var block = new float[BlockFrames * 2];
         var expected = new float[block.Length];
@@ -1653,6 +1711,7 @@ static void CheckWebAudioInput()
         input.Pump();
         Require(queue.Status.Seconds - before is > 0 and < .1, "Web audio replayed a stale ring after a device stall.");
         input.Attach(IntPtr.Zero);
+        Require(input.WrittenFrames == null, "Detached PCM mapping is still readable.");
     }
     finally { pin.Free(); }
     Console.WriteLine("Web audio: stereo, resume, ring and counter wrap, invalid samples and overrun passed.");

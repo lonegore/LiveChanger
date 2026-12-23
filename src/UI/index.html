@@ -1427,6 +1427,7 @@
                 <div class="field">
                   <span data-en="Audio status">Состояние звука</span>
                   <span class="muted" id="diagnostic"></span>
+                  <button class="action" id="retry-audio" hidden data-en="Retry">Повторить</button>
                 </div>
                 <div class="field">
                   <span data-en="Processing">Обработка</span>
@@ -1492,6 +1493,7 @@
         <div id="tooltip" role="tooltip"></div>
         <div id="app-error" hidden>
           <span role="alert"></span>
+          <button class="action" id="retry-output" hidden data-en="Retry">Повторить</button>
           <button
             id="dismiss-error"
             class="round"

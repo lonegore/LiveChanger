@@ -26,6 +26,13 @@ internal sealed record AudioProcess(int Id, DateTime Started, string Name, strin
 
 internal static class AudioDevices
 {
+    public static Endpoint? Selected(Endpoint[] available, string? id, Endpoint? previous)
+    {
+        id ??= previous?.Id;
+        if (string.IsNullOrEmpty(id)) return null;
+        return available.FirstOrDefault(e => e.Id == id) ?? (previous?.Id == id ? previous : new(id, id));
+    }
+
     public static Endpoint[] GetEndpoints()
     {
         using var enumerator = new MMDeviceEnumerator();
