@@ -261,7 +261,7 @@ nav.tab-strip {
 .glass-layer:empty::before {
   background:
     linear-gradient(115deg, #0004, color-mix(in srgb, var(--tone) 30%, transparent), #0005),
-    var(--grain, url(marble.svg)) center/cover;
+    url(marble.svg) center/cover;
   animation: marble-drift 6.4s ease-in-out infinite alternate;
 }
 .glass-layer:has(.flat-stone) {
@@ -270,9 +270,6 @@ nav.tab-strip {
 .glass-layer .flat-stone {
   mix-blend-mode: luminosity;
   opacity: 0.87;
-}
-.audio .glass-layer:empty::before {
-  animation-duration: 10.7s;
 }
 .tab-strip::after,
 .audio::before {
@@ -757,9 +754,6 @@ h1 {
   margin: 0 0 7px;
 }
 .audio {
-  --vein-x: 0px;
-  --vein-y: 0px;
-  --grain: url(marble-wide.svg);
   border-radius: calc(16px + var(--room, 0px) * 0.005);
   padding: 9px calc(16px + var(--room, 0px) * 0.008);
   grid-template-columns: minmax(0, 1fr);
@@ -818,7 +812,7 @@ output {
 }
 .speed-heading:has(:is(.queue-meters, #start-tip):not([hidden])) {
   position: relative;
-  top: -2px;
+  top: clamp(-2px, var(--room, 0px) * -.003, 0px);
 }
 .speed-meter label {
   display: flex;

@@ -32,11 +32,19 @@ function artworkTone(image) {
   return rgb.map((value) => Math.round(147 + span * ((value - low) / (high - low) - 0.5)));
 }
 
-// Rasterize the extended sheet once. Each panel is a window onto the same
-// drawing, with the original 600 x 128 area centred on the navigation bar.
+// Each panel is a window onto the same drawing, including the speed strip.
 const navigationGlass = $('nav .glass-layer');
+const stoneHost = navigationGlass.closest('.app');
 const stoneSheet = new Image();
 stoneSheet.src = 'marble.svg';
+// Keep the site's static rim separate from the animated panels.
+const rim = new Image();
+rim.src = 'marble-wide.svg';
+rim.decode().then(() => {
+  const canvas = rasterize(rim, rim.naturalWidth);
+  canvas.setAttribute('aria-hidden', 'true');
+  $('.music-site').prepend(canvas);
+}).catch(error => console.warn('LiveChanger rim:', error));
 // Texture pixels are independent of the drawing's coordinates and orbit.
 const stoneReady = stoneSheet.decode();
 let flatSheet;
@@ -67,7 +75,8 @@ function paintMarbles(time, tick) {
   const blend = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (time - tintStart) / 1250));
   const weight = blend * blend * (3 - 2 * blend);
   for (let i = 0; i < 3; i++) marbleTone[i] = tintFrom[i] + (tintTarget[i] - tintFrom[i]) * weight;
-  marbles.forEach(surface => surface.paint(time, tick));
+  const frame = stoneFrame(tick);
+  marbles.forEach(surface => surface.paint(time, frame));
 }
 
 function rasterize(image, width) {
@@ -78,15 +87,24 @@ function rasterize(image, width) {
   return surface;
 }
 
-function stoneWindow(layer) {
+function stoneFrame(tick) {
   const nav = navigationGlass.getBoundingClientRect();
+  const host = stoneHost.getBoundingClientRect();
+  // Keep the nav anchor until the bottom edge would run off the sheet.
+  const scale = Math.max((nav.width + 18) / 600, (nav.height + 10) / 128,
+    (host.width + 18) / stoneSheet.naturalWidth, (host.height + 10) / stoneSheet.naturalHeight);
+  const centerY = Math.max(nav.top + nav.height / 2, host.bottom + 5 - stoneSheet.naturalHeight * scale / 2);
+  const angle = tick * 2 * Math.PI / 9600;
+  return { nav, scale, centerY, orbitX: Math.cos(angle), orbitY: Math.sin(angle) };
+}
+
+function stoneWindow(layer, { nav, scale, centerY }) {
   const box = layer === navigationGlass ? nav : layer.getBoundingClientRect();
-  const scale = Math.max((nav.width + 18) / 600, (nav.height + 10) / 128);
   return {
     width: box.width + 18,
     height: box.height + 10,
     x: box.left + box.width / 2 - nav.left - nav.width / 2,
-    y: box.top + box.height / 2 - nav.top - nav.height / 2,
+    y: box.top + box.height / 2 - centerY,
     scale,
   };
 }
@@ -107,18 +125,17 @@ function flatMarble(layer, canvas, visibleLayer) {
   resize.observe(layer);
   return {
     get ready() { return !!stone; },
-    paint(time, tick) {
+    paint(time, frame) {
       if (!stone) return;
       const layer = visibleLayer();
       if (!layer) return;
-      const { width, height, x, y, scale } = stoneWindow(layer);
+      const { width, height, x, y, scale } = stoneWindow(layer, frame);
       if (canvas.width !== Math.ceil(width * devicePixelRatio)) canvas.width = Math.ceil(width * devicePixelRatio);
       if (canvas.height !== Math.ceil(height * devicePixelRatio)) canvas.height = Math.ceil(height * devicePixelRatio);
-      const angle = tick * 2 * Math.PI / 9600;
       const density = stone.width / stoneSheet.naturalWidth;
-      const ratio = (0.89 + Math.sin(angle) * 0.024) / scale * density;
-      const sx = stone.width / 2 + (x - width / 2) * ratio + Math.cos(angle) * 600 * 0.038 * density;
-      const sy = stone.height / 2 + (y - height / 2) * ratio + Math.sin(angle) * 128 * 0.038 * density;
+      const ratio = (0.89 + frame.orbitY * 0.024) / scale * density;
+      const sx = stone.width / 2 + (x - width / 2) * ratio + frame.orbitX * 600 * 0.038 * density;
+      const sy = stone.height / 2 + (y - height / 2) * ratio + frame.orbitY * 128 * 0.038 * density;
       ctx.drawImage(stone, sx, sy, width * ratio, height * ratio, 0, 0, canvas.width, canvas.height);
     },
   };
@@ -165,7 +182,7 @@ function startMarble(panel, wing) {
     return target;
   }
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
-  if (!gl) return audio ? null : flatMarble(layer, canvas, visibleLayer);
+  if (!gl) return flatMarble(layer, canvas, visibleLayer);
   const vertexSource = `
     attribute vec2 point;
     uniform vec2 crop;
@@ -242,22 +259,9 @@ function startMarble(panel, wing) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  let textureSource = stoneTexture;
-  if (audio) {
-    const grain = new Image();
-    grain.src = 'marble-wide.svg';
-    textureSource = grain.decode().then(() => rasterize(grain, Math.min(3840, gl.getParameter(gl.MAX_TEXTURE_SIZE))));
-  }
-
-  let paintedTarget;
-  const period = audio ? 18800 : 9600;
   let sheet, uploaded = false;
-  let ready = false,
-    dirty = true;
-  const resize = new ResizeObserver(() => {
-    dirty = true;
-    wakeFrame();
-  });
+  let ready = false;
+  const resize = new ResizeObserver(wakeFrame);
   let sweepStart = -1000,
     towardRight = false;
   function sweep(strip, tab) {
@@ -277,11 +281,10 @@ function startMarble(panel, wing) {
       sweep(panel, tab);
     }, { capture: true });
   }
-  function paint(time, tick) {
-    if (!ready || (audio && reduceMotion.matches && !dirty && paintedTarget === tintTarget)) return;
+  function paint(time, frame) {
+    if (!ready) return;
     const surface = visibleLayer();
     if (!surface) return;
-    dirty = false;
     // Cover the full panel, including the parallax margin. Grow in blocks
     // so a window drag doesn't reallocate on every pixel.
     const width = Math.min(4096, Math.ceil(canvas.clientWidth * devicePixelRatio / 128) * 128);
@@ -299,19 +302,12 @@ function startMarble(panel, wing) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, width, height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, pixels);
       uploaded = true;
     }
-    if (audio) {
-      const ratio = canvas.clientWidth / canvas.clientHeight / (3840 / 205);
-      gl.uniform2f(u.crop, Math.min(1, ratio), Math.min(1, 1 / ratio));
-    } else {
-      const box = stoneWindow(surface);
-      const w = box.scale * stoneSheet.naturalWidth, h = box.scale * stoneSheet.naturalHeight;
-      gl.uniform2f(u.crop, box.width / w, box.height / h);
-      gl.uniform2f(u.offset, (2 * box.x) / w, (2 * box.y) / h);
-    }
+    const box = stoneWindow(surface, frame);
+    const w = box.scale * stoneSheet.naturalWidth, h = box.scale * stoneSheet.naturalHeight;
+    gl.uniform2f(u.crop, box.width / w, box.height / h);
+    gl.uniform2f(u.offset, (2 * box.x) / w, (2 * box.y) / h);
     gl.uniform3fv(u.tint, marbleTone);
-    paintedTarget = tintTarget;
-    const angle = (tick * 2 * Math.PI) / period;
-    gl.uniform2f(u.orbit, Math.cos(angle), Math.sin(angle));
+    gl.uniform2f(u.orbit, frame.orbitX, frame.orbitY);
     const progress = material && surface !== materialLayer ? 1 : Math.max(0, Math.min(1, (time - sweepStart) / 570));
     gl.uniform2f(
       u.sweep,
@@ -320,18 +316,9 @@ function startMarble(panel, wing) {
     );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  textureSource.then((source) => {
-    if (audio) {
-      gl.uniform2f(u.travel, 0.25, 1);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      // Reuse the raster for the rim instead of filtering an SVG at the
-      // WebView's changing aspect ratio on every resize.
-      source.setAttribute('aria-hidden', 'true');
-      $('.music-site').prepend(source);
-    } else {
-      gl.uniform2f(u.travel, 600 / stoneSheet.naturalWidth, 128 / stoneSheet.naturalHeight);
-      sheet = source; // Upload on first visible paint, not at app startup.
-    }
+  stoneTexture.then((source) => {
+    gl.uniform2f(u.travel, 600 / stoneSheet.naturalWidth, 128 / stoneSheet.naturalHeight);
+    sheet = source; // Upload on first visible paint, not at app startup.
     layer.append(canvas);
     ready = true;
     resize.observe(layer);

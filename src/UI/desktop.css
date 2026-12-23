@@ -456,7 +456,7 @@ html.desktop,
 .desktop .app {
   --width-room: clamp(0px, (var(--view-w, 100vw) - 1360px) * 1.125, 900px);
   --room: var(--width-room);
-  --audio-height: calc(81px + var(--room) * .027);
+  --audio-height: calc(72px + var(--room) * .021);
   --header-height: calc(65px + var(--room) * 0.028);
   --gutter: calc(16px + var(--room) * 0.012);
 }
@@ -654,7 +654,7 @@ html.desktop,
 .desktop .audio {
   height: var(--audio-height);
   grid-template-rows: calc(25px + var(--room) * 0.013) auto;
-  padding-block: calc(9px + var(--room) * 0.007);
+  padding-block: calc(6px + var(--room) * .004) calc(3px + var(--room) * .004);
 }
 .desktop .audio :is(.action, .meters, .speed-meter) {
   font-size: calc(12px + var(--room) * 0.006);

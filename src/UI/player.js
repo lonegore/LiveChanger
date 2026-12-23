@@ -377,12 +377,11 @@ editor.onkeydown = (event) => {
 };
 // Keep pointer-driven styles on the glass. Inheriting them from .app forced
 // the whole track list to recalculate styles on every mouse move.
-const sharedGlass = $$(':is(.tab-strip, .effect-banner, #glass-material) > .glass-layer');
+const sharedGlass = $$(':is(.tab-strip, .audio, .effect-banner, #glass-material) > .glass-layer');
 for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
   // Nested marble buttons share the banner's pointer coordinates and parallax.
   if (panel.parentElement.closest('.effect-banner')) continue;
   const glass = panel.querySelector('.glass-layer');
-  const layers = panel.classList.contains('audio') ? [glass] : sharedGlass;
   function moveGlint(event) {
     if (!marbleVisible || reduceMotion.matches || event.pointerType === 'touch') return;
     const rect = panel.getBoundingClientRect();
@@ -392,7 +391,7 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
     glass.style.setProperty('--glint-y', `${y}px`);
     const shiftX = `${(x / rect.width - 0.5) * 16}px`;
     const shiftY = `${(y / rect.height - 0.5) * 8}px`;
-    for (const layer of layers) {
+    for (const layer of sharedGlass) {
       layer.style.setProperty('--vein-x', shiftX);
       layer.style.setProperty('--vein-y', shiftY);
     }
@@ -415,7 +414,7 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
     cancelMotion(paintGlint);
     latest = null;
     panel.removeAttribute('data-glint');
-    for (const layer of layers) {
+    for (const layer of sharedGlass) {
       layer.style.removeProperty('--vein-x');
       layer.style.removeProperty('--vein-y');
     }
