@@ -47,11 +47,11 @@ rim.decode().then(() => {
 }).catch(error => console.warn('LiveChanger rim:', error));
 // Texture pixels are independent of the drawing's coordinates and orbit.
 const stoneReady = stoneSheet.decode();
-let flatSheet;
-const stoneTexture = stoneReady.then(() => {
-  // WebGL's LUMINANCE upload from a canvas extracts red. Pack it once,
-  // rather than reading back the full sheet when each panel first appears.
-  const surface = rasterize(stoneSheet, stoneSheet.naturalWidth * 2);
+const sheetWidth = 4096;
+let flatSheet, stoneTexture;
+function packStone() {
+  // Tint is applied in the shader. Pack the brightness once for all panels.
+  const surface = rasterize(stoneSheet, sheetWidth);
   const { width, height } = surface;
   const ctx = surface.getContext('2d');
   const pixels = new Uint8Array(width * height);
@@ -59,7 +59,7 @@ const stoneTexture = stoneReady.then(() => {
   for (let i = 0; i < pixels.length; i++) pixels[i] = data[4 * i];
   surface.width = 0;
   return { width, height, pixels };
-});
+}
 
 // Hidden panels must rejoin a colour transition at exactly the same point,
 // even if the Wave has changed the target several times in the meantime.
@@ -91,10 +91,10 @@ function stoneFrame(tick) {
   const nav = navigationGlass.getBoundingClientRect();
   const host = stoneHost.getBoundingClientRect();
   // Keep the nav anchor until the bottom edge would run off the sheet.
-  const scale = Math.max((nav.width + 18) / 600, (nav.height + 10) / 128,
+  const scale = Math.max(Math.min(1, (nav.width + 18) / 600), (nav.height + 10) / 128,
     (host.width + 18) / stoneSheet.naturalWidth, (host.height + 10) / stoneSheet.naturalHeight);
   const centerY = Math.max(nav.top + nav.height / 2, host.bottom + 5 - stoneSheet.naturalHeight * scale / 2);
-  const angle = tick * 2 * Math.PI / 9600;
+  const angle = tick * 2 * Math.PI / 24000;
   return { nav, scale, centerY, orbitX: Math.cos(angle), orbitY: Math.sin(angle) };
 }
 
@@ -115,7 +115,7 @@ function flatMarble(layer, canvas, visibleLayer) {
   if (!ctx) return null;
   let stone;
   stoneReady.then(() => {
-    flatSheet ??= rasterize(stoneSheet, stoneSheet.naturalWidth * 2);
+    flatSheet ??= rasterize(stoneSheet, sheetWidth);
     stone = flatSheet;
     canvas.className = 'flat-stone';
     layer.append(canvas);
@@ -133,7 +133,7 @@ function flatMarble(layer, canvas, visibleLayer) {
       if (canvas.width !== Math.ceil(width * devicePixelRatio)) canvas.width = Math.ceil(width * devicePixelRatio);
       if (canvas.height !== Math.ceil(height * devicePixelRatio)) canvas.height = Math.ceil(height * devicePixelRatio);
       const density = stone.width / stoneSheet.naturalWidth;
-      const ratio = (0.89 + frame.orbitY * 0.024) / scale * density;
+      const ratio = (0.89 + frame.orbitY * 0.006) / scale * density;
       const sx = stone.width / 2 + (x - width / 2) * ratio + frame.orbitX * 600 * 0.038 * density;
       const sy = stone.height / 2 + (y - height / 2) * ratio + frame.orbitY * 128 * 0.038 * density;
       ctx.drawImage(stone, sx, sy, width * ratio, height * ratio, 0, 0, canvas.width, canvas.height);
@@ -181,7 +181,8 @@ function startMarble(panel, wing) {
     if (canvas.parentElement !== target) target.append(canvas);
     return target;
   }
-  const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
+  const options = { alpha: false, antialias: false, depth: false };
+  const gl = canvas.getContext('webgl2', options) || canvas.getContext('webgl', options);
   if (!gl) return flatMarble(layer, canvas, visibleLayer);
   const vertexSource = `
     attribute vec2 point;
@@ -194,8 +195,8 @@ function startMarble(panel, wing) {
     void main() {
       gl_Position = vec4(point, 0.0, 1.0);
       vec2 local = vec2(point.x, -point.y) * crop + offset;
-      front = 0.5 + local * (0.445 + orbit.y * 0.012) + orbit * travel * 0.038;
-      back = 0.5 - local * 0.37 + vec2(orbit.y, -orbit.x) * travel * 0.11;
+      front = 0.5 + local * (0.445 + orbit.y * 0.003) + orbit * travel * 0.038;
+      back = 0.5 - local * 0.37 + vec2(orbit.y, -orbit.x) * travel * 0.06;
       across = 0.56 + 0.5 * point.x - 0.06 * point.y;
     }`;
   const fragmentSource = `
@@ -211,8 +212,8 @@ function startMarble(panel, wing) {
       return ${material ? 'abs(mod(uv + 1.0, 2.0) - 1.0)' : 'uv'};
     }
     void main() {
-      float top = texture2D(pattern, sampleAt(front)).g;
-      float under = texture2D(pattern, sampleAt(back)).g;
+      float top = texture2D(pattern, sampleAt(front)).r;
+      float under = texture2D(pattern, sampleAt(back)).r;
       float veins = mix(top, max(top, under), 0.32);
       vec3 ink = tint * 0.15 + 0.024;
       vec3 pearl = mix(tint, vec3(1.0), 0.44);
@@ -254,6 +255,10 @@ function startMarble(panel, wing) {
     ['crop', 'offset', 'tint', 'orbit', 'travel', 'sweep'].map((name) => [name, gl.getUniformLocation(program, name)]),
   );
   const texture = gl.createTexture();
+  function upload(width, height, pixels) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8 ?? gl.LUMINANCE, width, height, 0,
+      gl.RED ?? gl.LUMINANCE, gl.UNSIGNED_BYTE, pixels);
+  }
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -299,7 +304,7 @@ function startMarble(panel, wing) {
     // drawing buffer before submitting the sheet, especially on first use.
     if (sheet && !uploaded) {
       const { width, height, pixels } = sheet;
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, width, height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, pixels);
+      upload(width, height, pixels);
       uploaded = true;
     }
     const box = stoneWindow(surface, frame);
@@ -316,6 +321,7 @@ function startMarble(panel, wing) {
     );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
+  stoneTexture ??= stoneReady.then(packStone);
   stoneTexture.then((source) => {
     gl.uniform2f(u.travel, 600 / stoneSheet.naturalWidth, 128 / stoneSheet.naturalHeight);
     sheet = source; // Upload on first visible paint, not at app startup.
@@ -337,7 +343,7 @@ function startMarble(panel, wing) {
     trim() {
       // Keep the current view ready to present. Inactive tabs can reuse the shared sheet later.
       if (!ready || !uploaded || (marbleVisible && visibleLayer())) return;
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 1, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, null);
+      upload(1, 1, null);
       uploaded = false;
     },
     get ready() {
