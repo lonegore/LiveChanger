@@ -168,6 +168,7 @@ function connectGlass(app) {
     updateLyrics();
     marbleVisible = !enabled || options.marble;
     $('#marble-pattern').disabled = !marbleVisible;
+    $('#bismuth-settings').hidden = !marbleVisible || !bismuth.active;
     app.toggleAttribute('data-liquid', enabled);
     app.toggleAttribute('data-clear', !marbleVisible);
     wakeFrame();

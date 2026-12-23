@@ -957,6 +957,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const siteTints = [$('.site-light'), $('header'), $('.music-tools'), $('#service-picker'), $('.music-site'), $('.audio')];
   const motion = $('#background-motion');
   const pattern = $('#marble-pattern');
+  const crystalSettings = connectBismuth(app);
   pattern.value = appearance.marblePattern ?? 'onyx';
   if (!pattern.value) pattern.value = 'onyx';
   loadMarble(pattern.value);
@@ -1008,6 +1009,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       accent: accent.value,
       motion: motion.value === 'on',
       marblePattern: pattern.value,
+      ...crystalSettings(),
       animationRate: rate.value,
       customFps: fps,
       glass,

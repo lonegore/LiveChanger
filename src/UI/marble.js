@@ -38,9 +38,24 @@ const stoneHost = navigationGlass.closest('.app');
 const stoneWidth = 2560, stoneHeight = 1440;
 let stoneSheet, stoneTexture, pendingStone, stoneVersion = 0;
 async function loadMarble(pattern) {
+  const crystals = pattern === 'bismuth';
+  bismuth.active = crystals && bismuth.available;
+  stoneHost.toggleAttribute('data-bismuth', bismuth.active);
+  $('#bismuth-unavailable').hidden = !crystals || bismuth.available;
+  $('#bismuth-settings').hidden = !marbleVisible || !bismuth.active;
+  for (const surface of marbles) surface.trim?.(true);
+  bismuth.pointer = null;
+  bismuth.releaseAt = 0;
+  if (bismuth.active) {
+    pendingStone = stoneSheet = stoneTexture = null;
+    stoneHost.style.removeProperty('--stone-pattern');
+    wakeFrame();
+    return;
+  }
+  bismuth.scene = null;
   const image = new Image();
   pendingStone = image;
-  image.src = `marble-${pattern}.png`;
+  image.src = `marble-${crystals ? 'onyx' : pattern}.png`;
   try {
     await image.decode();
     // Keep painting the current sheet until the last selection is ready.
@@ -90,6 +105,7 @@ function paintMarbles(time, tick) {
   const weight = blend * blend * (3 - 2 * blend);
   for (let i = 0; i < 3; i++) marbleTone[i] = tintFrom[i] + (tintTarget[i] - tintFrom[i]) * weight;
   const frame = stoneFrame(tick);
+  if (bismuth.active) bismuth.advance(tick, frame.host);
   marbles.forEach(surface => surface.paint(time, frame));
 }
 
@@ -109,7 +125,7 @@ function stoneFrame(tick) {
     (host.width + 18) / stoneWidth, (host.height + 10) / stoneHeight);
   const centerY = Math.max(nav.top + nav.height / 2, host.bottom + 5 - stoneHeight * scale / 2);
   const angle = tick * 2 * Math.PI / 24000;
-  return { nav, scale, centerY, orbitX: Math.cos(angle), orbitY: Math.sin(angle) };
+  return { nav, host, scale, centerY, orbitX: Math.cos(angle), orbitY: Math.sin(angle) };
 }
 
 function stoneWindow(layer, { nav, scale, centerY }) {
@@ -191,7 +207,10 @@ function startMarble(panel, wing) {
   }
   const options = { alpha: false, antialias: false, depth: false };
   const gl = canvas.getContext('webgl2', options) || canvas.getContext('webgl', options);
-  if (!gl) return flatMarble(layer, canvas, visibleLayer);
+  if (!gl) {
+    bismuth.available = false;
+    return flatMarble(layer, canvas, visibleLayer);
+  }
   const vertexSource = `
     attribute vec2 point;
     uniform vec2 crop;
@@ -253,7 +272,8 @@ function startMarble(panel, wing) {
   gl.deleteShader(fragment);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
   gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  const quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const point = gl.getAttribLocation(program, 'point');
   gl.enableVertexAttribArray(point);
@@ -273,6 +293,7 @@ function startMarble(panel, wing) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   let uploaded = 0;
+  let crystals;
   let ready = true;
   const resize = new ResizeObserver(wakeFrame);
   let sweepStart = -1000,
@@ -295,7 +316,7 @@ function startMarble(panel, wing) {
     }, { capture: true });
   }
   function paint(time, frame) {
-    if (!ready || !stoneSheet) return;
+    if (!ready || (!stoneSheet && !bismuth.active)) return;
     const surface = visibleLayer();
     if (!surface) return;
     // Cover the full panel, including the parallax margin. Grow in blocks
@@ -307,6 +328,17 @@ function startMarble(panel, wing) {
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
+    }
+    if (bismuth.active) {
+      try {
+        crystals ??= createBismuth(gl);
+        crystals.paint(frame.host, surface.getBoundingClientRect());
+      } catch (error) {
+        console.warn('LiveChanger bismuth:', error);
+        bismuth.available = false;
+        loadMarble('bismuth');
+      }
+      return;
     }
     // Resizing a context can wait for outstanding GPU transfers. Size the
     // drawing buffer before submitting the sheet, especially on first use.
@@ -342,14 +374,25 @@ function startMarble(panel, wing) {
 
   return {
     paint,
-    trim() {
+    trim(switching = false) {
       // Keep the current view ready to present. Inactive tabs can reuse the shared sheet later.
-      if (!ready || !uploaded || (marbleVisible && visibleLayer())) return;
-      upload(1, 1, null);
-      uploaded = 0;
+      if (!ready || (!switching && marbleVisible && visibleLayer())) return;
+      if (crystals) {
+        crystals.dispose();
+        crystals = null;
+        gl.useProgram(program);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+        gl.enableVertexAttribArray(point);
+        gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 0, 0);
+      }
+      if (uploaded && (!switching || bismuth.active)) {
+        upload(1, 1, null);
+        uploaded = 0;
+      }
     },
     get ready() {
-      return ready && !!stoneSheet;
+      return ready && (bismuth.active ? bismuth.moving || lastFrame < tintStart + 1250 : !!stoneSheet);
     },
   };
 }

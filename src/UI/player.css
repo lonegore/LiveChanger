@@ -271,6 +271,13 @@ nav.tab-strip {
   mix-blend-mode: luminosity;
   opacity: 0.87;
 }
+[data-bismuth] .glass-layer {
+  filter: var(--bismuth-filter, none);
+}
+[data-bismuth] .glass-layer::after {
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+  transition: opacity 0.45s;
+}
 .tab-strip::after,
 .audio::before {
   content: '';

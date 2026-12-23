@@ -691,7 +691,19 @@ static void CheckEffectsQueue()
 static void CheckLiquidLyrics()
 {
     var appearance = JsonSerializer.Deserialize<Appearance>("""{"language":"ru","theme":"cover"}""", JsonSerializerOptions.Web);
-    Require(appearance?.MarblePattern == "onyx", "Existing settings default to smoky onyx");
+    Require(appearance is { MarblePattern: "onyx", BismuthDensity: 100, BismuthPalette: "natural", BismuthBlur: 1.1 },
+        "Existing settings default to smoky onyx and the natural crystal palette");
+    var crystals = appearance! with
+    {
+        MarblePattern = "bismuth", BismuthDensity = 117, BismuthPalette = "custom", BismuthBlur = 0,
+        BismuthColors = ["#4101af", "#ffed06", "#a10304"]
+    };
+    var jsonCrystals = JsonSerializer.Serialize(crystals, JsonSerializerOptions.Web);
+    Require(JsonSerializer.Deserialize<Appearance>(jsonCrystals, JsonSerializerOptions.Web) is
+        { MarblePattern: "bismuth", BismuthDensity: 117, BismuthPalette: "custom", BismuthBlur: 0,
+          BismuthColors: ["#4101af", "#ffed06", "#a10304"] }, "Crystal preferences");
+    using var shader = typeof(AppSettings).Assembly.GetManifestResourceStream("Web/bismuth.js");
+    Require(shader?.Length > 0, "Embedded bismuth shader");
     foreach (string pattern in new[] { "onyx", "veins", "agate" })
     {
         var saved = JsonSerializer.Serialize(appearance! with { MarblePattern = pattern }, JsonSerializerOptions.Web);

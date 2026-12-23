@@ -210,7 +210,9 @@ Track information and playback controls depend on what the player shares with Wi
 <details>
 <summary>Marble and Liquid Glass</summary>
 
-In **Settings → Appearance → Marble pattern**, choose **Smoky onyx** (default), **Flowing veins** or **Banded agate**. Changes apply immediately and the selection is saved across restarts. In Liquid Glass, enable **Marble under glass** to see the pattern.
+In **Settings → Appearance → Panel pattern**, choose **Smoky onyx** (default), **Flowing veins**, **Banded agate** or **Bismuth crystals**. In Liquid Glass, enable **Pattern under glass**. Changes apply immediately and are saved across restarts.
+
+The **Bismuth crystals** pattern requires WebGL. Density changes how many crystals and fragments appear while keeping their size. Adjust **Panel background blur** from 0 to 5 px. Set it to 0 to turn off blur. Choose **Bismuth**, **Copper** or **Pearl**, or select **Custom colors** to set three colors of your own. Switching palettes preserves your custom colors.
 
 Choose **Settings → Appearance → Interface style** to switch from **Marble** (the default) to **Liquid Glass**. The style is independent of the color theme. Press and hold a tab, drag the lens and release it over the tab you want. The same gesture works in **Effects** and on the **Material** row.
 

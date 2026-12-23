@@ -1115,14 +1115,47 @@
                   </select>
                 </label>
                 <label class="field">
-                  <span data-en="Marble pattern">Рисунок мрамора</span>
-                  <select id="marble-pattern" aria-describedby="marble-note">
+                  <span data-en="Panel pattern">Рисунок панелей</span>
+                  <select id="marble-pattern" aria-describedby="marble-note" aria-controls="bismuth-settings">
                     <option value="onyx" data-en="Smoky onyx">Дымчатый оникс</option>
                     <option value="veins" data-en="Flowing veins">Плавные прожилки</option>
                     <option value="agate" data-en="Banded agate">Слоистый агат</option>
+                    <option value="bismuth" data-en="Bismuth crystals">Кристаллы висмута</option>
                   </select>
                 </label>
-                <p id="marble-note" hidden data-en="Turn on Marble under glass in the Liquid Glass settings to show the pattern.">Чтобы увидеть рисунок, включи «Мрамор под стеклом» в настройках Liquid Glass.</p>
+                <p id="marble-note" hidden data-en="Turn on Pattern under glass in the Liquid Glass settings to show the pattern.">Чтобы увидеть рисунок, включи «Рисунок под стеклом» в настройках Liquid Glass.</p>
+                <p id="bismuth-unavailable" class="muted" hidden data-en="Bismuth crystals require WebGL. Smoky onyx is shown instead.">Для кристаллов висмута нужен WebGL. Пока отображается дымчатый оникс.</p>
+                <div id="bismuth-settings" class="fields dependent-fields" hidden>
+                  <label class="field">
+                    <span data-en="Crystal density">Плотность кристаллов</span>
+                    <span class="painted-slider"><input id="bismuth-density" type="range" min="45" max="135" value="100" /></span>
+                    <output for="bismuth-density"></output>
+                  </label>
+                  <label class="field">
+                    <span data-en="Panel background blur">Размытие подложки</span>
+                    <span class="painted-slider"><input id="bismuth-blur" type="range" min="0" max="5" step="0.1" value="1.1" /></span>
+                    <output for="bismuth-blur"></output>
+                  </label>
+                  <label class="field">
+                    <span data-en="Crystal palette">Палитра кристаллов</span>
+                    <select id="bismuth-palette" aria-controls="bismuth-custom">
+                      <option value="natural" data-en="Bismuth">Висмут</option>
+                      <option value="copper" data-en="Copper">Медь</option>
+                      <option value="pearl" data-en="Pearl">Перламутр</option>
+                      <option value="custom" data-en="Custom colors">Свои цвета</option>
+                    </select>
+                  </label>
+                  <div class="fields dependent-fields" id="bismuth-custom" hidden>
+                    <div class="field">
+                      <span data-en="Iridescent colors">Цвета перелива</span>
+                      <div class="accent-chip">
+                        <input type="color" value="#42c1b6" aria-label="Первый цвет" data-en-label="First color" />
+                        <input type="color" value="#9962cc" aria-label="Второй цвет" data-en-label="Second color" />
+                        <input type="color" value="#ffbb57" aria-label="Третий цвет" data-en-label="Third color" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
             <section class="group" id="glass-settings" data-icon="glass-drop" hidden>
@@ -1171,7 +1204,7 @@
                     <output></output>
                   </label>
                   <div class="field">
-                    <span id="marble-label" data-en="Marble under glass">Мрамор под стеклом</span>
+                    <span id="marble-label" data-en="Pattern under glass">Рисунок под стеклом</span>
                     <button role="switch" name="marble" aria-checked="true" aria-labelledby="marble-label"></button>
                   </div>
                   <h3 data-en="Lyric effects">Эффекты текста</h3>
@@ -1528,6 +1561,7 @@
     <script src="equalizer.js"></script>
     <script src="atmospheres.js"></script>
     <script src="effects.js"></script>
+    <script src="bismuth.js"></script>
     <script src="marble.js"></script>
     <script src="wave.js"></script>
     <script src="services.js"></script>

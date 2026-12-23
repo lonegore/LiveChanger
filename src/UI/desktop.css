@@ -203,7 +203,10 @@ html.desktop,
   background-color: var(--choice-highlight);
   transition: background-color var(--choice-in);
 }
-.desktop #accent-color {
+#bismuth-custom .accent-chip {
+  justify-self: end;
+}
+.desktop .accent-chip input[type=color] {
   appearance: none;
   cursor: pointer;
   border: none;
@@ -212,10 +215,10 @@ html.desktop,
   height: 20px;
   padding: 0;
 }
-.desktop #accent-color::-webkit-color-swatch-wrapper {
+.desktop .accent-chip input[type=color]::-webkit-color-swatch-wrapper {
   padding: 0;
 }
-.desktop #accent-color::-webkit-color-swatch {
+.desktop .accent-chip input[type=color]::-webkit-color-swatch {
   border-radius: 6px;
   border: 1px solid #fff3;
 }

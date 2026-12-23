@@ -35,7 +35,7 @@ function makeSlider(input, onValue, onCommit) {
   const origin = min < 0 ? -min / range : 0;
   const fraction = () => (Number(input.value) - min) / range;
   const effectControl = !!input.closest('.effects');
-  const glassControl = !!input.closest('#glass-settings');
+  const glassControl = !!input.closest('#glass-settings, #bismuth-settings');
   const fullRate = input === speed || glassControl;
   let target = fraction(),
     painted = target,
@@ -389,11 +389,14 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
     const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
     glass.style.setProperty('--glint-x', `${x}px`);
     glass.style.setProperty('--glint-y', `${y}px`);
-    const shiftX = `${(x / rect.width - 0.5) * 16}px`;
-    const shiftY = `${(y / rect.height - 0.5) * 8}px`;
-    for (const layer of sharedGlass) {
-      layer.style.setProperty('--vein-x', shiftX);
-      layer.style.setProperty('--vein-y', shiftY);
+    // Bismuth already follows the pointer in the shared scene.
+    if (!bismuth.active) {
+      const shiftX = `${(x / rect.width - 0.5) * 16}px`;
+      const shiftY = `${(y / rect.height - 0.5) * 8}px`;
+      for (const layer of sharedGlass) {
+        layer.style.setProperty('--vein-x', shiftX);
+        layer.style.setProperty('--vein-y', shiftY);
+      }
     }
     if (!panel.hasAttribute('data-glint')) {
       // Commit the new position while invisible, even during a previous fade-out.
@@ -1191,7 +1194,7 @@ function paintUI(time) {
   const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
   const animating = !reduceMotion.matches && (drifting || droplets || scenes || scrolling || (marbleVisible && marbles.some((s) => s.ready)));
   if (interacting || advancing || rippling || animating || sliders.some((s) => s.moving)) {
-    const period = Math.max(motionPeriod, interacting ? interactivePeriod : framePeriod);
+    const period = Math.max(motionPeriod, interacting || bismuth.moving ? interactivePeriod : framePeriod);
     due = (due && time - due < period ? due : time) + period;
   } else due = Infinity;
 }

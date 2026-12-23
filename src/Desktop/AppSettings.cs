@@ -8,7 +8,8 @@ internal sealed record Appearance(string Language, string Theme, string Accent, 
     bool LyricsAutoLayout = true, string StartupService = "yandex", bool SoundCloudLyrics = false, bool VkLyrics = false,
     GlassSettings? Glass = null, string AnimationRate = "display", int CustomFps = 90,
     bool WindowsLyrics = false, Dictionary<string, LyricOptions>? LyricSources = null, bool SpotifyLyrics = false,
-    string MarblePattern = "onyx")
+    string MarblePattern = "onyx", int BismuthDensity = 100, string BismuthPalette = "natural",
+    string[]? BismuthColors = null, double BismuthBlur = 1.1)
 {
     internal LyricOptions LyricsFor(string service) => LyricSources?.GetValueOrDefault(service) ??
         new(Online: service == "vk" && VkLyrics || service == "soundcloud" && SoundCloudLyrics);

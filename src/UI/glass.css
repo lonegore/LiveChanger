@@ -40,17 +40,17 @@
     .config.active .dependent-fields:not([hidden]) { margin-bottom: -6px; }
   }
 }
-#glass-settings label:has(.painted-slider) {
+:is(#glass-settings, #bismuth-settings) label:has(.painted-slider) {
   grid-template-columns: calc(171px + var(--room, 0px) * .1) minmax(0, 1fr) 4em;
 }
-#glass-settings :is(output, button) {
+:is(#glass-settings, #bismuth-settings) :is(output, button) {
   justify-self: end;
 }
-#glass-settings output {
+:is(#glass-settings, #bismuth-settings) output {
   color: var(--bright);
   font-variant-numeric: tabular-nums;
 }
-#glass-settings .painted-slider {
+:is(#glass-settings, #bismuth-settings) .painted-slider {
   height: 28px;
 }
 #glass-material {
