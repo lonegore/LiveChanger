@@ -956,6 +956,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
   const playerTints = [glow, $('header'), $('.stage'), $('.audio')];
   const siteTints = [$('.site-light'), $('header'), $('.music-tools'), $('#service-picker'), $('.music-site'), $('.audio')];
   const motion = $('#background-motion');
+  const pattern = $('#marble-pattern');
+  pattern.value = appearance.marblePattern ?? 'onyx';
+  if (!pattern.value) pattern.value = 'onyx';
+  loadMarble(pattern.value);
+  pattern.onchange = () => {
+    loadMarble(pattern.value);
+    saveAppearance();
+  };
   const rate = $('#animation-rate'), customFps = $('#custom-fps');
   rate.value = appearance.animationRate ?? 'display';
   if (!rate.value) rate.value = 'display';
@@ -999,6 +1007,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       theme: theme.value,
       accent: accent.value,
       motion: motion.value === 'on',
+      marblePattern: pattern.value,
       animationRate: rate.value,
       customFps: fps,
       glass,

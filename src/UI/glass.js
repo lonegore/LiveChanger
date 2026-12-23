@@ -167,6 +167,7 @@ function connectGlass(app) {
     const { enabled, transparency, blur, shine } = options;
     updateLyrics();
     marbleVisible = !enabled || options.marble;
+    $('#marble-pattern').disabled = !marbleVisible;
     app.toggleAttribute('data-liquid', enabled);
     app.toggleAttribute('data-clear', !marbleVisible);
     wakeFrame();

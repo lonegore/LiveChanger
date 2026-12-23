@@ -625,6 +625,7 @@ function hintText(node) {
     ? bilingual('Отключить цвет «Моей волны»', 'Turn off My Vibe colors')
     : bilingual('Включить цвет «Моей волны»', 'Turn on My Vibe colors');
   if (node.matches('#online-artwork') && node.value !== 'auto') return '';
+  if (node.id === 'marble-pattern' && !node.disabled) return '';
   if (node.matches('#refresh-devices'))
     return bilingual('Найти доступные плееры и устройства звука.', 'Find available players and audio devices.');
   if (node.matches('#open-player')) return bilingual('Показать окно выбранного плеера.', 'Show the selected player window.');

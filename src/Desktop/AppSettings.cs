@@ -7,7 +7,8 @@ internal sealed record Appearance(string Language, string Theme, string Accent, 
     bool ServicesCollapsed = false, bool SiteGlow = true, string StartupTab = "player", bool LyricsEnabled = false,
     bool LyricsAutoLayout = true, string StartupService = "yandex", bool SoundCloudLyrics = false, bool VkLyrics = false,
     GlassSettings? Glass = null, string AnimationRate = "display", int CustomFps = 90,
-    bool WindowsLyrics = false, Dictionary<string, LyricOptions>? LyricSources = null, bool SpotifyLyrics = false)
+    bool WindowsLyrics = false, Dictionary<string, LyricOptions>? LyricSources = null, bool SpotifyLyrics = false,
+    string MarblePattern = "onyx")
 {
     internal LyricOptions LyricsFor(string service) => LyricSources?.GetValueOrDefault(service) ??
         new(Online: service == "vk" && VkLyrics || service == "soundcloud" && SoundCloudLyrics);

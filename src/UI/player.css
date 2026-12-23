@@ -261,7 +261,7 @@ nav.tab-strip {
 .glass-layer:empty::before {
   background:
     linear-gradient(115deg, #0004, color-mix(in srgb, var(--tone) 30%, transparent), #0005),
-    url(marble.svg) center/cover;
+    var(--stone-pattern, none) center/cover;
   animation: marble-drift 6.4s ease-in-out infinite alternate;
 }
 .glass-layer:has(.flat-stone) {

@@ -690,6 +690,16 @@ static void CheckEffectsQueue()
 
 static void CheckLiquidLyrics()
 {
+    var appearance = JsonSerializer.Deserialize<Appearance>("""{"language":"ru","theme":"cover"}""", JsonSerializerOptions.Web);
+    Require(appearance?.MarblePattern == "onyx", "Existing settings default to smoky onyx");
+    foreach (string pattern in new[] { "onyx", "veins", "agate" })
+    {
+        var saved = JsonSerializer.Serialize(appearance! with { MarblePattern = pattern }, JsonSerializerOptions.Web);
+        Require(JsonSerializer.Deserialize<Appearance>(saved, JsonSerializerOptions.Web)?.MarblePattern == pattern,
+            "Marble pattern preference");
+        using var image = typeof(AppSettings).Assembly.GetManifestResourceStream($"Web/marble-{pattern}.png");
+        Require(image?.Length > 0, "Embedded marble texture");
+    }
     var old = JsonSerializer.Deserialize<GlassSettings>("""{"enabled":true,"marble":true}""", JsonSerializerOptions.Web);
     Require(old is { Enabled: true, Marble: true, LiquidLyrics: false, LyricDrops: false, LyricShine: true,
         LyricHighlights: 25, LyricReturnDelay: 1, LyricReturnSpeed: 80 },

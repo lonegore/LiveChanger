@@ -210,6 +210,8 @@ Track information and playback controls depend on what the player shares with Wi
 <details>
 <summary>Marble and Liquid Glass</summary>
 
+In **Settings → Appearance → Marble pattern**, choose **Smoky onyx** (default), **Flowing veins** or **Banded agate**. Changes apply immediately and the selection is saved across restarts. In Liquid Glass, enable **Marble under glass** to see the pattern.
+
 Choose **Settings → Appearance → Interface style** to switch from **Marble** (the default) to **Liquid Glass**. The style is independent of the color theme. Press and hold a tab, drag the lens and release it over the tab you want. The same gesture works in **Effects** and on the **Material** row.
 
 Try **Air**, **Water**, **Glass** or **Diamond** and adjust transparency, refraction, blur, highlights and chromatic aberration. **Lenses only** keeps the marble pattern undistorted outside the moving lens. **All surfaces** also refracts the background through the glass panels. Changes take effect immediately.

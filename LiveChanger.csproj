@@ -39,7 +39,7 @@
     <EmbeddedResource Include="src/Services/music-dsp.js" LogicalName="music-dsp.js" />
     <EmbeddedResource Include="src/Services/music-wheel.js" LogicalName="music-wheel.js" />
     <EmbeddedResource Include="src/Services/music-library.js" LogicalName="music-library.js" />
-    <EmbeddedResource Include="src/UI/index.html;src/UI/*.js;src/UI/*.css;src/UI/*.svg;src/UI/*.woff2">
+    <EmbeddedResource Include="src/UI/index.html;src/UI/*.js;src/UI/*.css;src/UI/*.svg;src/UI/*.png;src/UI/*.woff2">
       <LogicalName>Web/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <None Update="LICENSE;licenses/*.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

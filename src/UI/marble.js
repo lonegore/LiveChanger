@@ -35,8 +35,25 @@ function artworkTone(image) {
 // Each panel is a window onto the same drawing, including the speed strip.
 const navigationGlass = $('nav .glass-layer');
 const stoneHost = navigationGlass.closest('.app');
-const stoneSheet = new Image();
-stoneSheet.src = 'marble.svg';
+const stoneWidth = 2560, stoneHeight = 1440;
+let stoneSheet, stoneTexture, pendingStone, stoneVersion = 0;
+async function loadMarble(pattern) {
+  const image = new Image();
+  pendingStone = image;
+  image.src = `marble-${pattern}.png`;
+  try {
+    await image.decode();
+    // Keep painting the current sheet until the last selection is ready.
+    if (pendingStone !== image) return;
+    stoneSheet = image;
+    stoneTexture = null;
+    stoneVersion++;
+    stoneHost.style.setProperty('--stone-pattern', `url("${image.src}")`);
+    wakeFrame();
+  } catch (error) {
+    console.warn('LiveChanger marble:', error);
+  }
+}
 // Keep the site's static rim separate from the animated panels.
 const rim = new Image();
 rim.src = 'marble-wide.svg';
@@ -46,12 +63,9 @@ rim.decode().then(() => {
   $('.music-site').prepend(canvas);
 }).catch(error => console.warn('LiveChanger rim:', error));
 // Texture pixels are independent of the drawing's coordinates and orbit.
-const stoneReady = stoneSheet.decode();
-const sheetWidth = 4096;
-let flatSheet, stoneTexture;
 function packStone() {
   // Tint is applied in the shader. Pack the brightness once for all panels.
-  const surface = rasterize(stoneSheet, sheetWidth);
+  const surface = rasterize(stoneSheet, stoneSheet.naturalWidth);
   const { width, height } = surface;
   const ctx = surface.getContext('2d');
   const pixels = new Uint8Array(width * height);
@@ -92,8 +106,8 @@ function stoneFrame(tick) {
   const host = stoneHost.getBoundingClientRect();
   // Keep the nav anchor until the bottom edge would run off the sheet.
   const scale = Math.max(Math.min(1, (nav.width + 18) / 600), (nav.height + 10) / 128,
-    (host.width + 18) / stoneSheet.naturalWidth, (host.height + 10) / stoneSheet.naturalHeight);
-  const centerY = Math.max(nav.top + nav.height / 2, host.bottom + 5 - stoneSheet.naturalHeight * scale / 2);
+    (host.width + 18) / stoneWidth, (host.height + 10) / stoneHeight);
+  const centerY = Math.max(nav.top + nav.height / 2, host.bottom + 5 - stoneHeight * scale / 2);
   const angle = tick * 2 * Math.PI / 24000;
   return { nav, scale, centerY, orbitX: Math.cos(angle), orbitY: Math.sin(angle) };
 }
@@ -113,26 +127,20 @@ function stoneWindow(layer, { nav, scale, centerY }) {
 function flatMarble(layer, canvas, visibleLayer) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  let stone;
-  stoneReady.then(() => {
-    flatSheet ??= rasterize(stoneSheet, sheetWidth);
-    stone = flatSheet;
-    canvas.className = 'flat-stone';
-    layer.append(canvas);
-    wakeFrame();
-  }).catch((error) => console.warn('LiveChanger marble:', error));
+  canvas.className = 'flat-stone';
   const resize = new ResizeObserver(wakeFrame);
   resize.observe(layer);
   return {
-    get ready() { return !!stone; },
+    get ready() { return !!stoneSheet; },
     paint(time, frame) {
+      const stone = stoneSheet;
       if (!stone) return;
       const layer = visibleLayer();
       if (!layer) return;
       const { width, height, x, y, scale } = stoneWindow(layer, frame);
       if (canvas.width !== Math.ceil(width * devicePixelRatio)) canvas.width = Math.ceil(width * devicePixelRatio);
       if (canvas.height !== Math.ceil(height * devicePixelRatio)) canvas.height = Math.ceil(height * devicePixelRatio);
-      const density = stone.width / stoneSheet.naturalWidth;
+      const density = stone.naturalWidth / stoneWidth;
       const ratio = (0.89 + frame.orbitY * 0.006) / scale * density;
       const sx = stone.width / 2 + (x - width / 2) * ratio + frame.orbitX * 600 * 0.038 * density;
       const sy = stone.height / 2 + (y - height / 2) * ratio + frame.orbitY * 128 * 0.038 * density;
@@ -264,8 +272,8 @@ function startMarble(panel, wing) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  let sheet, uploaded = false;
-  let ready = false;
+  let uploaded = 0;
+  let ready = true;
   const resize = new ResizeObserver(wakeFrame);
   let sweepStart = -1000,
     towardRight = false;
@@ -287,7 +295,7 @@ function startMarble(panel, wing) {
     }, { capture: true });
   }
   function paint(time, frame) {
-    if (!ready) return;
+    if (!ready || !stoneSheet) return;
     const surface = visibleLayer();
     if (!surface) return;
     // Cover the full panel, including the parallax margin. Grow in blocks
@@ -302,13 +310,14 @@ function startMarble(panel, wing) {
     }
     // Resizing a context can wait for outstanding GPU transfers. Size the
     // drawing buffer before submitting the sheet, especially on first use.
-    if (sheet && !uploaded) {
-      const { width, height, pixels } = sheet;
+    if (uploaded !== stoneVersion) {
+      stoneTexture ??= packStone();
+      const { width, height, pixels } = stoneTexture;
       upload(width, height, pixels);
-      uploaded = true;
+      uploaded = stoneVersion;
     }
     const box = stoneWindow(surface, frame);
-    const w = box.scale * stoneSheet.naturalWidth, h = box.scale * stoneSheet.naturalHeight;
+    const w = box.scale * stoneWidth, h = box.scale * stoneHeight;
     gl.uniform2f(u.crop, box.width / w, box.height / h);
     gl.uniform2f(u.offset, (2 * box.x) / w, (2 * box.y) / h);
     gl.uniform3fv(u.tint, marbleTone);
@@ -321,17 +330,10 @@ function startMarble(panel, wing) {
     );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  stoneTexture ??= stoneReady.then(packStone);
-  stoneTexture.then((source) => {
-    gl.uniform2f(u.travel, 600 / stoneSheet.naturalWidth, 128 / stoneSheet.naturalHeight);
-    sheet = source; // Upload on first visible paint, not at app startup.
-    layer.append(canvas);
-    ready = true;
-    resize.observe(layer);
-    if (wingLayer) resize.observe(wingLayer);
-    if (materialLayer) resize.observe(materialLayer);
-    wakeFrame();
-  }).catch((error) => console.warn('LiveChanger marble:', error));
+  gl.uniform2f(u.travel, 600 / stoneWidth, 128 / stoneHeight);
+  resize.observe(layer);
+  if (wingLayer) resize.observe(wingLayer);
+  if (materialLayer) resize.observe(materialLayer);
   canvas.addEventListener('webglcontextlost', () => {
     ready = false;
     resize.disconnect();
@@ -344,10 +346,10 @@ function startMarble(panel, wing) {
       // Keep the current view ready to present. Inactive tabs can reuse the shared sheet later.
       if (!ready || !uploaded || (marbleVisible && visibleLayer())) return;
       upload(1, 1, null);
-      uploaded = false;
+      uploaded = 0;
     },
     get ready() {
-      return ready;
+      return ready && !!stoneSheet;
     },
   };
 }
