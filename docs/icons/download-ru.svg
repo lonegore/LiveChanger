@@ -1,17 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="316" height="64" viewBox="0 0 316 64">
   <title>Скачать LiveChanger для Windows 10 и 11 x64</title>
   <defs>
-    <linearGradient id="graphite" x2="0" y2="1">
-      <stop stop-color="#303741"/>
-      <stop offset="1" stop-color="#1b2028"/>
+    <linearGradient id="bloom" x2="1" y2=".35">
+      <stop stop-color="#ffb5d7"/>
+      <stop offset="1" stop-color="#c5baff"/>
     </linearGradient>
   </defs>
-  <rect x=".5" y=".5" width="315" height="63" rx="15" fill="url(#graphite)" stroke="#59616d"/>
-  <path fill="#f1f5f9" d="M20 20h11v11H20zm13 0h11v11H33zM20 33h11v11H20zm13 0h11v11H33z"/>
-  <g font-family="Segoe UI, Arial, sans-serif">
-    <text x="60" y="29" fill="#ffffff" font-size="17" font-weight="600">Скачать LiveChanger</text>
-    <text x="60" y="49" fill="#c6ced9" font-size="14">Windows 10 / 11 · x64</text>
+  <rect x=".5" y=".5" width="315" height="63" rx="31.5" fill="url(#bloom)" stroke="#ae83d1" stroke-opacity=".5"/>
+  <path d="M33 20v15m-6-6 6 6 6-6m-16 7v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4" stroke="#291935" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M248 20v24" stroke="#291935" stroke-opacity=".24"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#291935" font-weight="600">
+    <text x="145" y="38" font-size="16">Скачать для Windows</text>
+    <text x="279" y="37" font-size="15">x64</text>
   </g>
-  <circle cx="284" cy="32" r="18" fill="#ffffff" fill-opacity=".09"/>
-  <path d="M284 23v12m-5-5 5 5 5-5m-13 6v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </svg>

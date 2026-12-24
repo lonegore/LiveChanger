@@ -2,19 +2,17 @@
 
 <h1><img src="src/UI/LiveChanger.svg" width="32" height="32" align="absmiddle" alt=""> LiveChanger</h1>
 
-<h2>Your music. Your speed. Your sound.</h2>
+**Your music. Your speed. Your sound.**
 
 LiveChanger is a free Windows app for changing music speed and adding effects in real time.
 
-Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-in streaming service.
+![Yandex Music in LiveChanger with the controls matching the pink glow of My Vibe](docs/screenshots/showcase/my-vibe.jpg)
 
 [![Download LiveChanger for Windows 10 and 11 x64](docs/icons/download-en.svg)](https://github.com/lonegore/LiveChanger/releases/latest)
 
 [Русский](README.ru.md) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
 
 </div>
-
-![LiveChanger playing BITCH! by Мэйби Бэйби at 0.90× in compact view](docs/screenshots/1.2.1/player-en.png)
 
 ## What you can do
 
@@ -23,6 +21,13 @@ Try **Slowed + Reverb** or **Sped Up** in your usual player or through a built-i
 - **Shape the sound in real time.** Add reverb, boost the bass, fine-tune ten EQ bands and save a mix of effects.
 - **Follow the lyrics.** The current line stays highlighted as you change speed on supported tracks.
 - **Make the player yours.** Switch between compact and large artwork and let the cover set the colors.
+
+<table>
+<tr>
+<td width="54%"><img src="docs/screenshots/showcase/player-warm.jpg" width="100%" alt="Nokia in the compact player with warm colors"><br><img src="docs/screenshots/showcase/player-cool.jpg" width="100%" alt="The same player with a cool blue theme drawn from the artwork"></td>
+<td width="46%"><img src="docs/screenshots/showcase/narrow.jpg" width="100%" alt="Large artwork in a window just 600 pixels wide"></td>
+</tr>
+</table>
 
 ## Music services
 
@@ -54,9 +59,7 @@ You can enable lyrics and allow [LRCLIB](https://lrclib.net/) searches separatel
 
 Open **Services** to play **My Vibe**, browse your collection or search Yandex Music. The speed controls sit right below the site. Click the sun to match LiveChanger’s colors to the glow of My Vibe. Other tabs keep your usual theme.
 
-![Yandex Music open in Services with LiveChanger matching the pink glow of My Vibe](docs/screenshots/1.2.1/services-en.png)
-
-*The website labels in this screenshot are translated for illustration. After you change the app language, reload the page or restart LiveChanger to apply it to Yandex Music.*
+*After you change the app language, reload the page or restart LiveChanger to apply it to Yandex Music.*
 
 <details>
 <summary>Catalog, alternate recordings and account access</summary>
@@ -83,6 +86,16 @@ The timer follows the audio you hear, including buffer delay and speed changes. 
 
 In **Player**, click **Lyrics**. When word timings are available, Marble and Liquid Glass automatically highlight words as you hear them. With ordinary timestamps, the whole line lights up instead. Click a line to jump to it when seeking is available.
 
+![Synced lyrics with the current line highlighted beside the artwork](docs/screenshots/showcase/synced-lyrics.jpg)
+
+**Word by word.** The highlight moves across the current line as the vocals progress.
+
+![Word timing with the sung part of the line in white](docs/screenshots/showcase/word-timing.jpg)
+
+**Liquid Glass.** Turn on liquid lyrics to give the letters a glass finish. You can also let past lines break into droplets.
+
+![Liquid Glass controls and glass letters dissolving into droplets](docs/screenshots/showcase/liquid-glass.jpg)
+
 In **Settings → Lyrics**, **Auto-select** shows settings for the current player. Choose another player in the list to configure it separately. External players need a linked Windows media session that reports track details and duration. When capturing the entire computer, select the player that supplies this information.
 
 - **Automatic** first checks the lyrics available in Yandex Music or Spotify. If the site has no synced lyrics, LiveChanger can search LRCLIB with your permission. You can also choose **Original only** or **LRCLIB only**. Previously enabled VK Music and SoundCloud searches stay enabled.
@@ -95,17 +108,19 @@ Lyrics follow the playhead as you drag it. If Yandex Music provides only the cur
 
 By default, the player stays centered when a song has no synced lyrics. To keep the panel open and the artwork in place, right-click **Lyrics** and turn off **Auto layout**. LiveChanger remembers both settings.
 
-![Synced lyrics beside the compact player](docs/screenshots/1.2.1/lyrics-en.png)
-
 Click the artwork to switch between compact and large covers. Hover over the speaker to adjust volume, or click it to mute and unmute.
-
-![Large artwork and the current line highlighted in LiveChanger](docs/screenshots/1.2.1/large-en.png)
 
 ## Effects and presets
 
 Try **0.85×** with a touch of **Reverb** for a Slowed + Reverb mix. Or blend two of the eight **Atmospheres** and drag the star on the sound map to change the tone and sense of space. Use the **Effects** button in the player to compare the sound with and without effects.
 
-![Mixing two scenes in Atmospheres](docs/screenshots/1.2.1/scenes-en.jpg)
+| Reverb | Bass |
+| :---: | :---: |
+| ![Reverb controls](docs/screenshots/showcase/reverb.jpg) | ![Bass boost](docs/screenshots/showcase/bass.jpg) |
+| **Equalizer** | **Atmospheres** |
+| ![Ten-band equalizer](docs/screenshots/showcase/equalizer.jpg) | ![Atmosphere presets](docs/screenshots/showcase/atmospheres.jpg) |
+
+*These screenshots are from a preview build. Some tabs may differ in the latest release.*
 
 <details>
 <summary>Fine-tune effects and save presets</summary>
