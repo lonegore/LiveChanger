@@ -8,7 +8,7 @@ LiveChanger — бесплатное приложение для Windows. Мен
 
 ![Яндекс Музыка в LiveChanger с розовой подсветкой в цвет «Моей волны»](docs/screenshots/showcase/ru/my-vibe.jpg)
 
-[![Скачать LiveChanger для Windows](docs/icons/download-ru.svg)](https://github.com/lonegore/LiveChanger/releases/latest)<br>
+[![Скачать LiveChanger для Windows](docs/icons/download-dark-ru.svg)](https://github.com/lonegore/LiveChanger/releases/latest)<br>
 <sub>Windows 10 и 11 · x64</sub>
 
 [English](README.md) · [Быстрый старт](#быстрый-старт) · [План развития](ROADMAP.ru.md) · [Сообщить об ошибке](https://github.com/lonegore/LiveChanger/issues)
