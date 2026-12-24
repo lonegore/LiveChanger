@@ -2,13 +2,14 @@
 
 <h1><img src="src/UI/LiveChanger.svg" width="32" height="32" align="absmiddle" alt=""> LiveChanger</h1>
 
-**Your music. Your speed. Your sound.**
+<h2>Your music. Your speed. Your sound.</h2>
 
 LiveChanger is a free Windows app for changing music speed and adding effects in real time.
 
 ![Yandex Music in LiveChanger with the controls matching the pink glow of My Vibe](docs/screenshots/showcase/my-vibe.jpg)
 
-[![Download LiveChanger for Windows 10 and 11 x64](docs/icons/download-en.svg)](https://github.com/lonegore/LiveChanger/releases/latest)
+[![Download LiveChanger for Windows](docs/icons/download-en.svg)](https://github.com/lonegore/LiveChanger/releases/latest)<br>
+<sub>Windows 10 &amp; 11 · x64</sub>
 
 [Русский](README.ru.md) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/lonegore/LiveChanger/issues)
 

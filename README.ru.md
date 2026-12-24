@@ -2,13 +2,14 @@
 
 <h1><img src="src/UI/LiveChanger.svg" width="32" height="32" align="absmiddle" alt=""> LiveChanger</h1>
 
-**Твоя музыка. Твоя скорость. Твоё звучание.**
+<h2>Твоя музыка. Твоя скорость. Твоё звучание.</h2>
 
 LiveChanger — бесплатное приложение для Windows. Меняй скорость музыки и добавляй эффекты на лету.
 
-![Яндекс Музыка в LiveChanger с розовой подсветкой в цвет «Моей волны»](docs/screenshots/showcase/my-vibe.jpg)
+![Яндекс Музыка в LiveChanger с розовой подсветкой в цвет «Моей волны»](docs/screenshots/showcase/ru/my-vibe.jpg)
 
-[![Скачать LiveChanger для Windows 10 и 11 x64](docs/icons/download-ru.svg)](https://github.com/lonegore/LiveChanger/releases/latest)
+[![Скачать LiveChanger для Windows](docs/icons/download-ru.svg)](https://github.com/lonegore/LiveChanger/releases/latest)<br>
+<sub>Windows 10 и 11 · x64</sub>
 
 [English](README.md) · [Быстрый старт](#быстрый-старт) · [План развития](ROADMAP.ru.md) · [Сообщить об ошибке](https://github.com/lonegore/LiveChanger/issues)
 
@@ -24,8 +25,8 @@ LiveChanger — бесплатное приложение для Windows. Мен
 
 <table>
 <tr>
-<td width="54%"><img src="docs/screenshots/showcase/player-warm.jpg" width="100%" alt="Nokia в компактном плеере с тёплой подсветкой"><br><img src="docs/screenshots/showcase/player-cool.jpg" width="100%" alt="Тот же плеер в холодных синих тонах другой обложки"></td>
-<td width="46%"><img src="docs/screenshots/showcase/narrow.jpg" width="100%" alt="Крупная обложка при минимальной ширине окна 600 пикселей"></td>
+<td width="54%"><img src="docs/screenshots/showcase/ru/player-warm.jpg" width="100%" alt="Nokia в компактном плеере с тёплой подсветкой"><br><img src="docs/screenshots/showcase/ru/player-cool.jpg" width="100%" alt="Тот же плеер в холодных синих тонах другой обложки"></td>
+<td width="46%"><img src="docs/screenshots/showcase/ru/narrow.jpg" width="100%" alt="Крупная обложка при минимальной ширине окна 600 пикселей"></td>
 </tr>
 </table>
 
@@ -86,15 +87,15 @@ LiveChanger передаёт название трека, исполнителя
 
 На вкладке **Плеер** нажми **Текст песни**. Если в тексте есть метки слов, подсветка автоматически движется по словам в Marble и Liquid Glass. С обычными метками подсвечивается вся строка. Чтобы перейти к ней, нажми на строку, когда доступна перемотка.
 
-![Синхронный текст с подсветкой текущей строки рядом с обложкой](docs/screenshots/showcase/synced-lyrics.jpg)
+![Синхронный текст с подсветкой текущей строки рядом с обложкой](docs/screenshots/showcase/ru/synced-lyrics.jpg)
 
 **Слово за словом.** По мере того как звучат слова, подсветка плавно заполняет строку.
 
-![Уже спетая часть строки выделена белым](docs/screenshots/showcase/word-timing.jpg)
+![Уже спетая часть строки выделена белым](docs/screenshots/showcase/ru/word-timing.jpg)
 
 **Liquid Glass.** Включи «Жидкий текст песен», чтобы буквы стали стеклянными. Можно также настроить распад спетых строк на капли.
 
-![Стеклянные элементы управления и буквы, рассыпающиеся на капли](docs/screenshots/showcase/liquid-glass.jpg)
+![Стеклянные элементы управления и буквы, рассыпающиеся на капли](docs/screenshots/showcase/ru/liquid-glass.jpg)
 
 В разделе **Настройки → Тексты песен** режим **Автовыбор** показывает настройки текущего плеера. Чтобы настроить другой источник, выбери его в списке. Для внешнего плеера нужна связанная медиасессия Windows с данными о треке и его длительности. При захвате всего компьютера выбери плеер, от которого нужно получать эти данные.
 
@@ -116,9 +117,9 @@ LiveChanger передаёт название трека, исполнителя
 
 | Реверб | Бас |
 | :---: | :---: |
-| ![Настройки реверберации](docs/screenshots/showcase/reverb.jpg) | ![Усиление баса](docs/screenshots/showcase/bass.jpg) |
+| ![Настройки реверберации](docs/screenshots/showcase/ru/reverb.jpg) | ![Усиление баса](docs/screenshots/showcase/ru/bass.jpg) |
 | **Эквалайзер** | **Атмосферы** |
-| ![Десятиполосный эквалайзер](docs/screenshots/showcase/equalizer.jpg) | ![Пресеты атмосфер](docs/screenshots/showcase/atmospheres.jpg) |
+| ![Десятиполосный эквалайзер](docs/screenshots/showcase/ru/equalizer.jpg) | ![Пресеты атмосфер](docs/screenshots/showcase/ru/atmospheres.jpg) |
 
 *Скриншоты сделаны в тестовой сборке. Набор вкладок в стабильной версии может отличаться.*
 
