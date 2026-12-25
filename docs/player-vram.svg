@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="360" viewBox="0 0 760 360" role="img" aria-labelledby="title">
+  <title id="title">LiveChanger 1.8.4 / 1.9.0 · VRAM (MiB)</title>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#251b2b"/>
+      <stop offset=".5" stop-color="#171720"/>
+      <stop offset="1" stop-color="#1b192a"/>
+    </linearGradient>
+    <linearGradient id="accent">
+      <stop stop-color="#ffabcd"/>
+      <stop offset="1" stop-color="#c1abff"/>
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="759" height="359" rx="22" fill="url(#background)" stroke="#514154"/>
+  <path stroke="#41384b" d="M34 180h692"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="21" fill="#faf7ff" font-weight="600">
+    <g>
+      <text x="34" y="52" font-size="28">Marble</text>
+      <text x="726" y="52" text-anchor="end" font-size="28" fill="#ffbfda">−74%</text>
+      <text x="34" y="98" fill="#cbc5d5">1.8.4</text>
+      <rect x="123" y="80" width="470" height="21" rx="6" fill="#827b96"/>
+      <text x="611" y="98" fill="#e1ddeb">468 MiB</text>
+      <text x="34" y="140">1.9.0</text>
+      <rect x="123" y="122" width="122.4" height="21" rx="6" fill="url(#accent)"/>
+      <text x="263.4" y="140">122 MiB</text>
+    </g>
+    <g transform="translate(0 175)">
+      <text x="34" y="52" font-size="28">Liquid Glass</text>
+      <text x="726" y="52" text-anchor="end" font-size="28" fill="#ffbfda">−68%</text>
+      <text x="34" y="98" fill="#cbc5d5">1.8.4</text>
+      <rect x="123" y="80" width="444.5" height="21" rx="6" fill="#827b96"/>
+      <text x="585.5" y="98" fill="#e1ddeb">443 MiB</text>
+      <text x="34" y="140">1.9.0</text>
+      <rect x="123" y="122" width="144.2" height="21" rx="6" fill="url(#accent)"/>
+      <text x="285.2" y="140">144 MiB</text>
+    </g>
+  </g>
+</svg>

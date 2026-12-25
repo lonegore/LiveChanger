@@ -22,7 +22,7 @@ LiveChanger is a free Windows app for changing music speed and adding effects in
 - **Shape the sound in real time.** Add reverb, boost the bass, fine-tune ten EQ bands and save a mix of effects.
 - **Follow the lyrics.** The current line stays highlighted as you change speed on supported tracks.
 - **Make the player yours.** Switch between compact and large artwork and let the cover set the colors.
-- **Keep listening while you work.** The [animated player background](docs/performance.md#english) keeps moving smoothly when another window has focus. Minimize or fully cover LiveChanger to stop drawing while audio processing and hotkeys stay active.
+- **Keep listening while you work.** The background animates smoothly while the player is visible. Minimize or fully cover the window to pause drawing while music, effects and hotkeys stay active. [How much video memory does the player use?](docs/performance.md)
 
 <table>
 <tr>
@@ -42,8 +42,6 @@ LiveChanger is a free Windows app for changing music speed and adding effects in
 | <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
 
 In **Services**, click the current service name to choose **Yandex Music**, **Spotify**, **SoundCloud** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
-
-In a [side-by-side playback test](docs/performance.md#comparing-desktop-apps), LiveChanger with the Yandex Music site open at 0.90× used **536 MiB** of RAM. Yandex Music for Windows used **561 MiB** and had lower CPU and GPU usage. These are medians from one session with different playback settings.
 
 Choose a **Startup service** in **Settings → General**. Set **Startup tab** to **Services** to load the site immediately. Otherwise, press ▶ in **Player** to resume a track the site has restored. If there’s no track yet, choose one in **Services**.
 
