@@ -994,6 +994,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
         SyncVolumeSource();
         var display = heardDisplay;
         SyncCoverLookup(display);
+        var playerImage = catalogCover is { } cover && display?.Track.CanUpgradeTo(cover.Edge) == true ?
+            catalogCover : null;
         var current = audio;
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
@@ -1116,7 +1118,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 waiting = current != null && display == null,
                 title = display?.Track.Title,
                 artist = display?.Track.Artist,
-                artworkStatus = catalogCover?.Source ?? display?.Track.ArtworkStatus.ToString(),
+                artworkStatus = playerImage?.Source ?? display?.Track.ArtworkStatus.ToString(),
                 searching = coverRequest != null,
                 position = display?.Position ?? 0,
                 duration = display?.Duration ?? 0,
@@ -1162,6 +1164,6 @@ internal sealed partial class MainForm : Form, IMessageFilter
             error
         };
         Send(state);
-        PushArtwork(catalogCover?.Image ?? display?.Track.Artwork);
+        PushArtwork(playerImage?.Image ?? display?.Track.Artwork);
     }
 }

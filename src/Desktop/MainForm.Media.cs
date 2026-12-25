@@ -25,10 +25,13 @@ internal sealed partial class MainForm
     private SeekBurst? pendingSeek;
     private TrackInfo? lookupTrack;
     private string? lookupPlayerCover;
-    private long lookupYandexId;
+    private (long TrackId, long AlbumId, string? Title) lookupYandex;
     private bool lookupMissingDuration;
     private CancellationTokenSource? coverRequest;
     private CatalogCover? catalogCover;
+
+    private bool NeedsPublicCover(TrackInfo song) => settings.DiscordPresence && MusicSelected &&
+        song.Site == MusicProvider.Yandex && IsYandex && song.PlayerCover == null;
 
     // Follow the track the listener hears, even when the source has moved on.
     private void SyncCoverLookup(MediaDisplay? display)
@@ -38,22 +41,26 @@ internal sealed partial class MainForm
         // in that gap can pin a larger cover from a different release.
         if (MusicSelected && (provider == MusicProvider.SoundCloud || IsSpotify) && target?.PlayerCover == null)
             target = null;
-        if (target is not { NeedsCoverUpgrade: true } || string.IsNullOrWhiteSpace(target.Artist) ||
+        if (target == null || (!target.NeedsCoverUpgrade && !NeedsPublicCover(target)) || string.IsNullOrWhiteSpace(target.Artist) ||
             string.IsNullOrWhiteSpace(target.Title) || target.Artist.Length > 200 || target.Title.Length > 300)
             target = null;
-        if (catalogCover is { } cover && target?.CanUpgradeTo(cover.Edge) != true) catalogCover = null;
+        if (catalogCover is { } cover && (target == null || (!target.CanUpgradeTo(cover.Edge) && !NeedsPublicCover(target))))
+            catalogCover = null;
         var playerCover = target?.PlayerCover;
-        long yandexId = playerCover == null ? target?.YandexTrackId ?? 0 : 0;
-        bool sameSource = lookupTrack == target && lookupPlayerCover == playerCover && lookupYandexId == yandexId;
+        var yandex = playerCover == null && target?.Site == MusicProvider.Yandex ?
+            (target.YandexTrackId, target.YandexAlbumId, target.YandexTitle ?? target.Title) : default;
+        bool sameSource = lookupTrack == target && lookupPlayerCover == playerCover && lookupYandex == yandex;
         if (sameSource && (!lookupMissingDuration || display is not { Duration: > 0 })) return;
         coverRequest?.Cancel();
         coverRequest = null;
-        if (lookupTrack != target) catalogCover = null;
+        bool confirmed = target == lookupTrack && playerCover != null &&
+            catalogCover is { Source: "Yandex" } found && found.Address == CoverCatalog.PlayerCoverUri(playerCover);
+        if (!sameSource && !confirmed) catalogCover = null;
         lookupTrack = target;
         lookupPlayerCover = playerCover;
-        lookupYandexId = yandexId;
+        lookupYandex = yandex;
         lookupMissingDuration = false;
-        if (target == null) return;
+        if (target == null || confirmed) return;
 
         coverRequest = new CancellationTokenSource();
         _ = FindCoverAsync(target, playerCover, coverRequest, retry: sameSource);
@@ -67,7 +74,7 @@ internal sealed partial class MainForm
             await Task.Delay(150, request.Token);
             if (!retry && playerCover == null && target.YandexTrackId == 0)
             {
-                if (target == track && target.PlayerCover == null && target.NeedsCoverUpgrade &&
+                if (target == track && target.PlayerCover == null && (target.NeedsCoverUpgrade || NeedsPublicCover(target)) &&
                     MusicSelected && IsYandex && musicReady && !UiHidden && musicBounds.IsEmpty &&
                     musicSite is { Visible: false })
                 {
@@ -78,16 +85,18 @@ internal sealed partial class MainForm
                 }
                 await Task.Delay(450, request.Token);
             }
-            if (heardDisplay is not { } heard || heard.Track != target || !target.NeedsCoverUpgrade) return;
+            if (heardDisplay is not { } heard || heard.Track != target ||
+                (!target.NeedsCoverUpgrade && !NeedsPublicCover(target))) return;
             var query = new CoverQuery(target.Artist.Trim(), target.Title.Trim(), target.Album,
-                (int)Math.Round(heard.Duration), target.YandexTrackId);
+                (int)Math.Round(heard.Duration), target.YandexTrackId, lookupYandex.Title, target.YandexAlbumId);
             // A late clock can resolve an otherwise ambiguous version without a site link.
             lookupMissingDuration = heard.Duration == 0 && playerCover == null && query.YandexId == 0 &&
                 MusicSelected && IsYandex;
             string? proxy = soundCloudProxy;
             var result = await Task.Run(() => CoverCatalog.FindAsync(query, request.Token, playerCover, proxy), request.Token);
             if (request == coverRequest && heardDisplay?.Track == target && !IsDisposed &&
-                result is { } image && target.CanUpgradeTo(image.Edge) && image.Edge >= (catalogCover?.Edge ?? 0))
+                result is { } image && (target.CanUpgradeTo(image.Edge) || NeedsPublicCover(target)) &&
+                image.Edge >= (catalogCover?.Edge ?? 0))
                 catalogCover = result;
         }
         catch (OperationCanceledException) { }

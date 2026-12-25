@@ -1478,8 +1478,13 @@
     }
     // Media Session supplies the same credits as Windows, even when the
     // site displays an extra version or producer credit beside the title.
+    // The title and version spans can run together. Media artwork belongs to the
+    // Media Session; a lazy DOM image belongs to the longer title until verified.
+    const base = normalizeTitle(metadata?.title);
+    const extended = base && artist && normalizeTitle(artist) === normalizeTitle(metadata.artist) &&
+      normalizeTitle(title).startsWith(base);
     let cover;
-    for (const image of credits?.title && credits.title !== metadata?.title ? [] : metadata?.artwork || []) {
+    for (const image of credits?.title && credits.title !== metadata?.title && !extended ? [] : metadata?.artwork || []) {
       cover = coverKey(image.src);
       if (cover) break;
     }

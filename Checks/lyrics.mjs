@@ -322,3 +322,46 @@ assert.equal(dock().cover, '3/current');
 album.dataset.src = 'https://example.org/get-music-content/4/invalid/100x100';
 assert.equal(dock().cover, '3/current');
 console.log('My Vibe: updated artwork before the hidden image is decoded passed.');
+
+// The version label can be a separate span, with no space before it in textContent.
+credit.textContent = 'Mistry, Yandere —';
+line.textContent = `${credit.textContent} Kawaii Dancing GirlYandere Remix`;
+metadata.title = 'Kawaii Dancing Girl';
+metadata.artist = 'Mistry, Yandere';
+metadata.artwork = [{ src: artworkBase + '4716681/6bc243ef.a.14557436-1/100x100' }];
+document.querySelector = selector => selector.includes('VibePlayerBar_root') ? player : null;
+const remix = dock();
+assert.deepEqual([remix.cover, remix.artworkTitle, remix.artworkArtist],
+  ['4716681/6bc243ef.a.14557436-1', metadata.title, metadata.artist]);
+for (const version of ['prod. by The Producer', 'feat. Guest', 'Live', 'Radio Edit', 'Версия для кино']) {
+  line.textContent = `${credit.textContent} ${metadata.title} (${version})`;
+  assert.deepEqual([dock().cover, dock().artworkTitle], [remix.cover, metadata.title]);
+}
+line.textContent = `${credit.textContent} Kawaii Dancing GirlYandere Remix`;
+metadata.artist = 'Other';
+assert.equal(dock().cover, undefined);
+metadata.artist = 'Mistry, Yandere';
+metadata.artwork = [];
+document.querySelector = selector => selector.includes('VibePlayerBar_root') ? player :
+  selector.includes('VibePage_albumCover') ? album : null;
+// Without Media Session artwork, keep the full title for catalog verification.
+assert.deepEqual([dock().cover, dock().artworkTitle], ['3/current', 'Kawaii Dancing GirlYandere Remix']);
+metadata.artist = 'Other';
+assert.equal(dock().artworkTitle, 'Kawaii Dancing GirlYandere Remix');
+metadata.artist = 'Mistry, Yandere';
+line.textContent = `${credit.textContent} Kawaii Dancing Girl (Live)`;
+assert.equal(dock().artworkTitle, 'Kawaii Dancing Girl (Live)');
+// The ordinary player bar on the album page exposes a track link and lazy thumbnail.
+const trackLink = { textContent: 'Kawaii Dancing Girl (Yandere Remix)', pathname: '/album/14557436/track/79849172' };
+const albumBar = {
+  matches: () => false,
+  querySelector: selector => selector.includes('/track/') ? trackLink : null,
+  querySelectorAll: selector => selector.includes('/artist/') ?
+    [{ pathname: '/artist/1', textContent: 'Mistry' }, { pathname: '/artist/2', textContent: 'Yandere' }] :
+    selector === 'img,source' ? [album] : [],
+};
+document.querySelector = selector => selector === 'section[class*=PlayerBar]' ? albumBar : null;
+const linked = dock();
+assert.deepEqual([linked.trackId, linked.title, linked.artworkTitle, linked.cover],
+  [79849172, trackLink.textContent, trackLink.textContent, '3/current']);
+console.log('Yandex: hidden remix artwork, mismatched credits and album player passed.');

@@ -539,7 +539,7 @@ internal sealed partial class MainForm
                 if (mediaSession == null) ReadWebTrack(snapshot);
                 track?.RememberSiteTrack(provider, snapshot.Title, snapshot.Artist, snapshot.Identity, snapshot.TrackId, snapshot.MediaCredits);
                 if (settings.OnlineArtwork && IsYandex)
-                    track?.RememberYandexTrack(snapshot.Title, snapshot.Artist, snapshot.TrackId);
+                    track?.RememberYandexTrack(snapshot.Title, snapshot.Artist, snapshot.TrackId, snapshot.MediaCredits, snapshot.AlbumId);
                 if (settings.OnlineArtwork && snapshot.Cover is { } key &&
                     snapshot.ArtworkTitle is { } title && snapshot.ArtworkArtist is { } artist)
                     track?.RememberPlayerCover(title, artist, key);

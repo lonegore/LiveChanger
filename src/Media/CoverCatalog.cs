@@ -5,7 +5,8 @@ using System.Text.Json;
 
 namespace LiveChanger;
 
-internal readonly record struct CoverQuery(string Artist, string Title, string Album, int Seconds, long YandexId = 0);
+internal readonly record struct CoverQuery(string Artist, string Title, string Album, int Seconds,
+    long YandexId = 0, string? YandexTitle = null, long YandexAlbumId = 0);
 internal readonly record struct CatalogCover(string Source, string Image, int Edge, Uri Address);
 
 internal static class CoverCatalog
@@ -92,7 +93,8 @@ internal static class CoverCatalog
             {
                 byte[] json = await Client.GetByteArrayAsync(new Uri(url), timeout.Token);
                 using var results = JsonDocument.Parse(json);
-                var match = Match(results.RootElement, query, yandex, byId);
+                var match = Match(results.RootElement, query, yandex, byId, out bool ambiguous);
+                if (ambiguous) return null;
                 if (match == null || match == exact) continue;
                 var image = await DownloadAsync(match, yandex ? "Yandex" : "Deezer", timeout.Token);
                 if (image != null) return image;
@@ -156,22 +158,34 @@ internal static class CoverCatalog
             uri.AbsolutePath.StartsWith("/images/cover/", StringComparison.Ordinal) ? uri : null;
     }
 
-    internal static Uri? Match(JsonElement root, CoverQuery query, bool yandex, bool byId = false)
+    internal static Uri? Match(JsonElement root, CoverQuery query, bool yandex, bool byId = false) =>
+        Match(root, query, yandex, byId, out _);
+
+    internal static Uri? Match(JsonElement root, CoverQuery query, bool yandex, bool byId, out bool ambiguous)
     {
+        ambiguous = false;
         var rows = byId ? Field(root, "result") :
             yandex ? Field(Field(Field(root, "result"), "tracks"), "results") : Field(root, "data");
         if (rows.ValueKind != JsonValueKind.Array) return null;
         string artist = Key(query.Artist), title = Key(query.Title), album = Key(query.Album);
         if (artist.Length == 0 || title.Length == 0) return null;
         Uri? best = null;
+        string siteTitle = Key(query.YandexTitle ?? "");
+        bool extended = siteTitle.Length > 0 && siteTitle != title;
+        if (!yandex && (extended || query.YandexId > 0)) return null;
+        bool identified = yandex && query.YandexId > 0;
+        Uri? inferred = null;
         int bestScore = -1;
         foreach (var row in rows.EnumerateArray())
         {
-            if (byId && (query.YandexId <= 0 || !long.TryParse(Field(row, "id").ToString(), out long id) ||
-                id != query.YandexId)) continue;
+            if ((byId || identified) && (!identified ||
+                !long.TryParse(Field(row, "id").ToString(), out long id) || id != query.YandexId)) continue;
             string name = Key(Text(row, "title"));
             string version = Key(Text(row, yandex ? "version" : "title_version"));
             bool featured = version.StartsWith("feat", StringComparison.Ordinal);
+            // Validate the full site title against separate catalog fields. The
+            // version can be arbitrary text, including localized credits.
+            if (extended && (version.Length == 0 || name != title || name + version != siteTitle)) continue;
             if (name != title && name + version != title &&
                 (yandex || !featured || Key(Text(row, "title_short")) != title)) continue;
 
@@ -185,28 +199,59 @@ internal static class CoverCatalog
             var duration = Field(row, yandex ? "durationMs" : "duration");
             double seconds = duration.ValueKind == JsonValueKind.Number ? duration.GetDouble() / (yandex ? 1000 : 1) : 0;
             if (query.Seconds > 0 && seconds > 0 && Math.Abs(seconds - query.Seconds) > 4) continue;
-            // Music can omit production credits from Windows and the compact player.
-            bool producerCredit = yandex && allArtists && version.StartsWith("prodby", StringComparison.Ordinal) &&
-                !version.Contains("remix", StringComparison.Ordinal) && !version.Contains("live", StringComparison.Ordinal) &&
-                query.Seconds > 0 && seconds > 0 && Math.Abs(seconds - query.Seconds) <= 2;
-            if (!byId && !producerCredit && version is not ("" or "explicit" or "original") && !featured &&
-                !title.Contains(version, StringComparison.Ordinal)) continue;
+            bool sameRecording = yandex && allArtists && query.Seconds > 0 && seconds > 0 &&
+                Math.Abs(seconds - query.Seconds) <= 2;
+            if (extended && (!allArtists || (!identified && !sameRecording))) continue;
+            // When even the website omits the version, require all artists,
+            // a close duration and one unambiguous artwork across editions.
+            bool omitted = !identified && !extended && name == title && version is not ("" or "explicit" or "original");
+            if (omitted && (!featured || siteTitle.Length > 0))
+            {
+                if (!sameRecording) continue;
+                // External players have no corroborating Yandex credits.
+                if (siteTitle.Length == 0 && (!version.StartsWith("prodby", StringComparison.Ordinal) ||
+                    version.Contains("remix", StringComparison.Ordinal) || version.Contains("live", StringComparison.Ordinal)))
+                    continue;
+            }
 
             var albums = Field(row, "albums");
             var release = yandex && albums.ValueKind == JsonValueKind.Array
                 ? albums.EnumerateArray().FirstOrDefault() : Field(row, "album");
+            // A recording may appear on several albums. The track's default
+            // artwork can differ from the edition linked by the web player.
+            if (identified && query.YandexAlbumId > 0 && albums.ValueKind == JsonValueKind.Array)
+            {
+                var linked = albums.EnumerateArray().FirstOrDefault(a =>
+                    long.TryParse(Field(a, "id").ToString(), out long albumId) && albumId == query.YandexAlbumId);
+                if (CoverUri(Text(linked, "coverUri"), true) is { } linkedCover) return linkedCover;
+            }
             string releaseTitle = Key(Text(release, "title"));
             int score = album.Length > 0 && (album == releaseTitle || album == releaseTitle + "single") ? 4 : 0;
             if (seconds > 0 && Math.Abs(seconds - query.Seconds) < 2) score += 2;
             if (allArtists) score++;
-            if (score <= bestScore) continue;
+            if (!omitted && score <= bestScore) continue;
             string address = yandex ? Text(row, "coverUri") : Text(release, "cover_xl");
             if (yandex && address.Length == 0) address = Text(release, "coverUri");
             var candidate = CoverUri(address, yandex);
             if (candidate == null) continue;
+            if (omitted || (extended && !identified))
+            {
+                if (inferred != null && inferred != candidate)
+                {
+                    ambiguous = true;
+                    return null;
+                }
+                inferred = candidate;
+                continue;
+            }
             bestScore = score;
             best = candidate;
         }
-        return best;
+        if (inferred != null && best != null && best != inferred)
+        {
+            ambiguous = true;
+            return null;
+        }
+        return best ?? inferred;
     }
 }

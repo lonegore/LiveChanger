@@ -101,6 +101,8 @@ internal sealed class TrackInfo(string title, string artist, string album)
     public MusicProvider? Site { get; private set; }
     public string? TrackUrl { get; private set; }
     public long YandexTrackId { get; private set; }
+    public long YandexAlbumId { get; private set; }
+    public string? YandexTitle { get; private set; }
     private string? playerIdentity;
     private bool recovering;
 
@@ -135,17 +137,27 @@ internal sealed class TrackInfo(string title, string artist, string album)
             Site = provider;
     }
 
-    public void RememberYandexTrack(string name, string performer, long id)
+    public void RememberYandexTrack(string name, string performer, long id, string[]? mediaCredits = null, long albumId = 0)
     {
-        if (id > 0 && id != YandexTrackId && NeedsCoverUpgrade &&
-            Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) &&
-            Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase))
-            YandexTrackId = id;
+        if (!Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+        var title = Title.Trim();
+        name = name.Trim();
+        if (title.Length == 0 || !name.StartsWith(title, StringComparison.OrdinalIgnoreCase)) return;
+        // A longer site title is a catalog hint only. Never assign its URL or
+        // artwork by prefix: the page might already be showing the next track.
+        if (name.Length != title.Length && (mediaCredits is not [string mediaTitle, string mediaArtist] ||
+            !title.Equals(mediaTitle.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            !Artist.Trim().Equals(mediaArtist.Trim(), StringComparison.OrdinalIgnoreCase))) return;
+        if (name == YandexTitle && id <= 0) return;
+        YandexTitle = name;
+        YandexTrackId = id > 0 && !MusicTrack.IsStandalone(id) ? id : 0;
+        YandexAlbumId = YandexTrackId > 0 && albumId > 0 ? albumId : 0;
     }
 
     public void RememberPlayerCover(string name, string performer, string key)
     {
-        if (key == PlayerCover || !NeedsCoverUpgrade ||
+        // Discord still needs a public URL when Windows already has a large thumbnail.
+        if (key == PlayerCover ||
             !Title.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) ||
             !Artist.Trim().Equals(performer.Trim(), StringComparison.OrdinalIgnoreCase)) return;
         if (CoverCatalog.PlayerCoverUri(key) != null) PlayerCover = key;

@@ -1152,6 +1152,78 @@ static void CheckCoverSearch()
         CoverCatalog.Match(production.RootElement, produced with { Artist = "3umph" }, true) == null &&
         CoverCatalog.Match(production.RootElement, produced with { Seconds = 139 }, true) == null,
         "Omitted producer credits require all artists and a matching duration.");
+    const string remix = """
+        {"id":"79849172","title":"Kawaii Dancing Girl","version":"Yandere Remix",
+         "artists":[{"name":"Mistry"},{"name":"Yandere"}],"durationMs":134080,
+         "coverUri":"avatars.yandex.net/get-music-content/4716681/6bc243ef.a.14557436-1/%%"}
+        """;
+    static Uri? Search(CoverQuery query, params string[] rows)
+    {
+        using var json = JsonDocument.Parse("{\"result\":{\"tracks\":{\"results\":[" + string.Join(',', rows) + "]}}}");
+        return CoverCatalog.Match(json.RootElement, query, true);
+    }
+    var shortTitle = new CoverQuery("Mistry, Yandere", "Kawaii Dancing Girl", "", 134, YandexTitle: "Kawaii Dancing Girl");
+    const string key = "4716681/6bc243ef.a.14557436-1";
+    var image = Search(shortTitle, remix);
+    Require(image == CoverCatalog.PlayerCoverUri(key) &&
+        Search(shortTitle with { Seconds = 0 }, remix) == null &&
+        Search(shortTitle with { Seconds = 137 }, remix) == null &&
+        Search(shortTitle with { Artist = "Mistry" }, remix) == null &&
+        Search(shortTitle with { YandexTitle = null }, remix) == null &&
+        Search(shortTitle, remix, remix.Replace("Yandere Remix", "", StringComparison.Ordinal)
+            .Replace(key, "other/original", StringComparison.Ordinal)) == null &&
+        Search(shortTitle, remix, remix.Replace(key, "other/release", StringComparison.Ordinal)) == null,
+        "A hidden version needs matching Yandex credits, a close duration and an unambiguous cover.");
+    using var editions = JsonDocument.Parse("""
+        {"result":[{"id":17197988,"title":"Musica","version":"Radio Edit","durationMs":219290,
+         "artists":[{"name":"Fly Project"}],"coverUri":"avatars.yandex.net/get-music-content/first/%%",
+         "albums":[{"id":2308724,"coverUri":"avatars.yandex.net/get-music-content/first/%%"},
+                   {"id":"489102","coverUri":"avatars.yandex.net/get-music-content/second/%%"}]}]}
+        """);
+    var linkedSong = new TrackInfo("Musica", "Fly Project", "");
+    linkedSong.RememberYandexTrack("Musica (Radio Edit)", linkedSong.Artist, 17197988,
+        [linkedSong.Title, linkedSong.Artist], 489102);
+    var edition = new CoverQuery(linkedSong.Artist, linkedSong.Title, "", 219,
+        linkedSong.YandexTrackId, linkedSong.YandexTitle, linkedSong.YandexAlbumId);
+    Require(CoverCatalog.Match(editions.RootElement, edition, true, true) == CoverCatalog.PlayerCoverUri("second") &&
+        CoverCatalog.Match(editions.RootElement, edition with { YandexAlbumId = 0 }, true, true) == CoverCatalog.PlayerCoverUri("first") &&
+        CoverCatalog.Match(editions.RootElement, edition with { YandexId = 1 }, true, true) == null,
+        "Prefer the album linked by the player only when the recording matches.");
+    using var conflict = JsonDocument.Parse("{\"result\":{\"tracks\":{\"results\":[" + remix + "," +
+        remix.Replace(key, "other/release", StringComparison.Ordinal) + "]}}}");
+    Require(CoverCatalog.Match(conflict.RootElement, shortTitle, true, false, out bool ambiguous) == null && ambiguous,
+        "A conflicting edition must stop the lookup before a second catalog can guess another cover.");
+    foreach (string version in new[] { "Yandere Remix", "prod. by ryxga, notee1", "feat. Guest", "Live",
+        "Radio Edit", "Extended Mix", "Acoustic", "Sped Up", "Remastered 2026", "Версия для кино", "夜のセッション" })
+    {
+        string row = remix.Replace("Yandere Remix", version, StringComparison.Ordinal);
+        var observed = new TrackInfo(shortTitle.Title, shortTitle.Artist, "");
+        var full = observed.Title + version;
+        observed.RememberYandexTrack(full, observed.Artist, 111, ["Another", observed.Artist]);
+        Require(observed.YandexTrackId == 0 && observed.YandexTitle == null, "Reject stale media credits.");
+        observed.RememberYandexTrack(full, observed.Artist, 79849172, [observed.Title, observed.Artist]);
+        var exact = shortTitle with { YandexId = observed.YandexTrackId, YandexTitle = observed.YandexTitle };
+        var marquee = shortTitle with { YandexTitle = $"{observed.Title} ({version})" };
+        using var byId = JsonDocument.Parse("{\"result\":[" + row + "]}");
+        Require(exact.YandexId == 79849172 && exact.YandexTitle == full &&
+            CoverCatalog.Match(byId.RootElement, exact, true, true) == image &&
+            Search(exact with { Seconds = 0 }, row) == image && Search(marquee, row) == image &&
+            Search(shortTitle, row) == image && Search(marquee with { Seconds = 0 }, row) == null &&
+            Search(exact with { YandexId = 111 }, row) == null &&
+            Search(exact with { YandexTitle = full + " II" }, row) == null &&
+            Search(marquee with { Artist = "Mistry" }, row) == null,
+            $"Match hidden, linked and separate Yandex version labels: {version}");
+    }
+    var hidden = new TrackInfo(shortTitle.Title, shortTitle.Artist, "");
+    hidden.RememberSiteTrack(MusicProvider.Yandex, shortTitle.Title + "Yandere Remix", shortTitle.Artist,
+        null, 79849172, [shortTitle.Title, shortTitle.Artist]);
+    var display = new MediaDisplay(hidden, 42, 134, 1);
+    var without = DiscordActivity.Create(display, 1, MusicProvider.Yandex, true, 1000);
+    var withImage = DiscordActivity.Create(display, 1, MusicProvider.Yandex, true, 1000,
+        catalogCover: new CatalogCover("Yandex", "data:image/jpeg;base64,AA==", 1000, image!));
+    Require(without is { Image: null } && withImage is { Url: null } && !withImage.SameAs(without) &&
+        withImage.Image == $"https://avatars.yandex.net/get-music-content/{key}/1000x1000",
+        "Discord refreshes the hidden player's remix cover even without a verified track link.");
     using var recording = JsonDocument.Parse("""
         {"result":[{"id":"123","title":"Полет","artists":[{"name":"Группа"}],"durationMs":190000,
           "coverUri":"avatars.yandex.net/get-music-content/exact/%%"}]}
@@ -1212,7 +1284,7 @@ static async Task CheckLateArtworkAsync()
         "A late thumbnail must not leak into the next track.");
     var earlier = first.Artwork;
     using var changed = new InMemoryRandomAccessStream();
-    using var secondImage = new System.Drawing.Bitmap(480, 480);
+    using var secondImage = new System.Drawing.Bitmap(1000, 1000);
     using var jpeg = new MemoryStream();
     secondImage.Save(jpeg, System.Drawing.Imaging.ImageFormat.Jpeg);
     using (var writer = new DataWriter(changed))
@@ -1229,6 +1301,11 @@ static async Task CheckLateArtworkAsync()
     Require(first.Artwork == earlier, "A low-resolution thumbnail must not replace the better cover.");
     await retry.LoadArtworkAsync(null, "Player");
     Require(first.Artwork == earlier, "An empty update must not erase the existing cover.");
+    first.RememberSiteTrack(MusicProvider.Yandex, first.Title, first.Artist, null, 123);
+    first.RememberPlayerCover(first.Title, first.Artist, "12/album-1");
+    Require(!first.NeedsCoverUpgrade && DiscordActivity.Create(queued, 1, MusicProvider.Yandex, true, 1000)?.Image ==
+        "https://avatars.yandex.net/get-music-content/12/album-1/1000x1000",
+        "Discord still needs a public artwork URL when Windows already has a large image.");
     next.SetPlayerArtworkAvailable("Second", "Artist", false);
     await next.LoadArtworkAsync(RandomAccessStreamReference.CreateFromStream(changed), "Player");
     next.SetPlayerArtworkAvailable("First", "Artist", true);
