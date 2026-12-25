@@ -2,38 +2,21 @@
 
 # LiveChanger 1.8.4 vs 1.9.0
 
-В нашем тесте **LiveChanger 1.9.0** меньше нагружал видеокарту и расходовал меньше видеопамяти. Фон в обеих версиях обновлялся около **30 раз в секунду**. Мы сравнили интерфейс плеера с крупной обложкой, без музыкального сайта и плагинов.
+В тесте с крупной обложкой плеер **LiveChanger 1.9.0** использовал на **74% меньше видеопамяти в Marble** и на **68% меньше в Liquid Glass**. Нагрузка на видеокарту снизилась более чем вдвое. Обе версии обновляли фон около 30 раз в секунду.
 
-*In our test, **LiveChanger 1.9.0** reduced both GPU usage and video memory use. Both versions updated the background about **30 times per second**. We tested the player with large artwork, without a music site or plug-ins.*
+*In our large artwork test, **1.9.0** used **74% less video memory in Marble** and **68% less in Liquid Glass**. GPU usage fell by more than half. Both versions updated the background about 30 times per second.*
 
-## Видеопамять · Video memory
+| Оформление / Style | Версия / Version | VRAM | GPU | CPU | RAM |
+|---|---|---:|---:|---:|---:|
+| Marble | 1.8.4 | 468 MiB | 2.44% | 0.94% | 240 MiB |
+| Marble | **1.9.0** | **122 MiB** | **0.91%** | **0.91%** | **228 MiB** |
+| Liquid Glass | 1.8.4 | 443 MiB | 2.61% | 1.20% | 266 MiB |
+| Liquid Glass | **1.9.0** | **144 MiB** | **1.29%** | **1.08%** | **258 MiB** |
 
-Плееру потребовалось на **346 МиБ меньше** видеопамяти в Marble и на **299 МиБ меньше** в Liquid Glass.
+**VRAM** — видеопамять · **GPU** — нагрузка на видеокарту · **CPU** — нагрузка на процессор · **RAM** — оперативная память.
 
-*The player used **346 MiB less** video memory in Marble and **299 MiB less** in Liquid Glass.*
-
-![Видеопамять / Video memory — Marble: 468 MiB → 122 MiB (−74%); Liquid Glass: 443 MiB → 144 MiB (−68%).](player-vram.svg)
-
-## Нагрузка на видеокарту · GPU usage
-
-При той же частоте кадров нагрузка на видеокарту снизилась более чем вдвое в обоих оформлениях.
-
-*At the same frame rate, GPU usage fell by more than half in both styles.*
-
-![Нагрузка на видеокарту / GPU usage — Marble: 2.44% → 0.91% (−63%); Liquid Glass: 2.61% → 1.29% (−51%).](player-gpu.svg)
-
-## Процессор и оперативная память · CPU and RAM
-
-Здесь разница скромнее. В обеих версиях плеер использовал около 1% мощности процессора. В версии 1.9.0 ему потребовалось 228 МиБ ОЗУ в Marble и 258 МиБ в Liquid Glass.
-
-*The changes here were smaller. CPU usage stayed near 1% in both versions. The 1.9.0 player used 228 MiB of RAM in Marble and 258 MiB in Liquid Glass.*
-
-| Оформление / Style | Версия / Version | CPU | RAM |
-|---|---|---:|---:|
-| Marble | 1.8.4 | 0.94% | 240 MiB |
-| Marble | **1.9.0** | **0.91%** | **228 MiB** |
-| Liquid Glass | 1.8.4 | 1.20% | 266 MiB |
-| Liquid Glass | **1.9.0** | **1.08%** | **258 MiB** |
+Замеряли только интерфейс плеера, без музыкального сайта и плагинов.<br>
+*We measured the player interface only, without a music site or plug-ins.*
 
 <details>
 <summary>Как сравнивали версии · How we tested</summary>
