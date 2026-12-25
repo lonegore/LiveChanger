@@ -22,7 +22,7 @@ LiveChanger is a free Windows app for changing music speed and adding effects in
 - **Shape the sound in real time.** Add reverb, boost the bass, fine-tune ten EQ bands and save a mix of effects.
 - **Follow the lyrics.** The current line stays highlighted as you change speed on supported tracks.
 - **Make the player yours.** Switch between compact and large artwork and let the cover set the colors.
-- **Keep listening while you work.** The background animates smoothly while the player is visible. Minimize or fully cover the window to pause drawing while music, effects and hotkeys stay active. [How much video memory does the player use?](docs/performance.md)
+- **Keep listening while you work.** The background animates smoothly while the player is visible. Minimize or fully cover the window to pause drawing while music, effects and hotkeys stay active. [Compare player performance in 1.8.4 and 1.9.0](docs/performance.md)
 
 <table>
 <tr>
