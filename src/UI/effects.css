@@ -14,9 +14,9 @@
   font-size: calc(14px + var(--grow) * 0.005);
 }
 .effect-island {
-  --count: 4;
+  --count: 5;
   margin-bottom: clamp(10px, 3cqh, 1.3em);
-  --track-width: calc(496px + var(--room) * 0.24);
+  --track-width: calc(620px + var(--room) * 0.3);
   width: min(100%, var(--track-width) + 2 * var(--inset));
   font-size: 0.94em;
   grid-template-rows: clamp(32px, 8cqh, 2.8em);

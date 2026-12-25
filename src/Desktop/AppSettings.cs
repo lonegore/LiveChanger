@@ -30,8 +30,9 @@ internal sealed record GlassSettings(bool Enabled, int Transparency, int Refract
 internal sealed record EffectSettings(ReverbSettings Reverb, BassSettings Bass, bool Bypassed, EqualizerSettings Equalizer)
 {
     public AtmosphereSettings Atmosphere { get; init; } = new();
+    public VstChain Vst { get; init; } = new();
     public bool IsValid() => Reverb?.IsValid() == true && Bass?.IsValid() == true &&
-        Equalizer?.IsValid() == true && Atmosphere?.IsValid() == true;
+        Equalizer?.IsValid() == true && Atmosphere?.IsValid() == true && Vst?.IsValid() == true;
 }
 
 internal sealed record SoundPreset(string Name, EffectSettings Effects)
@@ -59,6 +60,7 @@ internal sealed record AppSettings
     public EqualizerSettings Equalizer { get; init; } = new();
     public AtmosphereSettings Atmosphere { get; init; } = new();
     public SoundPreset[] SoundPresets { get; init; } = [];
+    public VstChain Vst { get; init; } = new();
     public bool EffectsBypassed { get; init; }
     public string? OutputId { get; init; }
     public string? CableId { get; init; }

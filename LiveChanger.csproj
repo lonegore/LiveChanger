@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LiveChanger</AssemblyName>
     <RootNamespace>LiveChanger</RootNamespace>
-    <Version>1.8.4</Version>
+    <Version>1.9.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>LiveChanger</Product>
@@ -28,6 +28,8 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="LiveChanger.ico" />
     <EmbeddedResource Include="src/Assets/ciadpi.exe" LogicalName="ciadpi.exe" />
+    <EmbeddedResource Include="src/Assets/LiveChanger.VstHost.exe" LogicalName="LiveChanger.VstHost.exe" />
+    <EmbeddedResource Include="licenses/VST3.txt" LogicalName="VST3.txt" />
     <!-- In-place updates replace only the executable. -->
     <EmbeddedResource Include="licenses/ByeDPI.txt" LogicalName="ByeDPI.txt" />
     <EmbeddedResource Include="licenses/LiquidGlass.txt" LogicalName="LiquidGlass.txt" />

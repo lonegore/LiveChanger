@@ -37,6 +37,14 @@ const navigationGlass = $('nav .glass-layer');
 const stoneHost = navigationGlass.closest('.app');
 const stoneWidth = 2560, stoneHeight = 1440;
 let stoneSheet, stoneTexture, pendingStone, stoneVersion = 0;
+let trimTimer;
+function trimHiddenMarble() {
+  clearTimeout(trimTimer);
+  // Keep the outgoing tab warm during a quick round trip or a transition.
+  trimTimer = setTimeout(() => {
+    for (const surface of marbles) surface.trim?.();
+  }, 8000);
+}
 async function loadMarble(pattern) {
   const crystals = pattern === 'bismuth';
   bismuth.active = crystals && bismuth.available;
@@ -79,13 +87,19 @@ rim.decode().then(() => {
 }).catch(error => console.warn('LiveChanger rim:', error));
 // Texture pixels are independent of the drawing's coordinates and orbit.
 function packStone() {
-  // Tint is applied in the shader. Pack the brightness once for all panels.
-  const surface = rasterize(stoneSheet, stoneSheet.naturalWidth);
-  const { width, height } = surface;
-  const ctx = surface.getContext('2d');
+  // Read strips so a 4K sheet never needs two full-size RGBA scratch buffers.
+  const { naturalWidth: width, naturalHeight: height } = stoneSheet;
+  const surface = document.createElement('canvas');
+  surface.width = width;
+  surface.height = 128;
+  const ctx = surface.getContext('2d', { willReadFrequently: true });
   const pixels = new Uint8Array(width * height);
-  const { data } = ctx.getImageData(0, 0, width, height);
-  for (let i = 0; i < pixels.length; i++) pixels[i] = data[4 * i];
+  for (let y = 0; y < height; y += surface.height) {
+    const rows = Math.min(surface.height, height - y);
+    ctx.drawImage(stoneSheet, 0, y, width, rows, 0, 0, width, rows);
+    const { data } = ctx.getImageData(0, 0, width, rows);
+    for (let i = 0, dst = y * width; i < data.length; i += 4) pixels[dst++] = data[i];
+  }
   surface.width = 0;
   return { width, height, pixels };
 }
@@ -94,11 +108,12 @@ function packStone() {
 // even if the Wave has changed the target several times in the meantime.
 const marbleTone = [0.57, 0.57, 0.59];
 let tintFrom = [...marbleTone], tintTarget = [...marbleTone], tintStart = 0;
-function tintMarble(rgb) {
+function tintMarble(rgb, ambient) {
   tintFrom = [...marbleTone];
   tintTarget = rgb.map(channel => channel / 255);
   tintStart = performance.now();
-  wakeFrame();
+  if (ambient || reduceMotion.matches) wakeFrame();
+  else interactiveFrames(1260);
 }
 function paintMarbles(time, tick) {
   const blend = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (time - tintStart) / 1250));
@@ -165,7 +180,7 @@ function flatMarble(layer, canvas, visibleLayer) {
   };
 }
 
-function startMarble(panel, wing) {
+function startMarble(panel, wing, bannerLayer) {
   const layer = panel.querySelector('.glass-layer');
   const audio = panel.classList.contains('audio');
   const view = panel.closest('.view, .speed-panel');
@@ -199,8 +214,8 @@ function startMarble(panel, wing) {
       return materialLayer;
     }
     if (panel.inert || (view && !view.classList.contains('active')) ||
-        (card && !card.classList.contains('active'))) return;
-    const target = catalog?.inert ? wingLayer : layer;
+        (card && !bannerLayer && !card.classList.contains('active'))) return;
+    const target = bannerLayer ? bannerLayer() : catalog?.inert ? wingLayer : layer;
     if (!target || (target === wingLayer && !view.hasAttribute('data-split'))) return;
     if (canvas.parentElement !== target) target.append(canvas);
     return target;

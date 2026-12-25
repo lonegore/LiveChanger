@@ -22,6 +22,7 @@ LiveChanger is a free Windows app for changing music speed and adding effects in
 - **Shape the sound in real time.** Add reverb, boost the bass, fine-tune ten EQ bands and save a mix of effects.
 - **Follow the lyrics.** The current line stays highlighted as you change speed on supported tracks.
 - **Make the player yours.** Switch between compact and large artwork and let the cover set the colors.
+- **Keep listening while you work.** The [animated player background](docs/performance.md#english) keeps moving smoothly when another window has focus. Minimize or fully cover LiveChanger to stop drawing while audio processing and hotkeys stay active.
 
 <table>
 <tr>
@@ -41,6 +42,8 @@ LiveChanger is a free Windows app for changing music speed and adding effects in
 | <img src="docs/icons/music.svg" width="18" height="18" align="absmiddle" alt=""> Apple Music | Planned |
 
 In **Services**, click the current service name to choose **Yandex Music**, **Spotify**, **SoundCloud** or **VK Music**. Playback continues as you switch between LiveChanger tabs. Opening another service closes the current site. If processing was on, it resumes with the same speed and effects when you play a track in the new service.
+
+In a [side-by-side playback test](docs/performance.md#comparing-desktop-apps), LiveChanger with the Yandex Music site open at 0.90× used **536 MiB** of RAM. Yandex Music for Windows used **561 MiB** and had lower CPU and GPU usage. These are medians from one session with different playback settings.
 
 Choose a **Startup service** in **Settings → General**. Set **Startup tab** to **Services** to load the site immediately. Otherwise, press ▶ in **Player** to resume a track the site has restored. If there’s no track yet, choose one in **Services**.
 
@@ -122,6 +125,16 @@ Try **0.85×** with a touch of **Reverb** for a Slowed + Reverb mix. Or blend tw
 | ![Ten-band equalizer](docs/screenshots/showcase/equalizer.jpg) | ![Atmosphere presets](docs/screenshots/showcase/atmospheres.jpg) |
 
 *These screenshots are from a preview build. Some tabs may differ in the latest release.*
+
+### VST3 effects
+
+Open **Effects → VST3 → + Add**. An empty library shows the default folders. Edit the list and click **Scan**. Once you have plug-ins, use **Folders** to revisit the list. **Restore defaults** brings back the standard folders and keeps yours. You can also open a `.vst3` file or drop it onto the VST3 panel. **Only scan plug-ins you trust:** scanning and loading run their code with your Windows permissions.
+
+- Click a developer’s name to see their plug-ins. Search by name or developer to expand matching groups automatically. Click ★ to save a favorite.
+- Use up to 16 Windows x64 stereo effects at 48 kHz. Click **Start** to hear the chain after the built-in effects. VST2, instruments and MIDI are unsupported. VST3 is unavailable if playback falls back to the website's own audio output.
+- Drag the handle to reorder effects. Double-click a name to open the editor. Right-click for **Parameters**, **Duplicate** or **Unload from memory**.
+- Save a chain in **Atmospheres → Presets**. LiveChanger keeps the catalog and plug-in state in `Data/VST3` beside the executable. Keep the plug-ins installed in their original locations.
+- If the separate plug-in host stops responding, playback continues without the chain. Unload the suspect plug-in and choose **Retry**.
 
 <details>
 <summary>Fine-tune effects and save presets</summary>
@@ -279,6 +292,13 @@ On Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/downloa
 dotnet build LiveChanger.csproj -c Release
 dotnet run --project Checks -c Release
 dotnet run --project LiveChanger.csproj -c Release --no-build
+```
+
+The VST3 host is bundled. To rebuild it and test the Steinberg example, install Git, Visual Studio with Desktop development with C++, CMake and Ninja. The script downloads the pinned [VST 3 SDK](https://github.com/steinbergmedia/vst3sdk) and builds the test plug-in locally.
+
+```powershell
+.\scripts\vst-host.ps1 -Test
+dotnet run --project Checks -c Release -- vst .\artifacts\vst-build\VST3\Release\again-sample-accurate.vst3
 ```
 
 With no arguments, `Checks` tests pitch, effects, delay, queue limits, resets, acceleration, track history and artwork matching offline without opening an audio device. Run `.\scripts\package.ps1` in PowerShell to build both ZIPs and `SHA256SUMS.txt` in `artifacts/`.

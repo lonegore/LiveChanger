@@ -48,7 +48,8 @@
   const equalizer = createEqualizer(saved?.equalizer, apply);
   paintEqualizer = equalizer.drawCurve;
   const atmosphere = createAtmospheres(saved?.atmosphere, apply, snapshot, loadPreset);
-  const effects = [reverb, bass, equalizer, atmosphere];
+  const vst = createVst(saved?.vst, apply);
+  const effects = [reverb, bass, equalizer, atmosphere, vst];
   for (const { toggle, sound } of effects) {
     toggle.onclick = () => {
       pulse(toggle);
@@ -194,7 +195,7 @@
   }
 
   function snapshot() {
-    return { reverb: reverb.sound, bass: bass.sound, equalizer: equalizer.sound, atmosphere: atmosphere.sound, bypassed };
+    return { reverb: reverb.sound, bass: bass.sound, equalizer: equalizer.sound, atmosphere: atmosphere.sound, vst: vst.sound, bypassed };
   }
 
   function loadPreset({ effects: values }) {
@@ -202,6 +203,7 @@
     bass.load(values.bass);
     equalizer.load(values.equalizer);
     atmosphere.load(values.atmosphere);
+    vst.load(values.vst);
     bypassed = false;
     apply();
   }

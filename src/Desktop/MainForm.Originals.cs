@@ -47,7 +47,7 @@ internal sealed partial class MainForm
     private bool UseOriginal(long id) => settings.Originals.Audio != versionOverrides.Contains(id);
 
     private bool CanSwitchVersion(long id) =>
-        id > 0 && !MusicTrack.IsStandalone(id) && originals.Recording(id) != null;
+        id > 0 && !MusicTrack.IsStandalone(id) && originals.HasRecording(id);
 
     private void ToggleMusicVersion(long id)
     {

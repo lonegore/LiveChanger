@@ -310,7 +310,7 @@ nav.tab-strip {
   translate: var(--glint-x, 0px) var(--glint-y, 0px);
   transform: skewX(-28deg);
   opacity: 0;
-  transition: opacity 0.35s, translate 0.15s ease-out;
+  transition: opacity 0.35s;
 }
 :is(.tab-strip, #glass-material) .glass-layer::after {
   scale: 0.65;
@@ -322,10 +322,6 @@ nav.tab-strip {
   }
   [data-glint]:hover > .glass-layer::after {
     opacity: 1;
-  }
-  [data-glint='enter']:hover > .glass-layer::after {
-    transition: none;
-    opacity: 0;
   }
 }
 .tab-strip:not(:has(> .nav-window))::before,

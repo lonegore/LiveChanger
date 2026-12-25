@@ -240,12 +240,12 @@ internal sealed partial class MainForm
             await Task.Delay(source == "likes" ? 100 : 170, token);
             // Pause the offscreen collection renderer, including mid-page.
             // Time away from the catalog is not part of its loading timeout.
-            if (!watchingMusic || minimized)
+            if (!watchingMusic || UiHidden)
             {
                 long paused = Environment.TickCount64;
                 view.Visible = false;
                 SetMemoryTarget(view, true);
-                while (!watchingMusic || minimized) await Task.Delay(350, token);
+                while (!watchingMusic || UiHidden) await Task.Delay(350, token);
                 SetMemoryTarget(view, false);
                 view.Visible = true;
                 deadline += Environment.TickCount64 - paused;

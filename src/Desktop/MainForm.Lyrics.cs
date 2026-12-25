@@ -13,7 +13,7 @@ internal sealed partial class MainForm
     private long lyricsSerial;
     private sealed record LyricView(string? Status, string[]? Rows, int? Active);
     private bool CanClickLyrics => (IsYandex || IsSpotify) && CanRateMusic && heardDisplay != null && !readingQueue &&
-        !minimized && musicBounds.IsEmpty && !mediaBusy && pendingSeek == null;
+        !UiHidden && musicBounds.IsEmpty && !mediaBusy && pendingSeek == null;
     private int lyricClick;
 
     private async Task SeekLyricAsync(JsonElement value)
@@ -378,7 +378,7 @@ internal sealed partial class MainForm
                     listening = false;
                     resolving = null;
                 }
-                if (minimized || !lyricsVisible || !musicBounds.IsEmpty || readingQueue || spotify && (preparingMenu || controllingMusic))
+                if (UiHidden || !lyricsVisible || !musicBounds.IsEmpty || readingQueue || spotify && (preparingMenu || controllingMusic))
                 {
                     lostAt = 0;
                     await Task.Delay(250, token);

@@ -51,12 +51,12 @@ internal sealed partial class OriginalIndex
     private sealed record IndexFile(Entry[]? Sources);
     private sealed record Entry(Storage[]? TracksStorages, Dictionary<long, Correction>? Tracks,
         Dictionary<long, Correction>? Albums);
-    private sealed record Storage(string? UrlTemplate, JsonElement[]? TrackIds);
+    private sealed record Storage(string? UrlTemplate, JsonElement TrackIds);
     private sealed record Metadata(string? Lyrics);
     private sealed record Song(long Id);
     private sealed record Correction(string? Title, MusicCredit[]? Artists, string? CoverUri,
         Song[][]? Volumes, string? ReleaseDate, Metadata? __fckCensor);
-    private sealed record RecordingInfo(Uri Address, int DurationMs);
+    private readonly record struct RecordingInfo(string Prefix, long? Version, int DurationMs);
     private sealed record Catalog(Dictionary<long, RecordingInfo> Audio, Dictionary<long, Correction> Tracks,
         Dictionary<long, Correction> Albums);
 
@@ -79,15 +79,17 @@ internal sealed partial class OriginalIndex
                     !path.EndsWith("/refs/heads/main/tracks/%%", StringComparison.Ordinal)) continue;
                 var number = path.AsSpan(Root.Length + 1, path.IndexOf('/', Root.Length) - Root.Length - 1);
                 if (number.Length is < 1 or > 3 || number.ContainsAnyExceptInRange('0', '9')) continue;
-                foreach (var entry in storage.TrackIds ?? [])
+                if (storage.TrackIds.ValueKind != JsonValueKind.Array) continue;
+                string prefix = $"https://{Root}_{number}/refs/heads/main/tracks/";
+                foreach (var entry in storage.TrackIds.EnumerateArray())
                 {
                     var value = entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("id", out var id) ? id : entry;
                     if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out long key) || key <= 0) continue;
-                    string version = entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("v", out var v) &&
-                        v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long stamp) ? $"?v={stamp}" : "";
+                    long? version = entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("v", out var v) &&
+                        v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long stamp) ? stamp : null;
                     int duration = entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("durationMs", out var d) &&
                         d.ValueKind == JsonValueKind.Number && d.TryGetInt32(out int ms) && ms is > 0 and <= 86_400_000 ? ms : 0;
-                    catalog.Audio[key] = new(new Uri($"https://{Root}_{number}/refs/heads/main/tracks/{key}{version}"), duration);
+                    catalog.Audio[key] = new(prefix, version, duration);
                 }
             }
         }
@@ -103,7 +105,12 @@ internal sealed partial class OriginalIndex
     }
 
     internal static OriginalIndex Parse(ReadOnlyMemory<byte> data) => new() { catalog = Read(data) };
-    internal Uri? Recording(long id) => catalog?.Audio.GetValueOrDefault(id)?.Address;
+    internal bool HasRecording(long id) => catalog?.Audio.ContainsKey(id) == true;
+    internal Uri? Recording(long id)
+    {
+        if (catalog == null || !catalog.Audio.TryGetValue(id, out var item)) return null;
+        return new Uri(item.Version is { } v ? $"{item.Prefix}{id}?v={v}" : $"{item.Prefix}{id}");
+    }
 
     // The catalog uses extensionless files, including fragmented AAC/MP4.
     // Inspect the complete recording, never an arbitrary byte-range slice.

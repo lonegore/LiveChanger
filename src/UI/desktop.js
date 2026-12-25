@@ -620,6 +620,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       : bilingual('Движок интерфейса и встроенных сайтов.', 'The browser engine for the interface and built-in sites.'));
   }
 
+  function showBuffer(audio) {
+    if (bufferMeter.hidden) return;
+    const seconds = audio.delay == null ? '0' : audio.delay.toFixed(1);
+    const delay = bilingual(`${seconds.replace('.', ',')} с`, `${seconds} s`);
+    for (const label of bufferDelays) text(label, delay);
+    for (const label of bufferFills) text(label, `${audio.queue ?? 0}%`);
+  }
+  let labelSignature;
   function render() {
     if (!state) return;
     const { audio, devices, media, error } = state;
@@ -722,10 +730,7 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     $('#start-tip').hidden = !showTip;
     bufferMeter.hidden = audio.directSelected || audio.directMusic || audio.resuming || showTip;
     $('#reset').setAttribute('aria-describedby', audio.directSelected ? 'music-mode-help' : 'reset-help');
-    const seconds = audio.delay == null ? '0' : audio.delay.toFixed(1);
-    const delay = bilingual(`${seconds.replace('.', ',')} с`, `${seconds} s`);
-    for (const label of bufferDelays) text(label, delay);
-    for (const label of bufferFills) text(label, `${audio.queue ?? 0}%`);
+    showBuffer(audio);
     text($('#effect-status'), audio.musicEffectsFailed
       ? bilingual('Не удалось подключить эффекты. Выберите «Захват с эффектами».', 'Effects unavailable. Choose “Capture with effects”.')
       : audio.bassPreview ? bilingual('Бас · Прослушивание на 1×', 'Bass · Preview at 1×')
@@ -889,14 +894,14 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       playlist.lastHeard = heard;
     } else playlist.lastHeard = undefined;
     if (!scrub) seekSlider.follow(duration ? (10000 * heard) / duration : 0);
-    lyrics.follow(heard);
+    const words = lyrics.follow(heard);
     const stamp = timecode(heard);
     if (stamp !== positionLabel) {
       text(elapsed, stamp);
       seek.setAttribute('aria-valuetext', stamp);
       positionLabel = stamp;
     }
-    return pace > 0 && heard < duration;
+    return pace > 0 && heard < duration && (words ? 'words' : true);
   };
 
   function playerMusic(action, amount) {
@@ -945,8 +950,24 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     [$('#wave-reset'), $('.catalog-wing')],
     [$('#artist-tracks'), $('.site-wing')],
   ]);
-  for (const panel of $$('.tab-strip:not(.music-tools *), .audio, .effect-banner')) {
+  // Reserve a context for liquid lyrics. All effect headings share two
+  // canvases, so the outgoing heading keeps its last frame while fading.
+  const banners = $$('.effect-panel > .effect-banner');
+  for (const panel of $$('.tab-strip:not(.music-tools *), .audio, .effect-banner:not(.effect-panel > *)')) {
     const surface = startMarble(panel, siteLayers.get(panel));
+    if (surface) marbles.push(surface);
+  }
+  let activeBanner, front = 0;
+  const layers = banners.map(panel => panel.querySelector('.glass-layer'));
+  for (const index of [0, 1]) {
+    const surface = startMarble(banners[index], null, () => {
+      const current = banners.findIndex(panel => panel.parentElement.classList.contains('active'));
+      if (current !== activeBanner) {
+        activeBanner = current;
+        front = 1 - front;
+      }
+      if (index === front) return layers[current];
+    });
     if (surface) marbles.push(surface);
   }
   const glow = document.createElement('div');
@@ -1121,12 +1142,13 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
     for (const region of surfaces) {
       for (const animation of region.getAnimations({ subtree: region !== app })) {
         if (animation.transitionProperty && animation.currentTime === 0 &&
-            ['--tone', 'color', 'background-color', 'stroke', 'fill'].includes(animation.transitionProperty)) {
-          syncTransition(animation);
+            ['--tone', 'color', 'background-color', 'stroke', 'fill', 'box-shadow'].includes(animation.transitionProperty)) {
+          // My Vibe can change colour again before the previous fade finishes.
+          syncTransition(animation, transitions, !!wave);
         }
       }
     }
-    tintMarble(tint);
+    tintMarble(tint, !!wave);
   }
   theme.onchange = () => {
     applyTheme();
@@ -1391,9 +1413,29 @@ if (location.origin === 'https://livechanger.local' && window.chrome?.webview) {
       else if (state?.media.title) emptyTimer = setTimeout(() => loadArtwork('cover-empty.svg'), state.media.service === 'vk' ? 180 : 1500);
       else loadArtwork('cover-empty.svg');
     } else if (data.type === 'state') {
-      state = data;
       reflections.meter(data.audio.reverbPeak);
       bassWave.meter(data.audio.bassPeak);
+      // Transport samples and meters don't change labels, device lists or settings.
+      const signature = JSON.stringify({
+        ...data,
+        media: { ...data.media, position: 0, pace: 0 },
+        audio: { ...data.audio, actual: data.audio.actual?.toFixed(2), delay: 0, queue: 0, bassPeak: 0, reverbPeak: 0, vst: null },
+      });
+      if (signature === labelSignature) {
+        state.media.position = data.media.position;
+        state.media.pace = data.media.pace;
+        state.audio = data.audio;
+        setPosition(state.media);
+        showBuffer(state.audio);
+        if (pendingVolume) showVolume();
+        if (due === Infinity) {
+          due = 0;
+          scheduleFrame();
+        }
+        return;
+      }
+      labelSignature = signature;
+      state = data;
       playing = data.media.playing;
       setPosition(data.media);
       const identity = JSON.stringify([data.audio.byProcess, data.audio.source, data.devices.session]);

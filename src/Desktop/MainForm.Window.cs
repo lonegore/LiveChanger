@@ -15,6 +15,7 @@ internal sealed partial class MainForm
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly WebView2 web = new() { DefaultBackgroundColor = Color.FromArgb(16, 16, 17), AllowExternalDrop = true };
     private bool pageReady, nativeDrag, maximized, minimized, occluded, restorePending, sizing;
+    private bool UiHidden => minimized || occluded;
     private int dragEdge, dragFrame;
     private Point dragOrigin;
     private Rectangle dragBounds, requestedBounds, drawingBounds;
@@ -65,7 +66,7 @@ internal sealed partial class MainForm
             WindowWidth = (int)Math.Round(normal.Width * 96d / DeviceDpi),
             WindowHeight = (int)Math.Round(normal.Height * 96d / DeviceDpi),
             Maximized = maximized
-        });
+        }, closing: true);
     }
 
     protected override CreateParams CreateParams
@@ -137,7 +138,7 @@ internal sealed partial class MainForm
         if (!pageReady || IsDisposed || Disposing) return;
         if (wasMinimized != minimized) LayoutMusicSite();
         SendWindowState();
-        if (wasMinimized) SendState();
+        if (wasMinimized) RefreshVisibleState();
     }
 
     protected override void OnActivated(EventArgs e)
@@ -152,14 +153,21 @@ internal sealed partial class MainForm
         occluded = covered;
         LayoutMusicSite();
         SendWindowState();
-        if (!covered) SendState();
+        if (!covered) RefreshVisibleState();
+    }
+
+    private void RefreshVisibleState()
+    {
+        nextDockCheck = nextTrackCheck = 0;
+        PollMusicTrack();
+        SendState();
     }
 
     private void SendWindowState()
     {
         // Stop drawing without suspending the page, its audio or the media clock.
-        Send(new { type = "window", nativeDrag, maximized, minimized = minimized || occluded });
-        SetMemoryTarget(web, minimized || occluded);
+        Send(new { type = "window", nativeDrag, maximized, minimized = UiHidden });
+        SetMemoryTarget(web, UiHidden);
         if (musicSite != null) SetMemoryTarget(musicSite, !KeepMusicActive && (minimized || !musicSite.Visible));
     }
 
@@ -518,6 +526,8 @@ internal sealed partial class MainForm
             action.ValueKind != JsonValueKind.String)
             return;
         string command = action.GetString()!;
+        string[] drops = command == "vstDrop" && e.AdditionalObjects != null
+            ? e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).Where(VstLibrary.Module).Take(16).ToArray() : [];
         var value = root.TryGetProperty("value", out var element) ? element.Clone() : default;
         OnUi(async () =>
         {
@@ -526,6 +536,7 @@ internal sealed partial class MainForm
                 if (command == "ready" && !pageReady)
                 {
                     pageReady = true;
+                    StartVst();
                     RegisterHotkeys();
                     SendViewport(ClientSize);
                     SendWindowState();
@@ -547,6 +558,8 @@ internal sealed partial class MainForm
                 }
                 else if (command == "present" && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int frame))
                     PresentDragFrame(frame);
+                else if (pageReady && drops.Length > 0)
+                    await ScanVstAsync(drops);
                 else if (pageReady)
                     await HandleCommandAsync(command, value);
             }
@@ -558,10 +571,10 @@ internal sealed partial class MainForm
         });
     }
 
-    private void Send<T>(T message)
+    private void Send<T>(T message, bool repeat = false)
     {
         string json = JsonSerializer.Serialize(message, WebJson);
-        if (lastState == json || IsDisposed || Disposing)
+        if ((!repeat && lastState == json) || IsDisposed || Disposing)
             return;
         try
         {

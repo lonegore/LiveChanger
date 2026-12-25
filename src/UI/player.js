@@ -384,7 +384,8 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
   const glass = panel.querySelector('.glass-layer');
   function moveGlint(event) {
     if (!marbleVisible || reduceMotion.matches || event.pointerType === 'touch') return;
-    const rect = panel.getBoundingClientRect();
+    const rect = glass.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
     const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
     glass.style.setProperty('--glint-x', `${x}px`);
@@ -398,12 +399,7 @@ for (const panel of $$('.tab-strip, .audio, .effect-banner, #glass-material')) {
         layer.style.setProperty('--vein-y', shiftY);
       }
     }
-    if (!panel.hasAttribute('data-glint')) {
-      // Commit the new position while invisible, even during a previous fade-out.
-      panel.dataset.glint = 'enter';
-      void getComputedStyle(glass, '::after').translate;
-      panel.dataset.glint = '';
-    }
+    panel.toggleAttribute('data-glint', true);
   }
   panel.addEventListener('pointerenter', moveGlint);
   let latest;
@@ -834,6 +830,7 @@ function connectIsland(island, changePanel) {
     button.onclick = () => {
       if (button.getAttribute('aria-pressed') === 'true') return;
       interactiveFrames(580);
+      trimHiddenMarble();
       island.style.setProperty('--selected', index);
       changePanel(() => {
         for (const choice of choices) {
@@ -882,6 +879,7 @@ tabs.forEach(
     (tab.onclick = () => {
       if (tab.getAttribute('aria-selected') === 'true') return;
       interactiveFrames(580);
+      trimHiddenMarble();
       const previous = $('.view.active');
       const next = document.getElementById(tab.dataset.view);
       const strip = '.effect-island:not([inert])';
@@ -1009,17 +1007,17 @@ function wakeRails() {
 }
 // One display clock for progress, sliders and marble. Sleep between deadlines
 // instead of dispatching two callbacks per monitor refresh on high-Hz screens.
-const framePeriod = 1000 / 30, interactivePeriod = 1000 / 60;
+const framePeriod = 1000 / 30, interactivePeriod = 1000 / 60, idlePeriod = 1000 / 12;
 // Keep the browser's keyframes, easing and reversal rules, but advance related
 // transitions together. Independent clocks repaint the window at monitor Hz.
 const transitions = new Map(), limitedAnimations = new Map();
-function syncTransition(animation, group = transitions) {
+function syncTransition(animation, group = transitions, ambient = false) {
   if (minimized || document.hidden || reduceMotion.matches || animation.playState !== 'running') return;
   const start = performance.now() - animation.currentTime;
   const end = animation.effect.getComputedTiming().endTime;
   animation.pause();
   group.set(animation, { start, end });
-  if (group === transitions) interactiveFrames(end + 20);
+  if (group === transitions && !ambient) interactiveFrames(end + 20);
   else scheduleFrame();
 }
 function advanceTransitions(time, group = transitions) {
@@ -1082,6 +1080,9 @@ function cancelMotion(id) {
 }
 let frameId = 0,
   marbleTime = 0,
+  panelTime = 0,
+  backdropDue = 0,
+  idleAt = 0,
   wakeTimer = 0,
   scheduled = 0,
   earlyFrame = 0,
@@ -1090,9 +1091,18 @@ let frameId = 0,
   interactiveUntil = 0,
   minimized = false;
 function wakeFrame() {
-  if (due === Infinity) due = 0;
+  backdropDue = due = 0;
   scheduleFrame();
 }
+// Pointer glints and sliders have their own fast clock. Wake the scenery only
+// on leaving idle; extending this deadline must not schedule extra frames.
+function activity() {
+  const now = performance.now();
+  if (now >= idleAt) wakeFrame();
+  idleAt = now + 2500;
+}
+for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel'])
+  document.addEventListener(event, activity, { passive: true, capture: true });
 function nextFrame() {
   return Math.max(motionDue, motions.size || limitedAnimations.size ? 0 : due);
 }
@@ -1137,6 +1147,7 @@ function visibilityChanged() {
     for (const surface of marbles) surface.trim?.();
   }
   document.documentElement.toggleAttribute('data-sleeping', minimized || document.hidden);
+  idleAt = performance.now() + 2500;
   wakeFrame();
 }
 document.addEventListener('visibilitychange', visibilityChanged);
@@ -1174,15 +1185,33 @@ function frame(time) {
   }
 }
 function paintUI(time) {
+  // The first browser frame can arrive before desktop.js connects the panels.
+  if (!desktopFrame) {
+    due = Infinity;
+    return;
+  }
   const delta = lastFrame ? time - lastFrame : framePeriod;
   const onPlayer = player.classList.contains('active');
   const scrolling = onPlayer && titleScroll;
   const step = reduceMotion.matches ? 0 : Math.min(100, delta);
   marbleTime += step;
-  // Measure visible panels before updating animated styles and slider geometry.
-  if (marbleVisible && marbles.length) paintMarbles(time, marbleTime);
+  const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
+  const idle = !interacting && time >= idleAt;
+  const motion = !reduceMotion.matches && stoneHost.hasAttribute('data-motion');
+  if (motion) panelTime += step;
+  const fast = interacting || (!idle && bismuth.moving);
+  const paintPanels = fast || time >= backdropDue - 1;
+  if (paintPanels && marbleVisible && marbles.length) paintMarbles(time, panelTime);
+  // Sample the moving light every UI frame. A second deadline can skip a
+  // refresh even when the frame clock is on time, especially without input.
+  const glowMoving = motion && backgroundFrame?.(panelTime);
+  const smooth = !idle || bismuth.moving || (glowMoving && !speedPanel.hasAttribute('data-site'));
+  const scenery = fast ? interactivePeriod : smooth ? framePeriod : idlePeriod;
+  if (paintPanels) {
+    backdropDue = motion || fast || time < tintStart + 1250
+      ? (!fast && time - backdropDue < scenery ? backdropDue : time) + scenery : Infinity;
+  }
   const rippling = reflections?.paint(delta) || bassWave?.paint(delta);
-  const drifting = step && backgroundFrame?.(marbleTime);
   const droplets = step && onPlayer && paintLyricDrops?.();
   const scenes = step && paintAtmospheres?.(marbleTime);
   if (step && scrolling) titleScroll.currentTime += step * scrollRate;
@@ -1191,10 +1220,12 @@ function paintUI(time) {
   paintEqualizer?.();
   advanceTransitions(time);
   lastFrame = time;
-  const interacting = time < interactiveUntil || sliders.some((s) => s.dragging);
-  const animating = !reduceMotion.matches && (drifting || droplets || scenes || scrolling || (marbleVisible && marbles.some((s) => s.ready)));
-  if (interacting || advancing || rippling || animating || sliders.some((s) => s.moving)) {
-    const period = Math.max(motionPeriod, interacting || bismuth.moving ? interactivePeriod : framePeriod);
+  const animating = !reduceMotion.matches && (droplets || scenes || scrolling ||
+    glowMoving || (marbleVisible && (motion || time < tintStart + 1250) && marbles.some((s) => s.ready)));
+  const moving = sliders.some((s) => s.moving && (s !== seekSlider || !advancing));
+  if (interacting || advancing || rippling || animating || moving || transitions.size) {
+    const detail = moving || scrolling || rippling || droplets || (onPlayer ? advancing === 'words' : advancing);
+    const period = Math.max(motionPeriod, fast ? interactivePeriod : detail ? framePeriod : scenery);
     due = (due && time - due < period ? due : time) + period;
   } else due = Infinity;
 }

@@ -31,7 +31,8 @@ internal sealed class AudioRun : IDisposable
     public bool Uses(string id) => target.Id == id || input?.Id == id;
     public VarispeedQueue Queue { get; }
     public WebAudioInput? WebInput { get; private init; }
-    public double OutputSeconds => player?.CurrentLatency.TotalSeconds ?? 0;
+    public double OutputSeconds => (player?.CurrentLatency.TotalSeconds ?? 0) +
+        (Queue.Vst?.Latency ?? 0) / (double)VarispeedQueue.SampleRate;
     public Exception? Failure => Volatile.Read(ref failure);
     public bool SourceExited => sourceProcess?.HasExited == true;
     public bool IsPaused { get; private set; }

@@ -14,6 +14,9 @@ const int BlockFrames = Rate / 100;
 
 switch (args.FirstOrDefault())
 {
+    case "vst":
+        CheckVst(args[1]);
+        break;
     case "tone":
         PlayTone(args[1], double.Parse(args[2], CultureInfo.InvariantCulture), args[3],
             int.Parse(args[4], CultureInfo.InvariantCulture));
@@ -50,6 +53,19 @@ switch (args.FirstOrDefault())
         }
         break;
     case null:
+        Require(new VstChain().IsValid() && !new VstChain { Slots = [new(Guid.Empty, Guid.Empty, "")] }.IsValid() &&
+            !VstLibrary.Module(@"C:\plugins\test.dll") && VstLibrary.Module(@"C:\plugins\test.vst3"), "VST3 validation");
+        var userVst = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Common", "VST3");
+        Require(!VstLibrary.Standard.Contains(userVst, StringComparer.OrdinalIgnoreCase), "VST3 user folder is opt-in");
+        var catalog = new VstLibrary { Folders = [VstLibrary.Standard[0].ToUpperInvariant()] };
+        catalog.AddFolder(@"D:\My plug-ins");
+        catalog.AddFolder(@"d:\my plug-ins");
+        Require(catalog.ScanFolders.Count() == VstLibrary.Standard.Length + 1 &&
+            catalog.ScanFolders.Any(p => p.EndsWith(@"Steinberg\VstPlugins", StringComparison.Ordinal)), "VST3 folders");
+        catalog.RemoveFolder(VstLibrary.Standard[0]);
+        Require(!catalog.ScanFolders.Contains(VstLibrary.Standard[0]), "VST3 folder exclusion");
+        catalog.Excluded.Clear();
+        Require(catalog.ScanFolders.SequenceEqual(VstLibrary.Standard.Append(@"D:\My plug-ins")), "VST3 restore defaults");
         CheckDelayAndPitch();
         CheckFloatGain();
         CheckLimit();
@@ -1018,10 +1034,12 @@ static void CheckServices()
         && !YandexMusic.IsSite("file:///C:/"), "Keep embedded navigation within the music and sign-in sites.");
     var index = OriginalIndex.Parse("""
         {"sources":[{"tracks":{"42":{"__fckCensor":{"lyrics":"raw.githubusercontent.com/fcensor-data/FkCensorData/refs/heads/main/lyrics/42.lrc?v=12"}}},
-          "tracksStorages":[{"urlTemplate":"raw.githubusercontent.com/fcensor-data/FkCensorData_03/refs/heads/main/tracks/%%","trackIds":[7,{"id":8},7]},
+          "tracksStorages":[{"urlTemplate":"raw.githubusercontent.com/fcensor-data/FkCensorData_03/refs/heads/main/tracks/%%","trackIds":[7,{"id":8,"v":17},7]},
           {"urlTemplate":"example.org/tracks/%%","trackIds":[42]}]}]}
         """u8.ToArray());
-    Require(index.Count == 2 && index.Recording(7) != null && index.Recording(8) != null &&
+    Require(index.Count == 2 && index.HasRecording(7) && !index.HasRecording(42) &&
+        index.Recording(7)?.AbsoluteUri == "https://raw.githubusercontent.com/fcensor-data/FkCensorData_03/refs/heads/main/tracks/7" &&
+        index.Recording(8)?.AbsoluteUri == "https://raw.githubusercontent.com/fcensor-data/FkCensorData_03/refs/heads/main/tracks/8?v=17" &&
         index.Recording(42) == null && index.Lyrics(42) != null, "Reject unknown storage and separate audio from lyrics.");
     Require(OriginalIndex.RecordingType("ID3"u8) == "audio/mpeg" &&
         OriginalIndex.RecordingType("\0\0\0\u000cftypiso5\0\0\0\u0010moovsounmp4a"u8) == "audio/mp4" &&
@@ -1302,6 +1320,75 @@ static void CheckFloatGain()
             "Changing mixer volume normalized or boosted quiet web audio.");
     }
     Console.WriteLine("Float capture: recovered 374 Hz at -80 dB and preserved mixer levels through zero");
+}
+
+static void CheckVst(string path)
+{
+    var library = new VstLibrary();
+    var plugins = library.Scan(Path.GetFullPath(path), CancellationToken.None).ToArray();
+    var gain = plugins.Single(p => p.Name == "AGain Sample Accurate");
+    var first = new VstSlot(Guid.NewGuid(), gain.Key, gain.Name);
+    var second = first with { Id = Guid.NewGuid() };
+    var chain = new VstChain { Enabled = true, Slots = [first] };
+    Require(!new VstChain { Slots = [first, first] }.IsValid(), "VST3 duplicate identity");
+    using var rack = new VstRack();
+    void Check(float expected)
+    {
+        float[] data = new float[1680 * 2];
+        for (int i = 0; i < 10; i++)
+        {
+            Array.Fill(data, .8f);
+            rack.Process(data);
+        }
+        Require(data.All(x => Math.Abs(x - expected) < .00001), $"Expected {expected}, got {data[^1]}");
+    }
+    rack.Configure(chain, false, plugins, retry: true);
+    rack.Set(first.Id, 1, .5);
+    Check(.4f);
+    rack.Copy(first.Id, second.Id);
+    rack.Configure(chain with { Slots = [first, second] }, false, plugins);
+    Check(.2f);
+    rack.Set(first.Id, 1, .25);
+    Check(.1f);
+    var reordered = chain with { Slots = [second, first with { Enabled = false }] };
+    rack.Configure(reordered, false, plugins);
+    Check(.4f);
+    rack.Configure(reordered, true, plugins);
+    float[] fade = Enumerable.Repeat(.8f, 512).ToArray();
+    rack.Process(fade);
+    Require(fade[0] < .41f && Math.Abs(fade[^1] - .8f) < .00001, "VST3 master ramp");
+    Check(.8f);
+    rack.Set(first.Id, 1, .375);
+    rack.Configure(new(), false, plugins);
+    rack.Configure(chain, false, plugins);
+    Check(.3f);
+    rack.Set(first.Id, 1, .25);
+    rack.Configure(chain with { Slots = [first with { Unloaded = true }] }, false, plugins);
+    Check(.8f);
+    rack.Configure(chain, false, plugins);
+    Check(.2f);
+    rack.Configure(new(), false, plugins);
+    var preset = new SoundPreset("Saved", new(new(), new(), false, new()) { Vst = chain });
+    rack.Prune(new() { SoundPresets = [preset] });
+    Require(File.Exists(Path.Combine(VstHost.Root, $"{first.Id:N}.state")) &&
+        !File.Exists(Path.Combine(VstHost.Root, $"{second.Id:N}.state")), "VST3 preset state retention");
+    VstLibrary.Write(Path.Combine(VstHost.Root, "running"), "abnormal exit");
+    using (var safe = new VstRack())
+    {
+        safe.Configure(chain, false, plugins);
+        float[] probe = Enumerable.Repeat(.8f, 1024).ToArray();
+        safe.Process(probe);
+        Require(probe.All(x => x == .8f), "VST3 safe start");
+        safe.Configure(chain, false, plugins, retry: true);
+        safe.Process(probe);
+        Require(Math.Abs(probe[^1] - .2f) < .00001, "VST3 retry");
+    }
+    using var host = new VstHost();
+    host.Kill();
+    var dry = new float[] { .75f, -.3f };
+    host.Render(dry);
+    Require(host.Failed && dry is [.75f, -.3f], "VST3 timeout fallback");
+    Console.WriteLine("VST3: SDK scan, processing, duplicate, order, bypass ramp, stopped edits, unload, safe start, retry and host failure passed.");
 }
 
 static void CheckDelayAndPitch()
@@ -1623,8 +1710,11 @@ static void CheckDirectOutput()
         // Exercise the seek scan and interpolation across ring boundaries.
         if (block % 200 == 195) direct.SetSeeking(true);
         if (block % 200 == 5) direct.SetSeeking(false);
-        direct.Append(input, 1);
-        reference.Append(input, 1);
+        // Offset writes by one stereo frame so the bulk copy straddles the wrap.
+        var frames = input.AsSpan(block == 0 ? 2 : 0);
+        direct.Append(frames, 1);
+        for (int i = 0; i < frames.Length; i++) frames[i] *= 0.5f;
+        reference.Append(frames, 2);
         direct.Render(actual);
         reference.Render(expected);
         Require(actual.AsSpan().SequenceEqual(expected), "Direct output changed across a ring wrap.");

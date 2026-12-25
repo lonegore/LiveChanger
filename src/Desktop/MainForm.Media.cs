@@ -68,7 +68,7 @@ internal sealed partial class MainForm
             if (!retry && playerCover == null && target.YandexTrackId == 0)
             {
                 if (target == track && target.PlayerCover == null && target.NeedsCoverUpgrade &&
-                    MusicSelected && IsYandex && musicReady && !minimized && musicBounds.IsEmpty &&
+                    MusicSelected && IsYandex && musicReady && !UiHidden && musicBounds.IsEmpty &&
                     musicSite is { Visible: false })
                 {
                     // Hidden Music can defer mounting the album image until its next paint.

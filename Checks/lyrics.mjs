@@ -194,8 +194,7 @@ window.liveChangerQueue(false);
 assert.deepEqual(actions.slice(2), ['play', 'liked', 'bucket']);
 console.log('Queue: stale selection rejected, play, unlike and removal each fired once.');
 
-// My Vibe leaves the fullscreen cover behind after a song with lyrics.
-// Wait for the exit animation, but never collapse a manually opened player.
+// Reveal My Vibe only after our lyrics player has finished closing.
 let expanded = false, linesVisible = true, closes = 0;
 const expand = { ...control('syncLyrics'), className: '', closest: () => null,
   getClientRects: () => [{}], click() { expanded = true; } };
@@ -215,23 +214,33 @@ assert.equal(read(4).status, 'open');
 assert.equal(read(4).rows[0], row.textContent);
 prepare(1);
 paint();
+assert.equal(prepare(1), false);
+assert.equal(closes, 1);
+expanded = false;
+paint();
 assert.equal(prepare(1), true);
-assert.equal(closes, 0);
+assert.equal(read(4).status, 'open');
+assert.equal(read(4).rows[0], row.textContent);
+window.liveChangerLyrics(4, null, true);
 metadata.title = 'Without lyrics';
 linesVisible = false;
 prepare(2);
 paint();
 assert.equal(prepare(2), false);
-assert.equal(closes, 1);
+assert.equal(closes, 2);
 expanded = false;
 paint();
 assert.equal(prepare(2), true);
 expanded = true;
+linesVisible = true;
+metadata.title = 'Manual player';
+row.textContent = 'Manual lyrics';
+assert.equal(read(5).rows[0], row.textContent);
 prepare(3);
 paint();
 assert.equal(prepare(3), true);
-assert.equal(closes, 1);
-console.log('Services: restored My Vibe after missing lyrics and retained manual fullscreen.');
+assert.equal(closes, 2);
+console.log('Services: restored My Vibe with and without lyrics, resumed tracking and retained manual fullscreen.');
 
 // My Vibe may expose modes ONLY in the player menu, with no test IDs.
 // Model its asynchronous updates and ensure a retry never toggles twice.

@@ -87,6 +87,7 @@ function connectBismuth(app) {
   applyPalette();
   function follow(event) {
     if (!bismuth.moving || event.pointerType === 'touch') return;
+    activity();
     bismuth.releaseAt = 0;
     bismuth.pointer = event;
   }
@@ -94,7 +95,10 @@ function connectBismuth(app) {
   app.addEventListener('pointermove', follow);
   app.addEventListener('pointerleave', () => {
     // Ignore brief trips across the edge, including crossings into the site's WebView.
-    if (bismuth.pointer) bismuth.releaseAt = bismuth.tick + 280;
+    if (bismuth.pointer) {
+      activity();
+      bismuth.releaseAt = bismuth.tick + 280;
+    }
   });
   return () => ({
     bismuthDensity: density.valueAsNumber,
@@ -662,10 +666,11 @@ function buildCrystalRenderer(gl, program, attach, { vertices, parts, fragments 
     gl.uniform2f(mouse, x, y);
     gl.uniform1f(palette, bismuth.palette);
     gl.uniform3fv(colors, bismuth.colors);
+    const separation = 0.5 + 0.5 * sin(clock * 0.36 - 0.7);
     function draw(o) {
       const t = clock * o.vel + o.offset,
         driftWeight = o.float;
-      const split = o.drift * (0.5 + 0.5 * sin(clock * 0.36 - 0.7));
+      const split = o.drift * separation;
       const dx = fit * (0.034 * driftWeight * sin(t) + split * 0.037 - x * 0.016 * driftWeight);
       const dy = fit * (0.034 * driftWeight * cos(t * 0.81) + split * 0.038 - y * 0.018 * driftWeight);
       const u = cx + (o.u - 0.5) * host.width + dx * host.height;

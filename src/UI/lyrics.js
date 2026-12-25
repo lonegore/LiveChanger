@@ -257,6 +257,7 @@ function connectLyrics(send) {
     if (lines[index]?.words?.length && player.hasAttribute('data-lyrics')) {
       if (sweep === undefined) sweep = lyricSweep(stack.children[index], lines[index]) ?? null;
       sweep?.(heard * 1000);
+      return !!sweep;
     }
   }
   function highlight(next) {

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using NAudio.Wave;
 
@@ -136,11 +137,20 @@ internal sealed class VarispeedQueue : IWaveProvider
             if (inputPaused)
                 return;
             int writeSample = GetWriteIndex(frames);
-            foreach (float sample in samples)
+            if (multiplier == 1 && samples.Length <= ring.Length)
             {
-                ring[writeSample++] = sample * multiplier;
-                if (writeSample == ring.Length)
-                    writeSample = 0;
+                int count = Math.Min(samples.Length, ring.Length - writeSample);
+                samples[..count].CopyTo(ring.AsSpan(writeSample));
+                samples[count..].CopyTo(ring);
+            }
+            else
+            {
+                foreach (float sample in samples)
+                {
+                    ring[writeSample++] = sample * multiplier;
+                    if (writeSample == ring.Length)
+                        writeSample = 0;
+                }
             }
             CommitInput(frames);
         }
@@ -256,9 +266,13 @@ internal sealed class VarispeedQueue : IWaveProvider
         state = QueueState.Starting;
     }
 
+    internal volatile VstRack? Vst;
+
     public int Read(Span<byte> buffer)
     {
-        Render(MemoryMarshal.Cast<byte, float>(buffer));
+        var samples = MemoryMarshal.Cast<byte, float>(buffer);
+        Render(samples);
+        Vst?.Process(samples);
         return buffer.Length;
     }
 
@@ -381,19 +395,21 @@ internal sealed class VarispeedQueue : IWaveProvider
     {
         ReadOnlySpan<float> coefficients = SincInterpolator.At(fraction, rate);
         long start = cursor - SincInterpolator.HalfWidth + 1;
-        int index = (int)((start + frameCapacity) % frameCapacity) * Channels;
-        float left = 0, right = 0;
-        for (int tap = 0; tap < coefficients.Length; tap++)
+        if (start < first)
         {
-            if (start + tap >= first)
-            {
-                left += ring[index] * coefficients[tap];
-                right += ring[index + 1] * coefficients[tap];
-            }
-            index += Channels;
-            if (index == ring.Length)
-                index = 0;
+            coefficients = coefficients[(int)(first - start)..];
+            start = first;
         }
+        // Accumulate both channels together, preserving tap order even at the ring boundary.
+        var frames = MemoryMarshal.Cast<float, Vector2>(ring.AsSpan());
+        int index = (int)(start % frameCapacity);
+        int count = Math.Min(coefficients.Length, frameCapacity - index);
+        Vector2 sum = default;
+        for (int tap = 0; tap < count; tap++)
+            sum += frames[index + tap] * coefficients[tap];
+        for (int tap = count; tap < coefficients.Length; tap++)
+            sum += frames[tap - count] * coefficients[tap];
+        float left = sum.X, right = sum.Y;
         // Process heard time, not captured time. The same final envelope
         // fades both the direct sound and reflections on seeks and resets.
         if (reverb.Active) reverb.Process(ref left, ref right);

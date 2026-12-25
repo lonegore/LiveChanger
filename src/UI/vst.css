@@ -1,0 +1,280 @@
+#vst-levels {
+  position: absolute;
+  right: var(--pad);
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 9px;
+  width: 43%;
+  font-size: .77em;
+  font-weight: 750;
+  color: var(--muted);
+}
+#vst-levels i {
+  overflow: hidden;
+  border-radius: 6px;
+  height: 6px;
+  background: #0005;
+}
+#vst-levels b {
+  display: block;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform .16s linear;
+  background: var(--accent);
+}
+.vst-bar, .vst-row, .vst-param {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#vst-panel > .vst-bar {
+  padding-inline: var(--pad);
+  height: clamp(45px, 12cqh, 4em);
+}
+#vst-summary, #vst-note, .vst-label small, .vst-empty {
+  color: var(--muted);
+  font-size: .88em;
+}
+#vst-summary, .vst-label, #vst-title, #vst-search, #vst-list .vst-bar span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+#vst-note, #vst-title, .vst-label > *, .vst-param span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#vst-chain, #vst-list {
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--subtle) transparent;
+  overscroll-behavior: contain;
+}
+#vst-chain {
+  --chain-inset: calc(var(--pad) - 8px);
+  height: clamp(72px, 100cqh - clamp(78px, 23cqh, 8.4em) - clamp(45px, 12cqh, 4em) - 7.6em, 24em);
+  padding-inline: var(--chain-inset);
+  margin-bottom: 8px;
+}
+#vst-chain:has(.vst-empty) { padding-bottom: calc(var(--chain-inset) - 8px); }
+.vst-empty {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  text-align: center;
+  gap: 5px;
+}
+#vst-chain .vst-empty {
+  border: 1px dashed color-mix(in srgb, var(--accent) 23%, transparent);
+  border-radius: 12px;
+}
+.vst-empty strong { font-size: 1.16em; color: var(--ink); }
+.vst-row, #vst-list .vst-bar, .vst-param {
+  height: clamp(52px, 3.9em, 74px);
+  padding: 0 8px;
+  border-radius: 10px;
+}
+.vst-row:hover, #vst-list .vst-bar:hover, #vst-menu button:hover { background: #ffffff0b; }
+.vst-row:has([aria-checked=false]) .vst-label { opacity: .63; }
+.vst-label small { margin-top: 2px; }
+.vst-grip, .vst-row > button:last-child, #vst-list .vst-bar button:not(.vst-label) {
+  color: var(--muted);
+  width: 30px;
+  height: 34px;
+  border-radius: 9px;
+}
+.vst-grip, #vst-list .vst-bar button:not(.vst-label) { font-size: 1.4em; }
+.vst-grip { cursor: grab; touch-action: none; }
+.vst-row { position: relative; }
+@media (prefers-reduced-motion: no-preference) {
+  .vst-row { transition: box-shadow .3s ease, background-color .3s ease; }
+  .vst-row.vst-drag { transition-duration: .15s; }
+}
+.vst-row.vst-drag {
+  z-index: 1;
+  box-shadow: var(--popup-shadow);
+  background: var(--popup-surface);
+}
+.vst-drag .vst-grip { cursor: grabbing; }
+#vst-dialog, #vst-menu {
+  background: var(--popup-surface);
+  border: var(--popup-border);
+  box-shadow: var(--popup-shadow);
+  color: var(--ink);
+  font-size: clamp(14px, 1em, 18px);
+}
+#vst-menu {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  border-radius: 13px;
+  padding: 5px;
+}
+#vst-menu button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 9px 13px;
+  border-radius: 8px;
+}
+#vst-dialog {
+  margin: auto;
+  padding: clamp(16px, 2.8vh, 24px);
+  border-radius: 20px;
+  width: min(94vw, clamp(800px, 74vw, 66em));
+  height: min(92vh, 52em);
+  flex-direction: column;
+  gap: clamp(10px, 1.8vh, 16px);
+}
+#vst-dialog:has(#vst-tools[hidden]) {
+  width: min(93vw, 41em);
+  height: min(90vh, 32em);
+}
+#vst-dialog[open] { display: flex; }
+#vst-dialog::backdrop { background: #04050890; }
+@media (prefers-reduced-motion: no-preference) {
+  #vst-dialog, #vst-dialog::backdrop {
+    transition: opacity .18s ease, transform .24s var(--ease),
+      display .24s allow-discrete, overlay .24s allow-discrete;
+  }
+  #vst-dialog:not([open]), #vst-dialog:not([open])::backdrop {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #vst-dialog:not([open]) { transform: translateY(10px) scale(.97); }
+  @starting-style {
+    #vst-dialog[open], #vst-dialog[open]::backdrop { opacity: 0; }
+    #vst-dialog[open] { transform: translateY(10px) scale(.97); }
+  }
+}
+#vst-dialog [hidden], #vst-panel [hidden] { display: none; }
+#vst-title { font-size: 1.2em; }
+#vst-paths {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: .88em;
+}
+#vst-defaults, #vst-dialog .action, #vst-list .vst-path button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: background-color .18s, color .18s, box-shadow .18s, scale .2s var(--ease);
+}
+#vst-defaults {
+  font-weight: 650;
+  font-size: .95em;
+  padding-block: 4px;
+  color: var(--accent);
+}
+#vst-defaults .icon { width: 1.13em; height: 1.13em; }
+#vst-defaults:enabled:hover { color: var(--bright); }
+#vst-defaults:disabled { color: var(--muted); opacity: .58; cursor: default; }
+#vst-dialog .action {
+  font-size: max(13px, .87em);
+  padding: 0 12px;
+  height: 2.6em;
+  border-radius: 11px;
+}
+#vst-dialog .action:not(.primary) {
+  background: #ffffff0d;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+#vst-dialog .action:not(.primary):enabled:hover, #vst-dialog #vst-stars[aria-pressed=true] {
+  background: var(--choice-highlight);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+#vst-search {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid #fff2;
+  background: #0003;
+  color: var(--ink);
+  font: inherit;
+}
+#vst-search:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--choice-highlight);
+}
+#vst-list { flex: 1; }
+#vst-list:has(.vst-group), #vst-paths:not([hidden]) ~ #vst-list {
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid #ffffff14;
+  background: #0002;
+}
+#vst-paths:not([hidden]) ~ #vst-list { font-size: max(13px, .9em); }
+.vst-group { padding-block: 3px; }
+.vst-group + .vst-group { border-top: 1px solid #ffffff0d; }
+.vst-maker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: clamp(40px, 2.85em, 52px);
+  padding: 0 14px 0 17px;
+  border-radius: 9px;
+  font-weight: 650;
+  text-align: left;
+}
+.vst-maker::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+  flex: none;
+}
+.vst-maker span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vst-maker small {
+  margin-left: auto;
+  min-width: 2em;
+  padding: 3px 8px;
+  border-radius: 1em;
+  color: var(--muted);
+  background: #ffffff0b;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.vst-maker:hover { background: #ffffff0b; }
+.vst-maker[aria-expanded=true] { background: var(--choice-highlight); }
+.vst-maker[aria-expanded=true]::before { rotate: 135deg; border-color: var(--accent); }
+#vst-list .vst-maker:active { scale: 1; }
+#vst-list button:focus-visible { outline-offset: -2px; }
+.vst-plugins { display: grid; grid-template-rows: 1fr; }
+.vst-plugins[inert] { grid-template-rows: 0fr; }
+.vst-plugins > div { overflow: hidden; }
+#vst-list .vst-plugins .vst-bar {
+  margin-left: 26px;
+  padding-inline: 5px 13px;
+  height: clamp(38px, 2.65em, 48px);
+}
+.vst-plugins .vst-label { height: 100%; font-size: .95em; }
+@media (prefers-reduced-motion: no-preference) {
+  .vst-maker::before { transition: rotate .2s var(--ease); }
+  .vst-plugins { transition: grid-template-rows .22s var(--ease); }
+}
+#vst-list .vst-path {
+  height: clamp(38px, 6.7vh, 3.5em);
+  padding-inline: 12px 6px;
+}
+#vst-list .vst-path + .vst-path { border-top: 1px solid #ffffff09; }
+.vst-path > .icon { color: var(--accent); fill: var(--choice-highlight); }
+.vst-path span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#vst-list .vst-path button:enabled:hover { background: #ffffff10; color: var(--bright); }
+#vst-list button:hover, #vst-dialog [aria-pressed=true], .vst-row button:not(.action):hover { color: var(--accent); }
+#vst-tools .vst-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#vst-tools .action { height: 3em; padding-inline: 6px; }
+#vst-tools .icon { width: 1.3em; height: 1.3em; }
+#vst-note { margin: 0 0 1em; font-size: max(12px, .82em); }
+.vst-param span { width: 35%; }
+.vst-param input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.vst-param output { min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }

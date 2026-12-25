@@ -32,7 +32,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private AppSettings CurrentControls => settings with
     {
         SpeedPercent = speed, Reverb = effects.Reverb, Bass = effects.Bass,
-        Equalizer = effects.Equalizer, EffectsBypassed = effects.Bypassed, Atmosphere = effects.Atmosphere
+        Equalizer = effects.Equalizer, EffectsBypassed = effects.Bypassed, Atmosphere = effects.Atmosphere, Vst = effects.Vst
     };
     private long saveControlsAt;
     private BufferLimitBehavior limit;
@@ -68,7 +68,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
             settings.Bass?.IsValid() == true ? settings.Bass : new(), settings.EffectsBypassed,
             settings.Equalizer?.IsValid() == true ? settings.Equalizer : new())
         {
-            Atmosphere = settings.Atmosphere?.IsValid() == true ? settings.Atmosphere : new()
+            Atmosphere = settings.Atmosphere?.IsValid() == true ? settings.Atmosphere : new(),
+            Vst = settings.Vst?.IsValid() == true ? settings.Vst : new()
         };
         settings = settings with
         {
@@ -84,6 +85,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         Shown += async (_, _) => await LoadInterfaceAsync();
         timer.Tick += (_, _) =>
         {
+            vst.Tick();
             if (!minimized && IsHandleCreated)
                 SetOccluded(!sizing && WindowOcclusion.IsCovered(Handle));
             if (saveControlsAt != 0 && Environment.TickCount64 >= saveControlsAt)
@@ -96,14 +98,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
             else if (audio?.SourceExited == true)
                 Stop(new("Исходное приложение закрылось. Обновите список.", "The source app closed. Refresh the list."));
             else if (!starting) CheckAudio();
-            if ((directMusic || bassPreview) && !IsSpotify && (!minimized || settings.DiscordPresence) && !readingMusicClock)
+            if ((directMusic || bassPreview) && !IsSpotify && (!UiHidden || settings.DiscordPresence) && !readingMusicClock)
                 _ = SyncMusicAsync();
             PollMusicTrack();
             PollMedia();
             if (settings.DiscordPresence) SyncDiscord();
             if (pendingStart != null) TryResumeProcessing();
             SyncDryOutput();
-            if ((!minimized || pendingStart != null) && !checkingSource && Environment.TickCount64 >= nextSourceCheck &&
+            if ((!UiHidden || pendingStart != null) && !checkingSource && Environment.TickCount64 >= nextSourceCheck &&
                 PendingPlayer is { } pending)
                 _ = FindPlayerAudioAsync(pending);
             SendState();
@@ -135,6 +137,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
             timer.Dispose();
             UnbindMedia();
             Stop();
+            vstScan?.Cancel();
+            vst.Dispose();
         };
     }
 
@@ -150,8 +154,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
         var rate = DisplayRate(audio?.Queue.Status);
         bool buffering = rate == 0 && IsPlaying && audio?.IsPaused != true && heardDisplay is { Duration: > 0 };
-        // SendState skips artwork lookup while minimized. Keep it tied to the heard track.
-        if (minimized && IsYandex && musicReady && heardDisplay?.Track.Site == provider)
+        // SendState skips artwork lookup while hidden. Keep it tied to the heard track.
+        if (UiHidden && IsYandex && musicReady && heardDisplay?.Track.Site == provider)
             SyncCoverLookup(heardDisplay);
         var activity = !musicReady || buffering ? null :
             DiscordActivity.Create(heardDisplay, rate, provider, settings.Appearance?.Language == "en",
@@ -201,11 +205,15 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
     }
 
-    private void SaveSettings(AppSettings updated)
+    private void SaveSettings(AppSettings updated, bool closing = false)
     {
-        if (settings == updated) return;
+        if (!closing && settings == updated) return;
         settings = updated;
-        try { settings.Save(); }
+        try
+        {
+            settings.Save();
+            if (closing) vst.Run(() => vst.Prune(updated));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             error = new($"Не удалось сохранить настройки. Проверьте права на запись в папку {AppName}.",
@@ -519,6 +527,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             if (opened != null)
             {
                 audio = opened;
+                audio.Queue.Vst = vst;
                 if (audio.WebInput == null) audio.Queue.ConfigureEffects(effects);
                 history.Clear();
                 ObserveMedia(0);
@@ -569,6 +578,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
         var current = audio;
         audio = null;
+        if (current != null) current.Queue.Vst = null;
         history.Clear();
         try
         {
@@ -625,6 +635,9 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
         switch (action)
         {
+            case "vst" when value.ValueKind == JsonValueKind.Object:
+                await VstCommandAsync(value);
+                return;
             case "hotkeys":
                 ConfigureHotkeys(value);
                 return;
@@ -866,7 +879,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             case "effects" or "adjustBass" when value.ValueKind == JsonValueKind.Object:
                 if (value.Deserialize<EffectSettings>(WebJson) is { } updated && updated.IsValid() &&
                     (effects.Reverb != updated.Reverb || effects.Bass != updated.Bass ||
-                     effects.Atmosphere != updated.Atmosphere ||
+                     effects.Atmosphere != updated.Atmosphere || !effects.Vst.Same(updated.Vst) ||
                       effects.Bypassed != updated.Bypassed || effects.Equalizer.Enabled != updated.Equalizer.Enabled ||
                       effects.Equalizer.LevelHalfDb != updated.Equalizer.LevelHalfDb ||
                      !effects.Equalizer.HalfDb.AsSpan().SequenceEqual(updated.Equalizer.HalfDb)))
@@ -874,6 +887,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
                     bool preview = Idle && byProcess && MusicSelected && !IsSpotify && musicReady &&
                         updated.Bass.Enabled && !updated.Bypassed && (action == "adjustBass" || bassPreview);
                     bool updatePreview = preview != bassPreview || (preview && effects.Bass != updated.Bass);
+                    if (!effects.Vst.Same(updated.Vst) || effects.Bypassed != updated.Bypassed)
+                        ConfigureVst(updated);
                     effects = updated;
                     bassPreview = preview;
                     audio?.Queue.ConfigureEffects(effects);
@@ -974,12 +989,11 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private void SendState()
     {
         // Audio, mixer recovery and media history keep running while the UI sleeps.
-        if (!pageReady || minimized || IsDisposed || Disposing)
+        if (!pageReady || UiHidden || IsDisposed || Disposing)
             return;
         SyncVolumeSource();
         var display = heardDisplay;
         SyncCoverLookup(display);
-        if (occluded) return;
         var current = audio;
         var meter = current?.Queue.Status;
         var peaks = current is { IsPaused: false } && !effects.Bypassed ? current.Queue.EffectPeaks : default;
@@ -1058,6 +1072,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
                 directMusic,
                 idle = Idle,
                 capturing = current != null,
+                vst = vst.Status(current is { IsPaused: false }),
                 starting,
                 firstStart = !settings.HasStarted,
                 resuming = pendingStart != null,

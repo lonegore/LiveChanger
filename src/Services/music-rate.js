@@ -651,21 +651,28 @@
   }
   const closeLyricsMenu = () => closePlayerMenu(lyrics);
   window.liveChangerCloseLyricsMenu = closeLyricsMenu;
-  // Music keeps the fullscreen shell when the next song has no lyrics.
-  // Return to the page underneath only if our reader expanded this player.
+  // The reader borrows fullscreen offscreen. Return to the underlying page
+  // before revealing Services, even if the current song still has lyrics.
   let closingPanel;
-  function restoreEmptyPlayer() {
-    if (!openedPanel || openedPanel.wasFull || queueView) return;
+  function restoreSitePlayer(waitForMount) {
+    if (!openedPanel || openedPanel.wasFull || queueView) return true;
     const panel = document.querySelector(fullscreen);
+    if (!panel && !openedPanel.panel && waitForMount) return false;
     if (!panel || (openedPanel.panel && openedPanel.panel.deref() !== panel) ||
-        activeQueue(panel) || queueControl(panel)?.ariaPressed === 'true') return;
-    const root = lyricRoot();
-    if (root && rememberRows(root, lyricTitle(playerBar()))) return;
+        activeQueue(panel) || queueControl(panel)?.ariaPressed === 'true') {
+      openedPanel = null;
+      return true;
+    }
     const close = collapsePlayer(panel);
-    if (!enabled(close)) return;
+    if (!enabled(close)) return !waitForMount;
     closingPanel = new WeakRef(panel);
     openedPanel = null;
+    if (lyrics) {
+      lyrics.nodes = null;
+      lyrics.retryAt = 0;
+    }
     close.click();
+    return true;
   }
   // WebView2 can retain the last offscreen surface even after a resize.
   // Wait for paint opportunities in this document, not the outer UI.
@@ -680,13 +687,12 @@
     function check() {
       if (id !== frameRequest || performance.now() > deadline) return;
       if (!inspected && !document.hidden) {
-        restoreEmptyPlayer();
-        inspected = true;
+        inspected = restoreSitePlayer(performance.now() < deadline - 400);
       }
       const item = closingItem?.deref();
       const panel = closingPanel?.deref();
       // aria-hidden can flip at the start of the exit animation.
-      if (document.hidden || dismissingMenu || (item?.isConnected && item.getClientRects().length) ||
+      if (!inspected || document.hidden || dismissingMenu || (item?.isConnected && item.getClientRects().length) ||
           (panel?.isConnected && panel.getClientRects().length) ||
           Math.abs(innerWidth * devicePixelRatio - width) > 2 ||
           Math.abs(innerHeight * devicePixelRatio - height) > 2) frames = 0;

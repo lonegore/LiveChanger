@@ -250,7 +250,7 @@ internal sealed partial class MainForm
     private void PollMusicTrack()
     {
         long now = Environment.TickCount64;
-        if (coverWakeUntil != 0 && (now >= coverWakeUntil || minimized || !musicBounds.IsEmpty ||
+        if (coverWakeUntil != 0 && (now >= coverWakeUntil || UiHidden || !musicBounds.IsEmpty ||
             !MusicSelected || !settings.OnlineArtwork || track != lookupTrack ||
             track is not { PlayerCover: null, NeedsCoverUpgrade: true }))
         {
@@ -323,7 +323,7 @@ internal sealed partial class MainForm
             return;
         }
         if (musicRequest == null && (now < nextTrackCheck || (musicQueue.Length == 0 && !UseOriginal(currentTrack) &&
-            originalState == 0 && ((!watchingMusic && !MusicSelected) || minimized)))) return;
+            originalState == 0 && ((!watchingMusic && !MusicSelected) || UiHidden)))) return;
         nextTrackCheck = now + (musicQueue.Length > 0 ? 150 : 500);
         _ = ReadMusicTrackAsync(core, musicRequest);
     }
@@ -491,7 +491,8 @@ internal sealed partial class MainForm
                     sentEffects = desired;
                     musicEffectsFailed = false;
                     musicBassPeak = musicReverbPeak = 0;
-                    configure = $"window.liveChangerEffects?.({JsonSerializer.Serialize(sentEffects, WebJson)});";
+                    var siteEffects = desired == null ? null : desired with { Vst = new() };
+                    configure = $"window.liveChangerEffects?.({JsonSerializer.Serialize(siteEffects, WebJson)});";
                 }
             }
             var observed = track;
@@ -780,7 +781,7 @@ internal sealed partial class MainForm
             bool preparing = soundCloudWakeUntil != 0 || (coverWakeUntil != 0 && !minimized) ||
                 musicRequest != null || wavePending || controllingMusic || readingWheel ||
                 preparingVolume || ((preparingMenu || readingQueue) && !minimized) ||
-                (lyricsRequest != null && lyricsVisible && !minimized) || restoreMusicUntil != 0;
+                (lyricsRequest != null && lyricsVisible && !UiHidden) || restoreMusicUntil != 0;
             if (preparing)
             {
                 site.Region = null;

@@ -167,6 +167,7 @@ function connectGlass(app) {
     const { enabled, transparency, blur, shine } = options;
     updateLyrics();
     marbleVisible = !enabled || options.marble;
+    if (!marbleVisible) trimHiddenMarble();
     $('#marble-pattern').disabled = !marbleVisible;
     $('#bismuth-settings').hidden = !marbleVisible || !bismuth.active;
     app.toggleAttribute('data-liquid', enabled);

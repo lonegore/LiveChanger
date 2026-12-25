@@ -125,15 +125,31 @@ html.desktop,
 .desktop .app[data-motion] .app-glow {
   animation: drift 15s ease-in-out infinite paused;
 }
+@media (prefers-reduced-motion: no-preference) {
+  /* Only the blurred cover and light pools move here. Keep their geometry
+     proportional and let the compositor reuse the layers during the drift. */
+  .desktop .app[data-motion] .app-glow {
+    inset: 37.5%;
+    scale: 4;
+  }
+  .desktop:not([data-sleeping]) .app[data-motion]:not([data-site-glow], [data-theme='cover']:not([data-art])) .app-glow,
+  .desktop:not([data-sleeping]) .app[data-motion]:not([data-site-glow], [data-theme='cover']:not([data-art])) .app-glow::after {
+    will-change: transform, opacity;
+  }
+}
 .desktop[data-sleeping] :is(#wave-gear, .track-like, #album-like) .icon,
 .desktop[data-sleeping] .glass-layer::before,
-.desktop :is(.view, .speed-panel):not(.active) .glass-layer::before {
+.desktop :is(.view, .speed-panel, .effect-panel, .service-panel):not(.active) .glass-layer::before,
+.desktop :is([inert], .app:not([data-motion]), .services:not([data-split]) .music-tools) .glass-layer::before {
   animation-play-state: paused !important;
 }
 .desktop .app[data-motion] .app-glow::after {
   content: '';
   position: absolute;
-  inset: -22%;
+  /* The soft gradients need only half the resolution. Scaling about the
+     center preserves the 144% span and the keyframes' relative offsets. */
+  inset: 14%;
+  scale: 2;
   pointer-events: none;
   background:
     radial-gradient(ellipse 32% 39% at 31% 41%, color-mix(in srgb, var(--tone) 82%, white), transparent),
@@ -551,6 +567,10 @@ html.desktop,
 .desktop .player .progress {
   font-size: calc(11px + var(--room) * 0.007);
   grid-template-columns: 3.4em minmax(0, 1fr) 3.4em;
+}
+/* Keep progress updates on a small layer above the moving cover. */
+.desktop:not([data-sleeping]) .player.active .progress {
+  will-change: transform;
 }
 .desktop .player.compact {
   grid-template-columns: minmax(0, 1fr);

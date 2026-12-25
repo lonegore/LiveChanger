@@ -179,6 +179,7 @@ function setupSoundLibrary(snapshot, loadPreset) {
   let editing = null, pending = null;
   function current() {
     const effects = structuredClone(snapshot());
+    effects.vst.slots = effects.vst.slots.map(copyVstSlot);
     effects.bypassed = false;
     return { effects };
   }

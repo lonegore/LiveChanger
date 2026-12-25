@@ -261,12 +261,14 @@ internal sealed partial class MainForm
         // A tab switch during startup must not make a saved, paused song
         // look like an empty session when the restore deadline expires.
         bool monitorBuffer = (provider == MusicProvider.SoundCloud || IsSpotify) && musicDetected;
+        // Without a Windows media session the dock is also the FIFO's track clock.
+        bool needClock = MusicSelected && (settings.DiscordPresence || pendingStart != null || (mediaSession == null && audio != null));
         if (restoreMusicUntil == 0 && !monitorBuffer && ((!watchingMusic && !MusicSelected) ||
-            (minimized && !(settings.DiscordPresence && MusicSelected)))) return;
+            (UiHidden && !needClock))) return;
         if (!musicReady || readingDock || musicRequest != null || wavePending ||
             musicSite?.CoreWebView2 is not { } core || Environment.TickCount64 < nextDockCheck) return;
         if (IsSpotify && !provider.IsPlayer(core.Source)) return;
-        nextDockCheck = Environment.TickCount64 + (minimized && monitorBuffer && dockState?.Playing != true ? 1500 : 450);
+        nextDockCheck = Environment.TickCount64 + (UiHidden && monitorBuffer && dockState?.Playing != true ? 1500 : 450);
         _ = ReadMusicDockAsync(core);
     }
 
@@ -449,7 +451,7 @@ internal sealed partial class MainForm
             }
             if (await SnapshotAsync() is not { } state) return false;
             if (IsSpotify && state is { Key: "spotify", NeedsLike: true, Identity.Length: > 0 and <= 600 } &&
-                MusicSelected && !controllingMusic && !preparingMenu && !readingQueue && !minimized && musicBounds.IsEmpty)
+                MusicSelected && !controllingMusic && !preparingMenu && !readingQueue && !UiHidden && musicBounds.IsEmpty)
             {
                 await UseSiteMenuAsync(core, TransportScript(state, "inspectLike"), "window.liveChangerFinishStation?.()", 8, 75);
                 if (musicSite?.CoreWebView2 != core || await SnapshotAsync() is not { } updated) return false;
@@ -485,7 +487,7 @@ internal sealed partial class MainForm
             }
             if (YandexMusic.IsPageTitle(state.Title, state.Artist)) return false;
             if (state.NeedsModes && musicQueue.Length == 0 && !controllingMusic && MusicSelected && musicBounds.IsEmpty &&
-                !minimized && !readingQueue && !preparingMenu && restoreMusicUntil == 0)
+                !UiHidden && !readingQueue && !preparingMenu && restoreMusicUntil == 0)
             {
                 await UseVibeModesAsync(core, state.Key, "modes");
                 if (musicSite?.CoreWebView2 != core || !musicReady || musicRequest != null || wavePending) return false;

@@ -85,18 +85,22 @@ internal sealed class StereoTone
         r *= level;
         if (atmosphere.Active) atmosphere.Process(ref l, ref r);
 
-        // One linked limiter after all stages: a cut can offset a boost
-        // before any limiting. No look-ahead delay or change to stereo balance.
+        float gain = Limit(l, r, ref reduction);
+        left += mix * (l * gain - left);
+        right += mix * (r * gain - right);
+        BassPeak = Math.Max(mix * gain * level * lowPeak, Flush(BassPeak * 0.99982f));
+    }
+
+    // Linked limiting preserves stereo balance without look-ahead delay.
+    internal static float Limit(float l, float r, ref float reduction)
+    {
         float peak = Math.Max(Math.Abs(l), Math.Abs(r));
         float over = peak - 0.90f;
         // Compute gain directly: subtracting near-unity reduction from 1
         // loses precision when several boosts stack at the same frequency.
         float ceiling = over > 0 ? (1 - 0.01f / (0.10f + over)) / peak : 1;
         reduction = Math.Max(1 - ceiling, Flush(reduction * 0.99987f));
-        float gain = Math.Min(ceiling, 1 - reduction);
-        left += mix * (l * gain - left);
-        right += mix * (r * gain - right);
-        BassPeak = Math.Max(mix * gain * level * lowPeak, Flush(BassPeak * 0.99982f));
+        return Math.Min(ceiling, 1 - reduction);
     }
 
     private static float Flush(float value) => Math.Abs(value) > 1e-20f ? value : 0;
